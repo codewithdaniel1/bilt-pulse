@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { searchBiltMerchants } from '../lib/bilt.mjs';
-import { chelseaDirectory, chelseaMarket, locateChelseaListings, readChelseaListings } from '../lib/chelsea-merchants.mjs';
+import { checkChelseaMerchants, chelseaDirectory, chelseaMarket, locateChelseaListings, readChelseaListings } from '../lib/chelsea-merchants.mjs';
 import { matchNycAddress } from '../lib/nyc-geosearch.mjs';
 
 const makePayload = (...merchants) => ({ success: true, data: { merchants } });
@@ -68,6 +68,44 @@ test('directory keeps verified nearby pins, identifies their sources, and drops 
   const directory = chelseaDirectory('ok', live);
   assert.equal(directory.merchants.filter((merchant) => merchant.id === 'buddakan').length, 1);
   assert.equal(directory.merchants.find((merchant) => merchant.id === 'catch-nyc').source, 'public');
+});
+
+test('area discovery merges overlapping Bilt searches and can return 60 unique live listings', async () => {
+  const centers = [];
+  const result = await checkChelseaMerchants({}, {
+    search: async (_session, center) => {
+      const index = centers.push(center) - 1;
+      const merchants = Array.from({ length: 25 }, (_, i) => {
+        const number = index * 20 + i;
+        return {
+          merchant_catalog_id: `merchant-${number}`, name: `Merchant ${number}`,
+          coordinates: { lat: chelseaMarket.lat + number / 100_000, lng: chelseaMarket.lng },
+        };
+      });
+      return makePayload(...merchants, {
+        merchant_catalog_id: 'too-far', name: 'Outside Chelsea Market', coordinates: { lat: 40.77, lng: chelseaMarket.lng },
+      });
+    },
+    lookup: async () => makePayload(),
+    locate: async () => assert.fail('These merchants already have GPS pins.'),
+  });
+  assert.equal(new Set(centers.map(({ lat, lng }) => `${lat},${lng}`)).size, 4);
+  const live = result.merchants.filter((merchant) => merchant.source === 'bilt_mcp');
+  assert.equal(live.length, 60);
+  assert.equal(new Set(live.map((merchant) => merchant.biltMerchantId)).size, 60);
+  assert.ok(live.every((merchant) => merchant.distanceMeters <= chelseaMarket.radiusMeters));
+  assert.deepEqual(result.coverage, { searchedAreas: 4, plannedAreas: 4, listingLimit: 60, moreAvailable: true });
+});
+
+test('estimated distances avoid far-away address lookups without rejecting a verified local pin', async () => {
+  const payload = makePayload(
+    { merchant_catalog_id: 'far-address', name: 'Far address', address: '110 Broadway, New York, NY', distance_miles: 3 },
+    { merchant_catalog_id: 'local-pin', name: 'Local pin', distance_miles: 3,
+      coordinates: { lat: chelseaMarket.lat, lng: chelseaMarket.lng } },
+  );
+  const listings = readChelseaListings(payload, { searchCenter: chelseaMarket });
+  const result = await locateChelseaListings(listings, async () => assert.fail('The far-away address should not be geocoded.'));
+  assert.deepEqual(result.map((merchant) => merchant.biltMerchantId), ['local-pin']);
 });
 
 test('NYC GeoSearch pin requires a Manhattan point matching the street and house number', () => {
