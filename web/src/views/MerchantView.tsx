@@ -236,17 +236,6 @@ export function MerchantView() {
               ))}
             </div>
           </div>
-          <div className="pointer-events-none absolute bottom-4 left-4 max-w-[min(420px,calc(100%-2rem))] rounded-md bg-paper/95 p-3 text-[12.5px] text-graphite shadow-lift">
-            {layer === 'walk' && (
-              <div className="mb-2 flex items-center gap-1.5" aria-label="Walk time key">
-                {['0–5', '5–10', '10–15', '15–20', '20+'].map((label, i) => (
-                  <span key={label} className="flex items-center gap-1"><span className="h-[3px] w-4 rounded-full" style={{ background: `rgb(${i * 43},${i * 43},${i * 43})` }} />{label}</span>
-                ))}
-                <span className="text-slate">min</span>
-              </div>
-            )}
-            <p>{reach.quiet.length ? <>Quiet stretches inside the circle at {formatHour(hour)} (dotted): <span className="text-ink">{reach.quiet.join(', ')}</span></> : `No quiet stretches inside the circle at ${formatHour(hour)}.`}</p>
-          </div>
         </CityMap>
       </section>
     </div>
@@ -361,6 +350,7 @@ function groupLabel(group: Group, menu: MenuEntry[]) {
 }
 
 function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number; merchantId: string; menu: MenuEntry[] }) {
+  const [ending, setEnding] = useState(false);
   const left = Math.max(0, Math.ceil((group.expires - now) / 60_000));
   const sold = group.offers.reduce((sum, o) => sum + (o.completed ?? 0), 0);
   const held = group.offers.reduce((sum, o) => sum + (o.held ?? 0), 0);
@@ -380,11 +370,18 @@ function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number;
         <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{held}</p><p className="mt-1 text-[12px] text-fog">on hold</p></div>
         <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{sold}</p><p className="mt-1 text-[12px] text-fog">sold</p></div>
       </div>
-      <Button className="mt-5 h-10 w-full bg-paper text-ink hover:bg-mist"
+      <Button className="mt-5 h-10 w-full bg-paper text-ink hover:bg-mist" disabled={ending}
         onClick={async () => {
-          for (const o of group.offers) await act('merchant/end', { id: o.id }, merchantId).catch(() => {});
-          notify('Discount ended. Orders already placed still count.');
-        }}>End now</Button>
+          setEnding(true);
+          let failed = 0;
+          try {
+            for (const o of group.offers) {
+              try { await act('merchant/end', { id: o.id }, merchantId); } catch { failed++; }
+            }
+            if (failed) notify(`${failed} ${failed === 1 ? 'offer is' : 'offers are'} still running. Try ending them again.`, true);
+            else notify('Discount ended. Orders already placed still count.');
+          } finally { setEnding(false); }
+        }}>{ending ? 'Ending…' : 'End now'}</Button>
     </section>
   );
 }
@@ -484,7 +481,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
   return (
     <div className="flex min-h-full flex-col">
       <div className="flex items-center justify-between px-6 pt-5">
-        <button type="button" onClick={() => (step ? setStep(step - 1) : onCancel())} className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate hover:text-ink">
+        <button type="button" disabled={busy} onClick={() => (step ? setStep(step - 1) : onCancel())} className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate hover:text-ink">
           <ArrowLeft className="size-4" />{step ? 'Back' : 'Cancel'}
         </button>
         <span className="text-[12.5px] text-slate">Step {step + 1} of 3</span>
@@ -573,7 +570,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
           <Button size="lg" className="h-12 w-full text-[15px]" disabled={(step === 0 && !items.length) || (step === 1 && !whenOk)} onClick={next}>Next</Button>
         ) : (
           <Button size="lg" className="h-12 w-full text-[15px]" disabled={busy || !usable || !whenOk}
-            onClick={async () => { setBusy(true); try { await onSubmit(draft); } finally { setBusy(false); } }}>
+            onClick={async () => { setBusy(true); try { await onSubmit(draft); } catch (error) { notify(error instanceof Error ? error.message : 'Could not start the discount. Try again.', true); } finally { setBusy(false); } }}>
             {busy ? 'Starting' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
           </Button>
         )}

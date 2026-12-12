@@ -11,6 +11,7 @@ type Member = {
 };
 
 let state: Member = { enabled: false, connected: false, busy: false, points: null, cardLimit: null, error: null, offers: null, loadingOffers: false };
+let connection = 0;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<Member>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 export const useMember = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state);
@@ -19,32 +20,35 @@ export const useMember = () => useSyncExternalStore((l) => { listeners.add(l); r
 export function syncMember(enabled: boolean, connected: boolean) {
   if (enabled === state.enabled && connected === state.connected) return;
   const fresh = connected && !state.connected;
-  set({ enabled, connected, ...(connected ? {} : { points: null, cardLimit: null, offers: null }) });
+  connection++;
+  set({ enabled, connected, error: null, ...(connected ? {} : { points: null, cardLimit: null, offers: null, loadingOffers: false }) });
   if (fresh) void Promise.all([loadPoints(), loadOffers()]);
 }
 
 export async function loadPoints() {
+  const current = connection;
   try {
     const [{ pointsBalance }, limit] = await Promise.all([
       request<{ pointsBalance: number }>('member/points', {}),
       request<{ creditLimitCents: number }>('member/card-limit', {}).catch(() => null),
     ]);
-    set({ points: pointsBalance, cardLimit: limit?.creditLimitCents ?? null, error: null });
+    if (current === connection) set({ points: pointsBalance, cardLimit: limit?.creditLimitCents ?? null, error: null });
   } catch (error) {
-    set({ error: (error as Error).message });
+    if (current === connection) set({ error: (error as Error).message });
   }
 }
 
 export async function loadOffers() {
   if (state.loadingOffers) return;
+  const current = connection;
   set({ loadingOffers: true });
   try {
     const { memberOffers } = await request<{ memberOffers: MemberOffer[] }>('member/offers', {});
-    set({ offers: memberOffers, error: null });
+    if (current === connection) set({ offers: memberOffers, error: null });
   } catch (error) {
-    set({ error: (error as Error).message });
+    if (current === connection) set({ error: (error as Error).message });
   } finally {
-    set({ loadingOffers: false });
+    if (current === connection) set({ loadingOffers: false });
   }
 }
 
@@ -62,5 +66,11 @@ export async function connect(merchant?: string) {
 
 export async function disconnect() {
   set({ busy: true });
-  try { await request('member/disconnect', {}); } finally { set({ busy: false, connected: false, points: null, cardLimit: null, offers: null }); }
+  try {
+    await request('member/disconnect', {});
+    connection++;
+    set({ connected: false, points: null, cardLimit: null, offers: null, loadingOffers: false, error: null });
+  } catch (error) {
+    set({ error: error instanceof Error ? error.message : 'Could not disconnect Bilt. Try again.' });
+  } finally { set({ busy: false }); }
 }

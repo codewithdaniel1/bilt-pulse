@@ -27,12 +27,13 @@ export const savePrefs = (prefs: Prefs) => {
   try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* Preferences still apply for this session when storage is unavailable. */ }
 };
 
-export function Onboarding({ icons, initial, onDone }: { icons: Record<Category, LucideIcon>; initial: Prefs | null; onDone: (p: Prefs) => void }) {
+export function Onboarding({ icons, initial, onDone, onCancel }: { icons: Record<Category, LucideIcon>; initial: Prefs | null; onDone: (p: Prefs) => void; onCancel?: () => void }) {
   const [prefs, setPrefs] = useState<Prefs>(initial ?? defaults);
   const toggle = (c: Category) => setPrefs((p) => ({ ...p, categories: p.categories.includes(c) ? p.categories.filter((x) => x !== c) : [...p.categories, c] }));
   const finish = (p: Prefs) => { savePrefs(p); onDone(p); };
+  const dismiss = () => { if (initial && onCancel) onCancel(); else finish(defaults); };
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) finish(initial ?? defaults); }}>
+    <Dialog.Root open onOpenChange={(open) => { if (!open) dismiss(); }}>
     <Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[200] grid place-items-center overflow-y-auto bg-ink/50 p-4">
       <Dialog.Content asChild aria-describedby="prefs-description" onPointerDownOutside={(event) => event.preventDefault()}>
@@ -79,7 +80,7 @@ export function Onboarding({ icons, initial, onDone }: { icons: Record<Category,
         </div>
 
         <div className="mt-7 grid grid-cols-[auto_1fr] gap-2">
-          <Button variant="outline" className="h-12 px-5" onClick={() => finish(initial ?? defaults)}>{initial ? 'Cancel' : 'Skip'}</Button>
+          <Button variant="outline" className="h-12 px-5" onClick={dismiss}>{initial ? 'Cancel' : 'Skip'}</Button>
           <Button className="h-12 text-[15px]" onClick={() => finish(prefs)}>Show my deals</Button>
         </div>
       </motion.div>

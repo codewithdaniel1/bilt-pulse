@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+const storage = new Map();
+globalThis.localStorage = {
+  getItem: (key) => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, value),
+};
+globalThis.addEventListener = () => {};
+globalThis.location = { search: '', assign: () => {} };
+
+const server = await createServer({
+  server: { middlewareMode: true, hmr: false, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+  appType: 'custom',
+  plugins: [{
+    name: 'expose-ui-flow-checks', enforce: 'pre',
+    transform(code, id) {
+      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail };`;
+      if (id.endsWith('/src/lib/member.ts')) return `${code}\nexport const getMemberSnapshot = () => state;`;
+    },
+  }],
+});
+after(() => server.close());
+const { pickupFor, PickupPanel, OfferThumbnail } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+const store = await server.ssrLoadModule('/src/lib/store.ts');
+const member = await server.ssrLoadModule('/src/lib/member.ts');
+const expires = Date.now() + 1_200_000;
+const row = {
+  id: 'server:cafe', merchant: 'Cafe', category: 'Coffee', address: '1 Broadway', fromPrice: 300,
+  server: { merchantId: 'cafe', logo: '/cafe-logo.png' },
+  menu: [{ name: 'First item', offerId: 'first', price: 300, deal: true }],
+};
+const state = {
+  mode: 'staging', merchantId: 'cafe',
+  offer: { id: 'second', name: 'Actually reserved', price: 750 },
+  customerOffers: [{ id: 'first', name: 'First item', price: 300 }],
+  claim: { id: 'claim-1', status: 'checkout', expires },
+};
+
+test('pickup uses the reserved offer, not the first available menu item', () => {
+  const pickup = pickupFor(row, state, []);
+  assert.equal(pickup.item, 'Actually reserved');
+  assert.equal(pickup.price, 750);
+  assert.equal(pickup.phase, 'checkout');
+});
+
+test('checking pending payment does not report order completion', async () => {
+  const previousFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify(state));
+    assert.equal(await pickupFor(row, state, []).confirm(), false);
+    globalThis.fetch = async () => new Response(JSON.stringify({ ...state, claim: { ...state.claim, status: 'completed' } }));
+    assert.equal(await pickupFor(row, state, []).confirm(), true);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test('checkout panel asks for payment status instead of claiming pickup', () => {
+  const html = renderToStaticMarkup(createElement(PickupPanel, {
+    row, pickup: pickupFor(row, state, []), walk: { seconds: 120, metres: 150 },
+    directions: 'https://example.com', onClose() {},
+  }));
+  assert.match(html, /Check payment status/);
+  assert.match(html, /awaiting payment confirmation/);
+  assert.doesNotMatch(html, /I’ve picked it up|with your Bilt Card/);
+});
+
+test('duplicate demo reservation does not consume another item', () => {
+  const item = { offerId: 'ui-test-offer', merchant: 'Cafe', item: 'Coffee', price: 300, original: 500 };
+  store.reserve(item);
+  store.reserve(item);
+  const saved = JSON.parse(storage.get('bilt-pulse:workspace:v2'));
+  assert.equal(saved.reservations.filter((r) => r.offerId === item.offerId).length, 1);
+  assert.equal(saved.claimedNearby[item.offerId], 1);
+});
+
+test('expired demo hold cannot be paid and releases its inventory', () => {
+  const saved = JSON.parse(storage.get('bilt-pulse:workspace:v2'));
+  const held = saved.reservations.find((r) => r.offerId === 'ui-test-offer');
+  const originalNow = Date.now;
+  const count = saved.transactions.length;
+  try {
+    Date.now = () => held.expires + 1;
+    assert.throws(() => store.pay(held.id), /reservation expired/);
+    assert.equal(pickupFor({ id: held.offerId }, null, [held]), null);
+  } finally { Date.now = originalNow; }
+  const afterExpiry = JSON.parse(storage.get('bilt-pulse:workspace:v2'));
+  assert.equal(afterExpiry.transactions.length, count);
+  assert.equal(afterExpiry.claimedNearby[held.offerId], 0);
+});
+
+test('a real merchant without a bundled photo still has a labeled thumbnail', () => {
+  const html = renderToStaticMarkup(createElement(OfferThumbnail, { row }));
+  assert.match(html, /aria-label="Cafe logo"/);
+  assert.match(html, /cafe-logo.png/);
+  assert.match(html, /bg-contain/);
+});
+
+test('late Bilt responses cannot restore member data after disconnect', async () => {
+  const previousFetch = globalThis.fetch;
+  const pending = [];
+  try {
+    globalThis.fetch = (url) => url.includes('disconnect')
+      ? Promise.resolve(new Response('{}'))
+      : new Promise((resolve) => pending.push({ url, resolve }));
+    member.syncMember(true, true);
+    assert.equal(pending.length, 3);
+    await member.disconnect();
+    for (const { url, resolve } of pending) resolve(new Response(JSON.stringify(
+      url.includes('/points') ? { pointsBalance: 1000 }
+        : url.includes('card-limit') ? { creditLimitCents: 50000 }
+          : { memberOffers: [{ title: 'Old account benefit' }] },
+    )));
+    await new Promise(setImmediate);
+    assert.equal(member.getMemberSnapshot().connected, false);
+    assert.equal(member.getMemberSnapshot().points, null);
+    assert.equal(member.getMemberSnapshot().offers, null);
+    assert.equal(member.getMemberSnapshot().loadingOffers, false);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test('failed disconnect keeps the account connected and displays an error', async () => {
+  const previousFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response('{}');
+    member.syncMember(true, true);
+    await new Promise(setImmediate);
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: 'Please retry disconnecting.' }), { status: 503 });
+    await member.disconnect();
+    assert.equal(member.getMemberSnapshot().connected, true);
+    assert.equal(member.getMemberSnapshot().error, 'Please retry disconnecting.');
+    assert.equal(member.getMemberSnapshot().busy, false);
+  } finally { member.syncMember(true, false); globalThis.fetch = previousFetch; }
+});
