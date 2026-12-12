@@ -45,6 +45,13 @@
       </header>
       <main>
         <div id="feedback" class="feedback" role="status" hidden></div>
+        <template id="neighborhood-template">
+          <details class="panel neighborhood-panel" hidden>
+            <summary>Neighborhood map</summary>
+            <p class="map-context">Pedestrian traffic is modeled from public data.</p>
+            <iframe title="Interactive neighborhood map" loading="lazy"></iframe>
+          </details>
+        </template>
 
         <section id="merchant" aria-labelledby="merchant-title" hidden>
           <div class="page-heading">
@@ -69,6 +76,7 @@
               </div>
               <a class="button button-light" id="merchant-map-link" target="_blank" rel="noopener noreferrer">Open in Maps <span aria-hidden="true">↗</span></a>
             </section>
+            <div id="merchant-neighborhood"></div>
             <div class="stats" aria-label="Current offer activity">
               <article class="stat"><span class="stat-icon stat-signal" aria-hidden="true">◉</span><div><span>Offer status</span><strong id="stat-status">Ready to launch</strong></div></article>
               <article class="stat"><span class="stat-icon" aria-hidden="true">◷</span><div><span>Reserved</span><strong id="stat-held">0</strong></div></article>
@@ -113,10 +121,18 @@
                   <select id="trigger" name="trigger"><option>Slow foot traffic</option><option>Extra inventory</option><option>Open capacity</option></select>
                 </div>
                 <div class="form-grid">
-                  <div class="field"><label for="discount">Discount</label><div class="unit-input"><input id="discount" name="discount" type="number" min="0" max="40" value="25" required><span>%</span></div></div>
+                  <div class="field">
+                    <label for="discount">Discount</label>
+                    <div class="unit-input"><input id="discount" name="discount" type="number" min="0" max="40" value="25" required><span>%</span></div>
+                    <div class="discount-presets" id="discount-presets" role="group" aria-label="Suggested discounts">
+                      <button class="button button-light" type="button" data-discount="10">10%</button>
+                      <button class="button button-light" type="button" data-discount="20">20%</button>
+                      <button class="button button-light" type="button" data-discount="30">30%</button>
+                    </div>
+                  </div>
                   <div class="field"><label for="quantity">Offer quantity</label><div class="unit-input"><input id="quantity" name="quantity" type="number" min="1" max="20" value="8" required><span>items</span></div></div>
                   <div class="field"><label for="minutes">Duration</label><select id="minutes" name="minutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45" selected>45 minutes</option><option value="60">60 minutes</option></select></div>
-                  <div class="field"><label for="radius">Offer radius</label><select id="radius" name="radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select></div>
+                  <div class="field"><label for="radius">Offer radius</label><select id="radius" name="radius"><option value="0.25">A few blocks · ¼ mile</option><option value="0.5" selected>Neighborhood · ½ mile</option><option value="1">About a mile · 1 mile</option></select></div>
                 </div>
                 <div class="margin-line"><span>Contribution per item</span><strong id="contribution">$4.50</strong></div>
                 <button class="button button-primary publish-button" id="publish-button"><span id="publish-action">Approve &amp; launch</span> <span aria-hidden="true">↗</span></button>
@@ -189,12 +205,22 @@
           <div class="page-heading">
             <div><h1 id="customer-title">Nearby offers</h1><p id="customer-subtitle">Limited-time offers from businesses around you.</p></div>
           </div>
+          <div id="customer-neighborhood"></div>
 
           <div class="customer-grid">
             <div class="customer-main">
-              <div class="panel offer-picker" id="customer-offer-picker" hidden>
-                <div><label for="customer-offer-select">Choose a nearby offer</label><select id="customer-offer-select"></select></div>
-              </div>
+              <section class="panel customer-search" id="customer-offer-picker" aria-labelledby="offer-search-title" hidden>
+                <h2 id="offer-search-title">Find an offer</h2>
+                <label class="visually-hidden" for="offer-search">Search nearby offers</label>
+                <input id="offer-search" type="search" placeholder="Try coffee under $10 or lunch within 10 min">
+                <div class="search-filters">
+                  <div><label for="offer-discount">Minimum discount</label><select id="offer-discount"><option value="0">Any discount</option><option value="10">10% or more</option><option value="20">20% or more</option><option value="30">30% or more</option></select></div>
+                  <div><label for="offer-sort">Sort by</label><select id="offer-sort"><option value="ending">Ending soon</option><option value="price">Lowest price</option><option value="discount">Biggest discount</option></select></div>
+                </div>
+                <label class="benefit-filter" id="offer-benefit-filter" hidden><input id="offer-benefit-only" type="checkbox"> Matching Bilt benefits</label>
+                <p id="offer-search-status" aria-live="polite"></p>
+                <ul id="customer-offer-results" aria-label="Matching offers"></ul>
+              </section>
               <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
                 <div class="empty-art" aria-hidden="true"><span>⌖</span></div>
                 <h2 id="empty-title">Discover offers nearby</h2>

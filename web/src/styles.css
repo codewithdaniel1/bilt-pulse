@@ -1,15 +1,10 @@
 @import "tailwindcss";
 
+/* Schibsted Grotesk (OFL). */
 @font-face {
-  font-family: "Geist";
-  src: url("/fonts/geist.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Instrument Serif";
-  src: url("/fonts/instrument-serif.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Schibsted Grotesk";
+  src: url("/fonts/schibsted-grotesk.woff2") format("woff2");
+  font-weight: 400 900;
   font-display: swap;
 }
 
@@ -23,8 +18,8 @@
   paper    #FFFFFF  surfaces
 */
 @theme {
-  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
 
   --color-ink: #000000;
   --color-graphite: #3a3a3a;
@@ -55,8 +50,8 @@
   --radius-lg: 14px;
   --radius-xl: 20px;
 
-  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -8px rgb(0 0 0 / 0.16);
-  --shadow-sheet: 0 2px 4px rgb(0 0 0 / 0.08), 0 24px 48px -16px rgb(0 0 0 / 0.35);
+  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-sheet: 0 1px 3px rgb(0 0 0 / 0.08), 0 12px 32px -12px rgb(0 0 0 / 0.18);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -71,7 +66,7 @@
     @apply bg-mist font-sans text-graphite;
     font-size: 15px;
     line-height: 1.5;
-    font-feature-settings: "ss01", "cv11";
+    font-feature-settings: "kern";
   }
   h1, h2, h3 { @apply text-ink; text-wrap: balance; }
   ::selection { background: #000; color: #fff; }
@@ -81,7 +76,7 @@
   a { text-underline-offset: 3px; text-decoration-thickness: 1px; }
   [hidden] { display: none !important; }
   * { scrollbar-width: thin; scrollbar-color: #c4c4c4 transparent; }
-  .tnum { font-variant-numeric: tabular-nums; }
+  .tnum { font-variant-numeric: lining-nums; } /* this face's tnum also widens commas and colons */
   dialog::backdrop { background: rgb(0 0 0 / 0.55); }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

@@ -31,11 +31,13 @@ Choose **Reset demo** below the merchant profile to clear local demo offers, res
 
 **Use my location** uses foreground browser geolocation. The simulated shop is in New York City. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
 
-The hackathon app runs on localhost using Node, SQLite, and the frontend in `public/`. SQLite persists offers, reservations, and checkout idempotency keys. Bilt tokens stay in the server session. To run an offline rehearsal, use `npm start`. To use a fresh inventory batch, run `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
+The hackathon app runs on localhost using Node and SQLite. SQLite persists offers, reservations, and checkout idempotency keys. Bilt tokens stay in the server session. To run an offline rehearsal, use `npm start`. To use a fresh inventory batch, run `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
+
+Open **Neighborhood map** to see the merchant pin, offer radius, and modeled pedestrian traffic. The merchant can preview traffic at different hours. The customer map shows a walking route when the simulated Bilt HQ location is active. Search nearby offers by item, price, walking time, or discount. The Bilt benefit filter uses the signed-in member's MCP results after they check benefits.
 
 ### Map prototype
 
-Run `npm run dev` to open the React and Three.js map prototype at http://localhost:5173. It uses simulated offers, reservations, and points stored in the browser. `npm run build` outputs the prototype to `web/dist/`.
+Run `npm run dev` to open David’s standalone React and Three.js prototype at http://localhost:5173. It uses simulated offers, reservations, and points stored in the browser. The build outputs the prototype and shared map to `web/dist/`. The server-backed hackathon app uses the shared map and its own offers, reservations, and Member MCP data.
 
 The map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`.
 

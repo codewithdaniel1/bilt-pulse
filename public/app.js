@@ -1,3 +1,5 @@
+import { offerMatches, parseAsk } from './offer-search.mjs';
+
 const $ = (id) => document.getElementById(id);
 const write = (id, value) => { $(id).textContent = value; };
 const show = (id, visible) => { $(id).hidden = !visible; };
@@ -35,6 +37,55 @@ let autoVerified = false;
 let stopRequested = false;
 let transactionRequest = 0;
 let feedbackTimeout;
+let mapState;
+let walkingMinutes = null;
+const neighborhood = $('neighborhood-template').content.firstElementChild.cloneNode(true);
+const neighborhoodFrame = neighborhood.querySelector('iframe');
+$(`${view}-neighborhood`).append(neighborhood);
+
+function sendMapState() {
+  if (mapState && neighborhood.open) neighborhoodFrame.contentWindow?.postMessage(mapState, location.origin);
+}
+
+function renderMap(data, radius, editable = false) {
+  const location = data.merchantLocation;
+  neighborhood.hidden = !location;
+  if (!location) return;
+  const next = {
+    type: 'pulse:map',
+    merchant: { name: location.name, lat: location.lat, lng: location.lng },
+    customer: view === 'customer' ? data.demoLocation ?? null : null,
+    merchantView: view === 'merchant',
+    radius,
+    editable,
+    live: view === 'merchant' ? data.merchantOffer?.status === 'live' : data.offer?.status === 'live',
+  };
+  if (JSON.stringify(mapState) === JSON.stringify(next)) return;
+  mapState = next;
+  walkingMinutes = null;
+  sendMapState();
+}
+
+neighborhood.addEventListener('toggle', () => {
+  if (!neighborhood.open) return;
+  if (!neighborhoodFrame.hasAttribute('src')) neighborhoodFrame.src = '/maps/neighborhood/';
+  else sendMapState();
+});
+window.addEventListener('message', (event) => {
+  if (event.origin !== location.origin || event.source !== neighborhoodFrame.contentWindow) return;
+  if (event.data?.type === 'pulse:map-ready') sendMapState();
+  if (event.data?.type === 'pulse:map-radius' && view === 'merchant' && mapState?.editable) {
+    const radius = String(event.data.radius);
+    if (['0.25', '0.5', '1'].includes(radius)) {
+      $('radius').value = radius;
+      updateDraft();
+    }
+  }
+  if (event.data?.type === 'pulse:walking-minutes' && view === 'customer' && mapState?.customer && current) {
+    walkingMinutes = Number.isFinite(event.data.minutes) ? event.data.minutes : null;
+    renderOfferSearch(current);
+  }
+});
 
 function feedback(message, error = false) {
   clearTimeout(feedbackTimeout);
@@ -124,11 +175,18 @@ function updateDraft() {
   const contribution = draftPrice - product.cost;
   const validMargin = contribution >= product.minimumContribution && draftPrice > 0;
   const locked = active && !editing;
+  for (const button of $('discount-presets').querySelectorAll('button')) {
+    const value = Number(button.dataset.discount);
+    button.disabled = locked || value > product.maxDiscount;
+    button.setAttribute('aria-pressed', String(value === draftDiscount));
+  }
+  show('discount-presets', product.maxDiscount >= 10 && !locked);
   const displayOffer = existingPreview ? merchantOffer : {
     name: product.name, original: product.price, price: draftPrice,
     radius: Number($('radius').value), minutes: Number($('minutes').value),
   };
   renderNearbyCustomers(current.demoCustomers, displayOffer.radius);
+  renderMap(current, displayOffer.radius, !existingPreview);
   $('publish').querySelectorAll('input, select').forEach((field) => { field.disabled = locked; });
   $('contribution').parentElement.classList.toggle('invalid', !validMargin);
   write('contribution', money(contribution));
@@ -231,7 +289,7 @@ function renderLiveOffers(offers, selectedId) {
   const live = offers.filter((offer) => offer.status === 'live');
   show('live-offers-empty', live.length === 0);
   const list = $('live-offer-list');
-  const signature = JSON.stringify([live, selectedId]);
+  const signature = JSON.stringify([live.map((offer) => [offer, remaining(offer.expires)]), selectedId]);
   if (list.dataset.offers === signature) return;
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.offerId : null;
   list.replaceChildren(...live.map((offer) => {
@@ -239,7 +297,9 @@ function renderLiveOffers(offers, selectedId) {
     const name = document.createElement('h3');
     name.textContent = offer.name;
     const terms = document.createElement('p');
-    terms.textContent = `${money(offer.price)} · ${offer.available} of ${offer.quantity} available · ${offer.radius} mi radius`;
+    terms.textContent = `${money(offer.price)} · ${offer.discount}% off · ${remaining(offer.expires)} min left`;
+    const reach = document.createElement('p');
+    reach.textContent = `${offer.available} of ${offer.quantity} available · ${offer.radius} mi radius`;
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'button button-light';
@@ -247,7 +307,7 @@ function renderLiveOffers(offers, selectedId) {
     manage.dataset.offerId = offer.id;
     manage.setAttribute('aria-label', `Manage ${offer.name}`);
     manage.setAttribute('aria-pressed', String(offer.id === selectedId));
-    row.append(name, terms, manage);
+    row.append(name, terms, reach, manage);
     return row;
   }));
   list.dataset.offers = signature;
@@ -440,12 +500,53 @@ async function loadCreditLimit() {
   renderCreditLimit();
 }
 
+function renderOfferSearch(data) {
+  const offers = data.customerOffers ?? [];
+  const visible = offers.length > 0 && (!data.claim || data.claim.status === 'completed');
+  show('customer-offer-picker', visible);
+  if (!visible) return;
+  const ask = parseAsk($('offer-search').value);
+  const minimum = Number($('offer-discount').value);
+  const merchant = data.product.merchant.toLowerCase();
+  const matchingBenefits = memberOffers?.some((card) => `${card.title} ${card.description}`.toLowerCase().includes(merchant));
+  show('offer-benefit-filter', memberOffers !== null);
+  const requireBenefit = memberOffers !== null && $('offer-benefit-only').checked;
+  const sort = {
+    ending: (a, b) => a.expires - b.expires,
+    price: (a, b) => a.price - b.price,
+    discount: (a, b) => b.discount - a.discount,
+  }[$('offer-sort').value];
+  const estimate = walkingMinutes ?? (data.distance === null ? null : Math.max(1, Math.ceil(data.distance / 65)));
+  const matches = offers.filter((offer) => offer.discount >= minimum && (!requireBenefit || matchingBenefits)
+    && offerMatches(offer, ask, estimate)).sort(sort);
+  const message = matches.length ? `${matches.length} ${matches.length === 1 ? 'offer' : 'offers'}` : 'No offers match these filters.';
+  if ($('offer-search-status').textContent !== message) write('offer-search-status', message);
+  const list = $('customer-offer-results');
+  const signature = JSON.stringify([matches.map((offer) => [offer, remaining(offer.expires)]), data.offer?.id]);
+  if (list.dataset.offers === signature) return;
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.offerId : null;
+  list.replaceChildren(...matches.map((offer) => {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.offerId = offer.id;
+    button.setAttribute('aria-pressed', String(offer.id === data.offer?.id));
+    const title = document.createElement('strong');
+    title.textContent = offer.name;
+    const terms = document.createElement('span');
+    terms.textContent = `${money(offer.price)} · ${offer.discount}% off · ${remaining(offer.expires)} min left`;
+    button.append(title, terms);
+    row.append(button);
+    return row;
+  }));
+  list.dataset.offers = signature;
+  if (focused) [...list.querySelectorAll('button')].find((button) => button.dataset.offerId === focused)?.focus();
+}
+
 function renderCustomer(data) {
   const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked } = data;
-  const choices = [...(data.customerOffers ?? [])];
-  if (offer && !choices.some((item) => item.id === offer.id)) choices.unshift(offer);
-  show('customer-offer-picker', choices.length > 1 && (!claim || claim.status === 'completed'));
-  offerOptions('customer-offer-select', choices, offer?.id ?? '');
+  renderMap(data, discovery?.radius ?? Number($('discovery-radius').value));
+  renderOfferSearch(data);
   $('claim').disabled = false;
   if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
   const discoveryLabel = { gps: 'Location on', hq: 'Bilt HQ · Simulated', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
@@ -710,6 +811,12 @@ $('access').addEventListener('submit', (event) => {
     .then((result) => { if (result) $('merchant-code').value = ''; });
 });
 $('publish').addEventListener('input', updateDraft);
+$('discount-presets').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-discount]');
+  if (!button) return;
+  $('discount').value = button.dataset.discount;
+  updateDraft();
+});
 $('merchant-offer-select').addEventListener('change', () => {
   merchantOfferId = $('merchant-offer-select').value;
   editingOfferId = null;
@@ -805,8 +912,13 @@ $('discovery-radius').addEventListener('change', () => {
 document.querySelectorAll('[data-location]').forEach((button) => {
   button.addEventListener('click', () => selectedFixture(button.dataset.location));
 });
-$('customer-offer-select').addEventListener('change', () => {
-  customerOfferId = $('customer-offer-select').value;
+for (const id of ['offer-search', 'offer-discount', 'offer-sort', 'offer-benefit-only']) {
+  $(id).addEventListener('input', () => renderOfferSearch(current));
+}
+$('customer-offer-results').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-offer-id]');
+  if (!button) return;
+  customerOfferId = button.dataset.offerId;
   revision++;
   $('claim').disabled = true;
   void poll();

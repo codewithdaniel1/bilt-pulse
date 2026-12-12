@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "prestart": "npm run build",
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test",
     "check:checkout": "node --env-file-if-exists=.env scripts/check-checkout.mjs",
