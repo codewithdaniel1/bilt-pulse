@@ -9,8 +9,9 @@ import type { MapControls as MapControlsImpl, Line2 as Line2Type } from 'three-s
 import { buildTile, tileOrder } from './buildCity';
 import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
+import { Photo } from '@/components/ui/photo';
 
-export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; active?: boolean; muted?: boolean };
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; photo?: string; active?: boolean; muted?: boolean };
 
 type Props = {
   ringCenter: [number, number];
@@ -424,6 +425,7 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
               className={`-translate-y-[calc(100%+8px)] rounded-[4px] px-2 py-1 text-[12px] leading-none font-semibold whitespace-nowrap transition-[transform,background-color,color,opacity] duration-200 tnum ${marker.active ? 'scale-110 bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
             >
               {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px] grayscale" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
+              {marker.photo && <Photo id={marker.photo} alt="" className={`mr-1.5 inline-block align-[-7px] rounded-[3px] ${marker.active ? 'size-7' : 'size-5'}`} />}
               {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
             </button>
           </Html>
