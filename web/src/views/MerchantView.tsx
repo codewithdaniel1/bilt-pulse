@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, Footprints, MapPin, Plus, Search, Timer } from 'lucide-react';
+import { ArrowLeft, Footprints, MapPin, Plus, Search, Timer, UserRound } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -103,8 +103,10 @@ export function MerchantView() {
   // Walk times from the shop at the chosen hour; quiet stretches inside the circle.
   const level = intensity(day, hour);
   const levelKey = Math.round(level * 20);
-  const walkTimes = useMemo(() => (layer === 'walk' ? walkMinutesFrom(center, levelKey / 20) : null), [layer, center, levelKey]);
-  const reach = useMemo(() => edgeAndQuiet(center, radius * MILE, level, walkTimes ?? walkMinutesFrom(center, levelKey / 20)), [center, radius, levelKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One shortest-path pass per hour; dragging the circle only re-reads it.
+  const walkField = useMemo(() => walkMinutesFrom(center, levelKey / 20), [center, levelKey]);
+  const walkTimes = layer === 'walk' ? walkField : null;
+  const reach = useMemo(() => edgeAndQuiet(center, radius * MILE, level, walkField), [center, radius, walkField]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const customers = state?.demoCustomers ?? [];
   const [showCustomers, setShowCustomers] = useState(true);
@@ -147,7 +149,7 @@ export function MerchantView() {
                 <ShopHeader state={state} merchantId={merchantId} memberEnabled={member.enabled} memberConnected={member.connected} />
                 <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-[-0.03em]">{busyness > 0.8 ? 'Busy right now' : busyness > 0.5 ? 'Steady right now' : 'Quiet right now'}</h1>
                 <p className="mt-1.5 text-[14.5px] text-graphite">
-                  {inside} Pulse customers are within {milesLabel(radius)}. The edge of that circle is about a {reach.edge} minute walk at {formatHour(hour)}.
+                  {inside} Pulse customers (the person icons on the map) are within {milesLabel(radius)} of your shop. Walking from the edge of that circle takes about {reach.edge} minutes at {formatHour(hour)}.
                 </p>
                 {!groups.length && <Button size="lg" className="mt-5 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>}
               </section>
@@ -219,8 +221,11 @@ export function MerchantView() {
           <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3">
             <button type="button" aria-pressed={showCustomers} onClick={() => setShowCustomers((v) => !v)}
               className="pointer-events-auto flex items-center gap-2 rounded-md bg-paper px-3 py-2 text-[13px] text-graphite shadow-lift tnum hover:text-ink">
-              <span className={cn('grid size-3.5 place-items-center rounded-full ring-2', showCustomers ? 'bg-ink ring-ink/20' : 'bg-rule ring-transparent')} aria-hidden />
-              <span><span className="font-semibold text-ink">{inside}</span> Pulse customers inside the circle{showCustomers ? '' : ', hidden'}</span>
+              <span className={cn('grid size-6 shrink-0 place-items-center rounded-full ring-2', showCustomers ? 'bg-paper text-ink ring-ink' : 'bg-mist text-fog ring-rule')} aria-hidden><UserRound className="size-3.5" strokeWidth={2.5} /></span>
+              <span className="text-left leading-tight">
+                <span className="block"><span className="font-semibold text-ink">{inside}</span> Pulse customers inside the circle</span>
+                <span className="block text-[11.5px] text-slate">Each person icon is a customer with Pulse open nearby. {showCustomers ? 'Tap to hide.' : 'Hidden, tap to show.'}</span>
+              </span>
             </button>
             <div className="pointer-events-auto flex gap-1 rounded-md bg-paper p-1 shadow-lift">
               {([['walk', 'Walk times', Timer], ['traffic', 'Busy streets', Footprints]] as const).map(([id, label, Icon]) => (
@@ -323,7 +328,7 @@ function ShopHeader({ state, merchantId, memberEnabled, memberConnected }: { sta
   const checked = loc?.gpsSource === 'Bilt Member MCP';
   return (
     <div className="flex items-start gap-3">
-      {loc?.logo && <span className="size-12 shrink-0 rounded-md bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule grayscale contrast-125" style={{ backgroundImage: `url(${loc.logo})` }} aria-hidden />}
+      {loc?.logo && <span className="size-12 shrink-0 rounded-md bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${loc.logo})` }} aria-hidden />}
       <div className="min-w-0 flex-1">
         {state.merchants.length > 1 ? (
           <NativeSelect aria-label="Switch shop" value={state.merchantId} className="h-8 bg-transparent pl-0 text-[18px] font-bold tracking-[-0.02em] ring-0 hover:ring-0 focus-visible:ring-0 focus-visible:outline-2"

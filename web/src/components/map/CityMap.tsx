@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
 import {
-  BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
+  BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, PointsMaterial, SRGBColorSpace, DoubleSide, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Plane, Raycaster, RingGeometry, ShaderMaterial, Vector2, Vector3, type Group,
 } from 'three';
 import type { MapControls as MapControlsImpl, Line2 as Line2Type } from 'three-stdlib';
@@ -237,29 +237,30 @@ function People({ level, center, radius, onCount }: { level: number; center: [nu
   );
 }
 
-/** Pulse customers: small ink dots with a paper rim, drawn over the city. */
-const customerRim = new CircleGeometry(13, 24).rotateX(-Math.PI / 2);
-const customerDot = new CircleGeometry(8.5, 24).rotateX(-Math.PI / 2);
-const rimMaterial = new MeshBasicMaterial({ color: '#ffffff', depthTest: false });
-const dotMaterial = new MeshBasicMaterial({ color: '#000000', depthTest: false });
+/** Pulse customers: a person glyph in a white disc, always facing the camera. One draw call. */
+function personTexture() {
+  const size = 96, c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(48, 48, 44, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 6; g.strokeStyle = '#000000'; g.stroke();
+  g.fillStyle = '#000000';
+  g.beginPath(); g.arc(48, 36, 13, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.moveTo(24, 74); g.quadraticCurveTo(24, 52, 48, 52); g.quadraticCurveTo(72, 52, 72, 74); g.closePath(); g.fill();
+  const texture = new CanvasTexture(c);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+let customerMaterial: PointsMaterial | null = null;
 function Customers({ points }: { points: [number, number][] }) {
-  const outer = useRef<InstancedMesh>(null);
-  const inner = useRef<InstancedMesh>(null);
-  useEffect(() => {
-    const m = new Matrix4();
-    for (const mesh of [outer.current, inner.current]) {
-      if (!mesh) continue;
-      points.forEach(([x, z], i) => mesh.setMatrixAt(i, m.makeTranslation(x, 2.5, z)));
-      mesh.count = points.length;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+  const geometry = useMemo(() => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(points.flatMap(([x, z]) => [x, 6, z])), 3));
+    return g;
   }, [points]);
-  return (
-    <>
-      <instancedMesh ref={outer} args={[customerRim, rimMaterial, 256]} frustumCulled={false} renderOrder={11} />
-      <instancedMesh ref={inner} args={[customerDot, dotMaterial, 256]} frustumCulled={false} renderOrder={12} />
-    </>
-  );
+  customerMaterial ??= new PointsMaterial({ map: personTexture(), size: 26, sizeAttenuation: false, transparent: true, alphaTest: 0.2, depthTest: false });
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <points geometry={geometry} material={customerMaterial} renderOrder={12} frustumCulled={false} />;
 }
 
 const unitCircle = Array.from({ length: 181 }, (_, i) => {
@@ -301,15 +302,17 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
     const ray = new Raycaster();
     const ground = new Plane(new Vector3(0, 1, 0), 0);
     const hitPoint = new Vector3();
+    let frame = 0;
     const onMove = (e: PointerEvent) => {
       const rect = gl.domElement.getBoundingClientRect();
       ray.setFromCamera(new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
       if (!ray.ray.intersectPlane(ground, hitPoint)) return;
-      const next = Math.min(MILE, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
-      draft.current = next;
-      onChange?.(next);
+      draft.current = Math.min(MILE, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; onChange?.(draft.current); });
     };
     const onUp = () => {
+      if (frame) cancelAnimationFrame(frame);
       removeEventListener('pointermove', onMove);
       removeEventListener('pointerup', onUp);
       setDragging(false);
@@ -422,9 +425,9 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
           <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
-              className={`-translate-y-[calc(100%+8px)] rounded-[4px] px-2 py-1 text-[12px] leading-none font-semibold whitespace-nowrap transition-[transform,background-color,color,opacity] duration-200 tnum ${marker.active ? 'scale-110 bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
+              className={`origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
             >
-              {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px] grayscale" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
+              {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px]" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.photo && <Photo id={marker.photo} alt="" className={`mr-1.5 inline-block align-[-7px] rounded-[3px] ${marker.active ? 'size-7' : 'size-5'}`} />}
               {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
             </button>
@@ -512,7 +515,7 @@ export function CityMap({
   return (
     <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
       <Canvas
-        dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
+        dpr={[1, 1.25]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
         camera={{ fov: 36, near: 5, far: 9000, position: [0, 1500, 1500] }}
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
         aria-label="Neighborhood map"

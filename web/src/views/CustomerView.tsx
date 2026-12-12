@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Apple, Check, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
-  ChevronLeft, ChevronRight, SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
+  SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
 } from 'lucide-react';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
@@ -105,7 +105,7 @@ export function CustomerView() {
       });
     }
     return list;
-  }, [server, workspace.claimedNearby, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [server.version, workspace.claimedNearby, now]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const level = intensity(dayType(), hourNow());
   const levelKey = Math.round(level * 20);
@@ -225,13 +225,13 @@ export function CustomerView() {
             return (
               <li key={row.id}>
                 <button type="button" onClick={() => setSelected(row.id === selected ? null : row.id)} aria-pressed={row.id === selected}
-                  className={cn('flex w-full gap-3.5 px-5 py-4 text-left transition-colors', row.id === selected ? 'bg-mist' : 'hover:bg-mist/60')}>
-                  {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="size-[72px] shrink-0 rounded-md" />}
+                  className={cn('group flex w-full gap-3.5 px-5 py-4 text-left transition-colors', row.id === selected ? 'bg-mist' : 'hover:bg-mist/60')}>
+                  {hasPhoto(row.id) && <span className="size-[76px] shrink-0 overflow-hidden rounded-lg"><Photo id={row.id} alt={row.headline} className="size-full transition-transform duration-300 ease-out group-hover:scale-110" /></span>}
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="flex items-baseline justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-ink">
                       {row.server?.logo
-                        ? <span className="size-4 shrink-0 rounded-[3px] bg-cover bg-center grayscale" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />
+                        ? <span className="size-4 shrink-0 rounded-[3px] bg-cover bg-center" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />
                         : <Icon className="size-4 shrink-0 text-slate" strokeWidth={1.75} aria-label={row.category} />}
                       <span className="truncate">{row.merchant}</span>
                     </span>
@@ -292,37 +292,50 @@ function OfferCarousel({ rows, onOpen }: { rows: (Row & { walk: Walk })[]; onOpe
   const [paused, setPaused] = useState(false);
   const [direction, setDirection] = useState(1);
   const row = rows[index % rows.length];
+  const [dragging, setDragging] = useState(false);
   const go = (step: number) => { setDirection(step); setIndex((i) => (i + step + rows.length) % rows.length); };
   const left = Math.max(0, Math.ceil((row.expires - Date.now()) / 60000));
   return (
-    <div className="absolute top-4 right-4 left-4 z-30 sm:left-auto sm:w-[340px]" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-      <div className="overflow-hidden rounded-xl bg-paper shadow-sheet ring-1 ring-rule">
+    <motion.div initial={{ opacity: 0, y: -12, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+      className="absolute top-4 right-4 left-4 z-30 origin-top-right sm:left-auto sm:w-[420px]" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      <div className="overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule">
         <div className="h-[3px] bg-mist" aria-hidden>
           <div key={`${row.id}-${index}`} className="h-full origin-left bg-ink"
-            style={{ animation: `pulse-slide ${SLIDE_MS}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }}
+            style={{ animation: `pulse-slide ${SLIDE_MS}ms linear forwards`, animationPlayState: paused || dragging ? 'paused' : 'running' }}
             onAnimationEnd={() => go(1)} />
         </div>
         <div className="relative overflow-hidden">
         <AnimatePresence mode="wait" initial={false} custom={direction}>
           <motion.button
-            key={row.id} type="button" custom={direction} onClick={() => onOpen(row.id)}
-            initial={{ x: direction * 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: direction * -40, opacity: 0 }}
-            transition={{ type: 'spring', bounce: 0, duration: 0.35 }}
-            className="block w-full text-left"
+            key={row.id} type="button" custom={direction}
+            drag={rows.length > 1 ? 'x' : false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.7} dragSnapToOrigin
+            onDragStart={() => setDragging(true)}
+            onDragEnd={(_, info) => {
+              setTimeout(() => setDragging(false), 0);
+              if (info.offset.x < -60 || info.velocity.x < -400) go(1);
+              else if (info.offset.x > 60 || info.velocity.x > 400) go(-1);
+            }}
+            onClick={() => { if (!dragging) onOpen(row.id); }}
+            whileTap={{ cursor: 'grabbing' }}
+            initial={{ x: direction * 60, opacity: 0, scale: 0.97 }} animate={{ x: 0, opacity: 1, scale: 1 }} exit={{ x: direction * -60, opacity: 0, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            className="group block w-full cursor-grab touch-pan-y text-left select-none"
           >
-            {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="h-36 w-full" />}
-            <span className="block p-4">
+            {hasPhoto(row.id) && <span className="block overflow-hidden"><Photo id={row.id} alt={row.headline} className="h-56 w-full transition-transform duration-500 ease-out group-hover:scale-[1.04]" /></span>}
+            <span className="block p-5">
             <span className="flex items-center justify-between gap-3 text-[12px] text-slate">
-              <span>Live offer {index % rows.length + 1} of {rows.length}</span>
+              <span className="flex items-center gap-1" aria-label={`Offer ${index % rows.length + 1} of ${rows.length}. Swipe for more.`}>
+                {rows.slice(0, 12).map((r, i) => <span key={r.id} className={cn('h-1.5 rounded-full transition-all duration-300', i === index % rows.length ? 'w-4 bg-ink' : 'w-1.5 bg-rule')} />)}
+              </span>
               <span className="tnum">{left} min left</span>
             </span>
             <span className="mt-1.5 flex items-center gap-2">
-              {row.server?.logo && <span className="size-7 shrink-0 rounded-md bg-cover bg-center ring-1 ring-rule grayscale" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />}
-              <span className="truncate text-[17px] font-bold tracking-[-0.02em] text-ink">{row.merchant}</span>
+              {row.server?.logo && <span className="size-7 shrink-0 rounded-md bg-cover bg-center ring-1 ring-rule" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />}
+              <span className="truncate text-[24px] font-bold tracking-[-0.03em] text-ink">{row.merchant}</span>
             </span>
-            <span className="mt-0.5 block truncate text-[13.5px] text-graphite">{row.headline}</span>
+            <span className="mt-0.5 block truncate text-[15px] text-graphite">{row.headline}</span>
             <span className="mt-2.5 flex items-baseline gap-3 text-[13px] tnum">
-              <span className="text-[20px] font-bold tracking-[-0.02em] text-ink">{row.discount}% off</span>
+              <span className="text-[30px] leading-none font-bold tracking-[-0.03em] text-ink">{row.discount}% off</span>
               <span className="text-slate">from {money(row.fromPrice)}</span>
               <span className="ml-auto text-slate">{mins(row.walk.seconds)} min walk</span>
             </span>
@@ -330,15 +343,8 @@ function OfferCarousel({ rows, onOpen }: { rows: (Row & { walk: Walk })[]; onOpe
           </motion.button>
         </AnimatePresence>
         </div>
-        {rows.length > 1 && (
-          <div className="flex border-t border-rule">
-            <button type="button" onClick={() => go(-1)} aria-label="Previous offer" className="grid h-9 flex-1 place-items-center text-slate hover:bg-mist hover:text-ink"><ChevronLeft className="size-4" /></button>
-            <button type="button" onClick={() => onOpen(row.id)} className="h-9 flex-[2] border-x border-rule text-[13px] font-medium text-ink hover:bg-mist">See offer</button>
-            <button type="button" onClick={() => go(1)} aria-label="Next offer" className="grid h-9 flex-1 place-items-center text-slate hover:bg-mist hover:text-ink"><ChevronRight className="size-4" /></button>
-          </div>
-        )}
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -443,17 +449,17 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
   if (pickup) return <PickupPanel row={row} walk={walk} pickup={pickup} directions={directions} onClose={onClose} />;
   return (
     <motion.aside
-      initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 32 }} transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-      className="absolute inset-x-3 top-3 bottom-3 z-[100] flex flex-col overflow-hidden rounded-xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[420px]"
+      initial={{ opacity: 0, x: 48, scale: 0.94 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 36, scale: 0.96 }} transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.9 }}
+      className="absolute inset-x-3 top-3 bottom-3 z-[100] flex origin-right flex-col overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[500px]"
       role="dialog" aria-label={row.merchant}
     >
-      {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="h-44 w-full shrink-0" />}
+      {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="h-64 w-full shrink-0" />}
 
       <header className="shrink-0 px-5 pt-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            {row.server?.logo && <span className="mb-2 block size-10 rounded-md bg-cover bg-center ring-1 ring-rule grayscale" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />}
-            <h2 className="text-[24px] leading-[1.1] font-bold tracking-[-0.025em]">{row.merchant}</h2>
+            {row.server?.logo && <span className="mb-2 block size-10 rounded-md bg-cover bg-center ring-1 ring-rule" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />}
+            <h2 className="text-[32px] leading-[1.05] font-bold tracking-[-0.03em]">{row.merchant}</h2>
             <p className="mt-1.5 text-[13px] text-slate">{row.category}{details ? `, ${'$'.repeat(details.priceLevel)}` : ''}, {row.address}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="-mt-1 -mr-2 grid size-9 shrink-0 place-items-center rounded-md text-slate hover:bg-mist hover:text-ink"><X className="size-[18px]" /></button>
@@ -468,12 +474,12 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
         <dl className="mt-4 grid grid-cols-2 border-y border-rule">
           <div className="py-3 pr-3">
             <dt className="text-[12px] text-slate">Walk</dt>
-            <dd className="mt-0.5 text-[20px] leading-tight font-semibold text-ink tnum">{mins(walk.seconds)} min</dd>
+            <dd className="mt-0.5 text-[26px] leading-tight font-bold tracking-[-0.02em] text-ink tnum">{mins(walk.seconds)} min</dd>
             <dd className="text-[12px] text-slate tnum">{formatMiles(walk.metres)}{slower ? `, busy on ${walk.busiest ?? 'the way'}` : ', clear sidewalks'}</dd>
           </div>
           <div className="border-l border-rule py-3 pl-4">
             <dt className="text-[12px] text-slate">Offer</dt>
-            <dd className="mt-0.5 text-[20px] leading-tight font-semibold text-ink tnum">{row.discount}% off</dd>
+            <dd className="mt-0.5 text-[26px] leading-tight font-bold tracking-[-0.02em] text-ink tnum">{row.discount}% off</dd>
             <dd className="text-[12px] text-slate tnum">{soldOut ? 'All claimed' : `${left} min left, ${row.available} left`}</dd>
           </div>
         </dl>
@@ -590,21 +596,22 @@ function PickupPanel({ row, walk, pickup, directions, onClose }: { row: Row; wal
   const left = Math.max(0, Math.ceil((pickup.expires - Date.now()) / 60000));
   return (
     <motion.aside
-      initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 32 }} transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-      className="absolute inset-x-3 bottom-3 z-[100] overflow-hidden rounded-xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-auto sm:w-[400px]"
+      initial={{ opacity: 0, x: 48, scale: 0.94 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 36, scale: 0.96 }} transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.9 }}
+      className="absolute inset-x-3 bottom-3 z-[100] origin-right overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-auto sm:w-[480px]"
       role="dialog" aria-label={`Pick up at ${row.merchant}`}
     >
       <div className="flex items-start justify-between gap-3 px-5 pt-5">
         <div>
           <p className="text-[12.5px] font-medium text-slate">Reserved, held for {left} min</p>
-          <h2 className="mt-1 text-[24px] leading-tight font-bold tracking-[-0.025em]">{pickup.item}</h2>
+          {hasPhoto(row.id) && <Photo id={row.id} alt={pickup.item} className="mb-4 h-40 w-full rounded-xl" />}
+          <h2 className="mt-1 text-[30px] leading-tight font-bold tracking-[-0.03em]">{pickup.item}</h2>
           <p className="mt-0.5 text-[13.5px] text-graphite">at {row.merchant}, {row.address}</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close" className="-mt-1 -mr-2 grid size-9 shrink-0 place-items-center rounded-md text-slate hover:bg-mist hover:text-ink"><X className="size-[18px]" /></button>
       </div>
       <div className="mx-5 mt-4 grid grid-cols-2 border-y border-rule">
-        <div className="py-3 pr-3"><p className="text-[12px] text-slate">Walk</p><p className="text-[22px] font-bold tracking-[-0.02em] text-ink tnum">{mins(walk.seconds)} min</p><p className="text-[12px] text-slate tnum">{formatMiles(walk.metres)}, route on the map</p></div>
-        <div className="border-l border-rule py-3 pl-4"><p className="text-[12px] text-slate">You pay</p><p className="text-[22px] font-bold tracking-[-0.02em] text-ink tnum">{money(pickup.price)}</p><p className="text-[12px] text-slate">with your Bilt Card</p></div>
+        <div className="py-3 pr-3"><p className="text-[12px] text-slate">Walk</p><p className="text-[28px] font-bold tracking-[-0.03em] text-ink tnum">{mins(walk.seconds)} min</p><p className="text-[12px] text-slate tnum">{formatMiles(walk.metres)}, route on the map</p></div>
+        <div className="border-l border-rule py-3 pl-4"><p className="text-[12px] text-slate">You pay</p><p className="text-[28px] font-bold tracking-[-0.03em] text-ink tnum">{money(pickup.price)}</p><p className="text-[12px] text-slate">with your Bilt Card</p></div>
       </div>
       <p className="px-5 pt-3 text-[13px] text-slate">Follow the dashed line to the shop. Show this screen at the counter, then confirm.</p>
       <div className="grid grid-cols-[auto_1fr] gap-2 p-4">

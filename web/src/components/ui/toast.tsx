@@ -12,11 +12,11 @@ export function Toast({ message, onDismiss }: { message: ToastMessage; onDismiss
         {message && (
           <motion.div
             key={message.id}
-            initial={{ opacity: 0, y: -8, scale: 0.96, filter: 'blur(6px)' }}
+            initial={{ opacity: 0, y: -16, scale: 0.9, filter: 'blur(6px)' }}
             animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
             exit={{ opacity: 0, y: -6, scale: 0.98, filter: 'blur(6px)' }}
-            transition={{ type: 'spring', bounce: 0, duration: 0.45 }}
-            className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-md bg-ink py-2 pr-2 pl-3.5 text-[14px] text-paper shadow-sheet"
+            transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+            className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-xl bg-ink py-3 pr-3 pl-4 text-[15px] text-paper shadow-sheet"
           >
             {message.error ? <CircleAlert className="size-4 shrink-0" /> : <CircleCheck className="size-4 shrink-0" />}
             <span className={message.error ? 'font-medium' : undefined}>{message.text}</span>
