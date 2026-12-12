@@ -5,7 +5,8 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, lookupBiltRestaurant, startMemberConnect } from './lib/bilt.mjs';
 import { matchBiltRestaurant } from './lib/bilt-merchant.mjs';
-import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
+import { distanceMeters, HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
+import { createDemoCustomers } from './lib/demo-customers.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
 import { merchantLocations } from './lib/merchant-locations.mjs';
 
@@ -137,6 +138,7 @@ export function createPulseServer(config, services = {}) {
   const checkoutOperations = new Set();
   let demoResetVersion = randomBytes(12).toString('base64url');
   let merchantLocation = config.merchantLocation ? { ...config.merchantLocation, gpsSource: 'Café website' } : null;
+  const demoCustomers = mode === 'demo' ? createDemoCustomers(merchantLocation ?? product) : [];
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
@@ -198,6 +200,11 @@ export function createPulseServer(config, services = {}) {
         ...store.analytics(),
         liveOffers: merchantOffers.filter((offer) => offer.status === 'live').length,
       } : null,
+      ...(session.merchant && mode === 'demo' ? {
+        demoCustomers: demoCustomers.map((customer) => ({
+          ...customer, distanceMiles: distanceMeters(merchantLocation ?? product, customer) / mile,
+        })),
+      } : {}),
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
       discovery: session.location ? { source: session.location.source, radius: session.location.radius } : null,
       offer: safeOffer(customer.offer),

@@ -17,7 +17,7 @@ The demo menu and prices are a snapshot of the café’s public ordering page. O
 
 The merchant dashboard shows the café’s GPS coordinates and a link to its map listing. Offer discovery uses the same location from `lib/merchant-locations.mjs`. [11th Street Cafe on Google Maps](https://maps.app.goo.gl/3JCMQdJPCcDHvhZv8)
 
-**Nearby customers** is a demo-only count based on the selected offer radius. It uses sample values and does not access customer locations.
+**Nearby customers** counts simulated GPS locations within the selected offer radius using their distance from the café. Expand **View simulated GPS locations** to see each demo customer’s latitude, longitude, and distance. The panel uses synthetic locations only.
 
 **Offer analytics** summarizes live offers, active reservations, completed checkouts, and order subtotals across the workspace. Top items are ranked by completed checkouts. Demo sales are simulated, and staging totals are limited to verified test checkouts.
 
