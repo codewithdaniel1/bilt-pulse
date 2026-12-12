@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
+import { checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
 import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 
 const demoProduct = {
@@ -134,6 +134,7 @@ export function createPulseServer(config, services = {}) {
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
+  const memberCardLimitCheck = services.checkBiltCardLimit ?? checkBiltCardLimit;
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
   const store = openStore(config.database, product, mode);
 
@@ -356,22 +357,25 @@ export function createPulseServer(config, services = {}) {
       } finally {
         delete session.memberCheckRunning;
       }
-    } else if (path === '/api/member/points' && memberEnabled) {
-      if (!session.member) throw new HttpError(401, 'Connect your Bilt account to view your points.');
-      if (session.pointsCheckRunning || (session.lastPointsCheck ?? 0) > Date.now() - 3000) {
-        throw new HttpError(429, 'Wait a moment before checking your points again.');
+    } else if (memberEnabled && ['/api/member/points', '/api/member/card-limit'].includes(path)) {
+      if (!session.member) throw new HttpError(401, 'Connect your Bilt account to view this information.');
+      const isPoints = path === '/api/member/points';
+      session.privateReads ??= new Map();
+      const previous = session.privateReads.get(path);
+      if (previous?.running || (previous?.started ?? 0) > Date.now() - 3000) {
+        throw new HttpError(429, 'Wait a moment before checking again.');
       }
-      session.pointsCheckRunning = true;
-      session.lastPointsCheck = Date.now();
+      const read = { running: true, started: Date.now() };
+      session.privateReads.set(path, read);
       try {
         const connection = session.memberConnection;
-        const pointsBalance = await memberPointsCheck(session);
+        const value = await (isPoints ? memberPointsCheck(session) : memberCardLimitCheck(session));
         if (!session.member || connection !== session.memberConnection) {
-          throw new HttpError(401, 'The Bilt account connection changed. Check your points again.');
+          throw new HttpError(401, 'The Bilt account connection changed. Check again.');
         }
-        return json(response, 200, { pointsBalance });
+        return json(response, 200, isPoints ? { pointsBalance: value } : { creditLimitCents: value });
       } finally {
-        delete session.pointsCheckRunning;
+        read.running = false;
       }
     } else if (path === '/api/checkout/open' && checkout) {
       extra = { redirect: await openCheckout(session, input.id) };

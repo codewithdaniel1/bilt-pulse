@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkBiltOffers, checkBiltPoints, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
+import { checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
 import { openStore } from '../lib/pulse.mjs';
 import { readConfig } from '../server.mjs';
 
@@ -165,6 +165,33 @@ test('Member MCP reads available points from the verified loyalty account tool',
   assert.equal(await checkBiltPoints(session), -105);
   availablePoints = undefined;
   await assert.rejects(checkBiltPoints(session), /readable points balance/);
+});
+
+test('Member MCP reads the total Bilt Card limit and ignores available credit', async (t) => {
+  const card = { name: 'get_bilt_card_account_summary', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } };
+  let creditLimit = '$6,200.50';
+  t.mock.method(globalThis, 'fetch', async (_input, options) => {
+    if (options.method === 'GET') return new Response(null, { status: 405 });
+    const { id, method, params } = JSON.parse(options.body);
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    let result;
+    if (method === 'initialize') {
+      result = { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } };
+    } else if (method === 'tools/list') {
+      result = { tools: [{ ...card, name: 'get_bilt_card_statement' }, card] };
+    } else {
+      assert.equal(method, 'tools/call');
+      assert.deepEqual(params, { name: 'get_bilt_card_account_summary', arguments: {} });
+      result = { content: [], structuredContent: { success: true, data: { creditLimit, availableCredit: '$5,950.25' } } };
+    }
+    return Response.json({ jsonrpc: '2.0', id, result });
+  });
+  const session = { member: { access: 'fixture', expires: Date.now() + 60_000 } };
+  assert.equal(await checkBiltCardLimit(session), 620050);
+  creditLimit = undefined;
+  await assert.rejects(checkBiltCardLimit(session), /usable total credit limit/);
+  creditLimit = '€6,200';
+  await assert.rejects(checkBiltCardLimit(session), /usable total credit limit/);
 });
 
 test('staging checkout sends the same reservation idempotency key and reads status server-side', async () => {

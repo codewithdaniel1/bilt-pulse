@@ -141,20 +141,28 @@
 
             <div class="customer-tools">
               <section class="panel member-panel" id="member-panel" hidden aria-labelledby="member-title">
-                <div class="discovery-heading"><h2 id="member-title">Bilt dining benefits</h2><span class="pill" id="member-status">Disconnected</span></div>
+                <div class="discovery-heading"><h2 id="member-title">Bilt account</h2><span class="pill" id="member-status">Disconnected</span></div>
                 <p id="member-instructions">Connect your Bilt account to see dining benefits alongside nearby Pulse offers.</p>
                 <div class="action-row">
                   <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
                   <button class="button button-light" id="check-bilt" hidden>Find my Bilt benefits</button>
                   <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
                 </div>
-                <div class="member-points" id="member-points" hidden>
+                <div class="member-metric" id="member-points" hidden>
                   <div>
-                    <span class="member-points-label">Bilt Points</span>
+                    <span class="member-metric-label">Bilt Points</span>
                     <strong id="points-balance" aria-live="polite"></strong>
-                    <span id="points-status" class="member-points-status" role="status"></span>
+                    <span id="points-status" class="member-metric-status" role="status"></span>
                   </div>
                   <button type="button" class="button button-quiet" id="refresh-points">Refresh points</button>
+                </div>
+                <div class="member-metric" id="member-card-limit" hidden>
+                  <div>
+                    <span class="member-metric-label">Bilt Card credit limit</span>
+                    <strong id="credit-limit" aria-live="polite" hidden></strong>
+                    <span id="card-status" class="member-metric-status" role="status"></span>
+                  </div>
+                  <button type="button" class="button button-quiet" id="show-credit-limit" aria-controls="credit-limit" aria-expanded="false">Show credit limit</button>
                 </div>
                 <div class="member-results" id="member-results" hidden>
                   <p id="member-summary"></p>

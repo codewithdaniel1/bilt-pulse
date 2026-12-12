@@ -27,6 +27,8 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. The customer view loads your Bilt Points balance from Member MCP and has a **Refresh points** button. Click **Find my Bilt benefits** to see dining benefits from the live `get_offers` result alongside the local offer. Pulse highlights any benefit text that names that merchant. Bilt’s benefit terms apply. The demo ends with the merchant seeing the customer’s reservation.
 
+If you have a Bilt Card, click **Show credit limit** to read the total credit limit from your Bilt Card account summary. The amount is visible only in that signed-in customer view and clears when you hide it or disconnect.
+
 ### Verify Checkout and run the integrated flow
 
 1. Copy `.env.example` to `.env` and enter the sponsor staging credential. Run `npm run check:checkout` to check token issuance and session-read access independently of the catalog. The command uses a fresh order ID for its read and creates no checkout session.
