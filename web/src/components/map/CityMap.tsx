@@ -79,7 +79,7 @@ function Buildings() {
     const step = () => {
       if (cancelled || !queue.length) return;
       const started = performance.now();
-      while (queue.length && performance.now() - started < 12) {
+      while (queue.length && performance.now() - started < 4) {
         const mesh = new Mesh(buildTile(queue.shift()!), buildingMaterial);
         mesh.frustumCulled = true;
         group.current?.add(mesh);
@@ -501,6 +501,12 @@ export function CityMap({
   ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, className, children,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
+  const [hidden, setHidden] = useState(() => document.hidden);
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
   const level = traffic ? intensity(traffic.day, traffic.hour) : people ? intensity(people.day, people.hour) : 0.5;
   useEffect(() => {
     uniformsShared.uCenter.value = ringCenter;
@@ -510,6 +516,7 @@ export function CityMap({
   return (
     <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
       <Canvas
+        frameloop={hidden ? 'never' : 'always'}
         fallback={<p className="p-4 text-sm text-graphite">The 3D map needs WebGL. Merchant addresses and offers are still available in Pulse.</p>}
         dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
         camera={{ fov: 36, near: 5, far: 9000, position: [0, 1500, 1500] }}
