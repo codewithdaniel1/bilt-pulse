@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
 import {
@@ -36,6 +36,7 @@ type Props = {
   /** How far the camera may pull back, in metres. */
   maxZoomOut?: number;
   className?: string;
+  paused?: boolean;
   children?: ReactNode;
 };
 
@@ -82,7 +83,7 @@ function Buildings() {
     const step = () => {
       if (cancelled || !queue.length) return;
       const started = performance.now();
-      while (queue.length && performance.now() - started < 12) {
+      while (queue.length && performance.now() - started < 4) {
         const mesh = new Mesh(buildTile(queue.shift()!), buildingMaterial);
         mesh.frustumCulled = true;
         group.current?.add(mesh);
@@ -280,7 +281,18 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
   const ripples = useRef<Group>(null);
   const draft = useRef(radius);
   const { gl } = useThree();
-  const hit = useMemo(() => new RingGeometry(Math.max(1, radius - 26), radius + 26, 128).rotateX(-Math.PI / 2), [radius]);
+  const hit = useMemo(() => new RingGeometry(1, 2, 128).rotateX(-Math.PI / 2), []);
+  useLayoutEffect(() => {
+    const position = hit.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      const angle = (i % 129) / 128 * Math.PI * 2;
+      const r = i < 129 ? Math.max(1, radius - 26) : radius + 26;
+      position.setXYZ(i, Math.cos(angle) * r, 0, -Math.sin(angle) * r);
+    }
+    position.needsUpdate = true;
+    hit.computeBoundingSphere();
+  }, [hit, radius]);
+  useEffect(() => () => hit.dispose(), [hit]);
 
   useEffect(() => { gl.domElement.style.cursor = dragging ? 'grabbing' : hover && editable ? 'grab' : ''; }, [dragging, hover, editable, gl]);
   useFrame((state) => {
@@ -373,8 +385,10 @@ function RadiusLabelTracker({ center, radius, target }: { center: [number, numbe
     if (!el) return;
     point.set(center[0] + radius * Math.SQRT1_2, 2, center[1] + radius * Math.SQRT1_2).project(camera);
     const visible = point.z < 1;
-    el.style.opacity = visible ? '1' : '0';
-    el.style.transform = `translate3d(${((point.x + 1) / 2) * size.width}px, ${((1 - point.y) / 2) * size.height}px, 0) translate(-50%, -150%)`;
+    const opacity = visible ? '1' : '0';
+    const transform = `translate3d(${((point.x + 1) / 2) * size.width}px, ${((1 - point.y) / 2) * size.height}px, 0) translate(-50%, -150%)`;
+    if (el.style.opacity !== opacity) el.style.opacity = opacity;
+    if (el.style.transform !== transform) el.style.transform = transform;
   });
   return null;
 }
@@ -454,7 +468,6 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
 
 /** A walking route: drawn on from start to end, with the camera easing to frame it. */
 function Route({ points }: { points: [number, number][] }) {
-  const [shown, setShown] = useState(2);
   const { controls, camera } = useThree() as unknown as { controls: MapControlsImpl | null; camera: import('three').PerspectiveCamera };
   const line = useMemo(() => points.map(([x, z]) => [x, 3, z] as [number, number, number]), [points]);
   const target = useMemo(() => {
@@ -463,7 +476,15 @@ function Route({ points }: { points: [number, number][] }) {
     return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, span: Math.max(maxX - minX, maxZ - minZ) };
   }, [points]);
   const started = useRef<number | null>(null);
+  const outline = useRef<Line2Type>(null);
   const dashes = useRef<Line2Type>(null);
+  const destination = useRef<Mesh>(null);
+  useLayoutEffect(() => {
+    started.current = null;
+    if (outline.current) outline.current.geometry.instanceCount = 1;
+    if (dashes.current) dashes.current.geometry.instanceCount = 1;
+    if (destination.current) destination.current.visible = false;
+  }, [line]);
   useFrame((state, delta) => {
     started.current ??= state.clock.elapsedTime;
     const material = dashes.current?.material as { dashOffset: number } | undefined;
@@ -471,7 +492,9 @@ function Route({ points }: { points: [number, number][] }) {
     const t = Math.min(1, (state.clock.elapsedTime - started.current) / 0.9);
     const eased = 1 - Math.pow(1 - t, 3);
     const count = Math.max(2, Math.ceil(eased * line.length));
-    if (count !== shown) setShown(count);
+    if (outline.current) outline.current.geometry.instanceCount = count - 1;
+    if (dashes.current) dashes.current.geometry.instanceCount = count - 1;
+    if (destination.current) destination.current.visible = count >= line.length;
     const flying = state.clock.elapsedTime - started.current < 2.5;
     if (controls && flying) {
       const k = 1 - Math.exp(-Math.min(delta, 0.25) * 4);
@@ -486,18 +509,15 @@ function Route({ points }: { points: [number, number][] }) {
       controls.update();
     }
   });
-  const visible = line.slice(0, shown);
   const end = line[line.length - 1];
   return (
     <group>
-      <Line points={visible} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
-      <Line ref={dashes} points={visible} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
-      {shown >= line.length && (
-        <mesh rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
+      <Line ref={outline} points={line} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
+      <Line ref={dashes} points={line} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
+        <mesh ref={destination} rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
           <ringGeometry args={[9, 17, 32]} />
           <meshBasicMaterial color="#000000" depthTest={false} />
         </mesh>
-      )}
     </group>
   );
 }
@@ -516,10 +536,16 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children, paused = false,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
+  const [hidden, setHidden] = useState(() => document.hidden);
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
   const level = traffic ? intensity(traffic.day, traffic.hour) : people ? intensity(people.day, people.hour) : 0.5;
   useEffect(() => {
     uniformsShared.uCenter.value = ringCenter;
@@ -529,6 +555,7 @@ export function CityMap({
   return (
     <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
       <Canvas
+        frameloop={hidden ? 'never' : paused ? 'demand' : 'always'}
         dpr={[1, 1.25]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
         camera={{ fov: 36, near: 5, far: 14000, position: [0, 1500, 1500] }}
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
