@@ -95,7 +95,8 @@ export function CustomerView() {
       });
     }
     for (const offer of nearbyOffers) {
-      const menu = (offer.menu ?? [{ name: offer.item, price: offer.original, deal: true }]).map((m) => ({ ...m, deal: Boolean(m.deal) }));
+      // Customers only ever see what is discounted; regular menu items never reach this view.
+      const menu = (offer.menu ?? [{ name: offer.item, price: offer.original, deal: true }]).filter((m) => m.deal).map((m) => ({ ...m, deal: true }));
       list.push({
         id: offer.id, merchant: offer.merchant, headline: offer.item, category: offer.category, address: offer.address,
         lat: offer.lat, lng: offer.lng, position: toScene(offer.lat, offer.lng), discount: offer.discount,
@@ -452,7 +453,7 @@ function OrdersSection({ local }: { local: { id: string; merchant: string; item:
   );
 }
 
-type PanelTab = 'offer' | 'menu' | 'reviews' | 'info';
+type PanelTab = 'offer' | 'reviews' | 'info';
 
 type Pickup = { item: string; price: number; expires: number; confirm: () => Promise<void>; staging: boolean } | null;
 
@@ -530,7 +531,7 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
         </dl>
 
         <div className="mt-3 flex gap-5 border-b border-rule text-[13.5px]" role="tablist">
-          {(details ? (['offer', 'menu', 'reviews', 'info'] as const) : (['offer', 'info'] as const)).map((t) => (
+          {(details ? (['offer', 'reviews', 'info'] as const) : (['offer', 'info'] as const)).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
               className={cn('-mb-px border-b-2 pb-2.5 font-medium capitalize transition-colors', tab === t ? 'border-ink text-ink' : 'border-transparent text-slate hover:text-ink')}>
               {t === 'offer' ? 'On offer' : t}
@@ -570,16 +571,6 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
               })}
             </ul>
           </fieldset>
-        )}
-        {tab === 'menu' && (
-          <ul className="divide-y divide-rule">
-            {row.menu.map((m) => (
-              <li key={m.name} className="flex items-center justify-between gap-3 py-2.5 text-[13.5px]">
-                <span className="text-ink">{m.name}{m.deal && <span className="ml-2 text-[12px] font-medium text-slate">{row.discount}% off</span>}</span>
-                <span className="text-slate tnum">{money(m.deal ? discounted(m.price, row.discount) : m.price)}</span>
-              </li>
-            ))}
-          </ul>
         )}
         {tab === 'reviews' && details && (
           <ul className="divide-y divide-rule">
