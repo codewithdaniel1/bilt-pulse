@@ -61,6 +61,8 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.map-overview { background: linear-gradient(180deg, #e6ebef, #d4dde4); }
+
 @layer base {
   html {
     color-scheme: light;

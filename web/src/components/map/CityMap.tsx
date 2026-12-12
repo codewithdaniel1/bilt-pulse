@@ -1,8 +1,8 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
 import {
-  BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
+  BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, PointsMaterial, SRGBColorSpace, DoubleSide, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Plane, Raycaster, RingGeometry, ShaderMaterial, Vector2, Vector3, type Group,
 } from 'three';
 import type { MapControls as MapControlsImpl, Line2 as Line2Type } from 'three-stdlib';
@@ -10,7 +10,7 @@ import { buildTile, tileOrder } from './buildCity';
 import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
 
-export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; active?: boolean; muted?: boolean };
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; active?: boolean; muted?: boolean; hidden?: boolean; fresh?: boolean };
 
 type Props = {
   ringCenter: [number, number];
@@ -32,7 +32,10 @@ type Props = {
   deadSpots?: boolean;
   /** Pulse customers to draw as dots, in scene coordinates. */
   customers?: [number, number][];
+  /** How far the camera may pull back, in metres. */
+  maxZoomOut?: number;
   className?: string;
+  ground?: ReactNode;
   children?: ReactNode;
 };
 
@@ -236,29 +239,30 @@ function People({ level, center, radius, onCount }: { level: number; center: [nu
   );
 }
 
-/** Pulse customers: small ink dots with a paper rim, drawn over the city. */
-const customerRim = new CircleGeometry(9, 20).rotateX(-Math.PI / 2);
-const customerDot = new CircleGeometry(6, 20).rotateX(-Math.PI / 2);
-const rimMaterial = new MeshBasicMaterial({ color: '#ffffff', depthTest: false });
-const dotMaterial = new MeshBasicMaterial({ color: '#000000', depthTest: false });
+/** Pulse customers: a person glyph in a white disc, always facing the camera. One draw call. */
+function personTexture() {
+  const size = 96, c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(48, 48, 44, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 6; g.strokeStyle = '#000000'; g.stroke();
+  g.fillStyle = '#000000';
+  g.beginPath(); g.arc(48, 36, 13, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.moveTo(24, 74); g.quadraticCurveTo(24, 52, 48, 52); g.quadraticCurveTo(72, 52, 72, 74); g.closePath(); g.fill();
+  const texture = new CanvasTexture(c);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+let customerMaterial: PointsMaterial | null = null;
 function Customers({ points }: { points: [number, number][] }) {
-  const outer = useRef<InstancedMesh>(null);
-  const inner = useRef<InstancedMesh>(null);
-  useEffect(() => {
-    const m = new Matrix4();
-    for (const mesh of [outer.current, inner.current]) {
-      if (!mesh) continue;
-      points.forEach(([x, z], i) => mesh.setMatrixAt(i, m.makeTranslation(x, 2.5, z)));
-      mesh.count = points.length;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+  const geometry = useMemo(() => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(points.flatMap(([x, z]) => [x, 6, z])), 3));
+    return g;
   }, [points]);
-  return (
-    <>
-      <instancedMesh ref={outer} args={[customerRim, rimMaterial, 256]} frustumCulled={false} renderOrder={11} />
-      <instancedMesh ref={inner} args={[customerDot, dotMaterial, 256]} frustumCulled={false} renderOrder={12} />
-    </>
-  );
+  customerMaterial ??= new PointsMaterial({ map: personTexture(), size: 26, sizeAttenuation: false, transparent: true, alphaTest: 0.2, depthTest: false });
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <points geometry={geometry} material={customerMaterial} renderOrder={12} frustumCulled={false} />;
 }
 
 const unitCircle = Array.from({ length: 181 }, (_, i) => {
@@ -267,16 +271,29 @@ const unitCircle = Array.from({ length: 181 }, (_, i) => {
 });
 
 /** The radius: a hairline white circle with a faint fill and, when editable, a drag handle on its east edge. */
-function RadiusRing({ center, radius, label, editable, onChange, onCommit, live, controls }: {
-  center: [number, number]; radius: number; label?: string; editable: boolean; live?: boolean;
+function RadiusRing({ center, radius, editable, onChange, onCommit, live, controls }: {
+  center: [number, number]; radius: number; editable: boolean; live?: boolean;
   onChange?: (m: number) => void; onCommit?: (m: number) => void; controls: React.RefObject<MapControlsImpl | null>;
 }) {
   const [dragging, setDragging] = useState(false);
   const [hover, setHover] = useState(false);
   const ripples = useRef<Group>(null);
   const draft = useRef(radius);
+  const endDrag = useRef<(() => void) | null>(null);
   const { gl } = useThree();
-  const hit = useMemo(() => new RingGeometry(Math.max(1, radius - 26), radius + 26, 128).rotateX(-Math.PI / 2), [radius]);
+  const hit = useMemo(() => new RingGeometry(1, 2, 128).rotateX(-Math.PI / 2), []);
+  useLayoutEffect(() => {
+    const position = hit.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      const angle = (i % 129) / 128 * Math.PI * 2;
+      const r = i < 129 ? Math.max(1, radius - 26) : radius + 26;
+      position.setXYZ(i, Math.cos(angle) * r, 0, -Math.sin(angle) * r);
+    }
+    position.needsUpdate = true;
+    hit.computeBoundingSphere();
+  }, [hit, radius]);
+  useEffect(() => () => hit.dispose(), [hit]);
+  useEffect(() => () => endDrag.current?.(), []);
 
   useEffect(() => { gl.domElement.style.cursor = dragging ? 'grabbing' : hover && editable ? 'grab' : ''; }, [dragging, hover, editable, gl]);
   useFrame((state) => {
@@ -291,7 +308,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
   // Dragging works in screen space: window listeners, a ray from the camera, and the ground plane.
   const { camera } = useThree();
   const begin = (event: ThreeEvent<PointerEvent>) => {
-    if (!editable) return;
+    if (!editable || endDrag.current) return;
     event.stopPropagation();
     event.nativeEvent.preventDefault();
     if (controls.current) controls.current.enabled = false;
@@ -300,23 +317,34 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
     const ray = new Raycaster();
     const ground = new Plane(new Vector3(0, 1, 0), 0);
     const hitPoint = new Vector3();
+    let frame = 0;
     const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== event.pointerId) return;
       const rect = gl.domElement.getBoundingClientRect();
       ray.setFromCamera(new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
       if (!ray.ray.intersectPlane(ground, hitPoint)) return;
-      const next = Math.min(MILE, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
-      draft.current = next;
-      onChange?.(next);
+      draft.current = Math.min(MILE, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; onChange?.(draft.current); });
     };
-    const onUp = () => {
+    const stop = () => {
+      if (frame) cancelAnimationFrame(frame);
       removeEventListener('pointermove', onMove);
       removeEventListener('pointerup', onUp);
-      setDragging(false);
+      removeEventListener('pointercancel', onUp);
+      endDrag.current = null;
       if (controls.current) controls.current.enabled = true;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== event.pointerId) return;
+      stop();
+      setDragging(false);
       onCommit?.(draft.current);
     };
+    endDrag.current = stop;
     addEventListener('pointermove', onMove);
     addEventListener('pointerup', onUp);
+    addEventListener('pointercancel', onUp);
   };
 
   return (
@@ -354,16 +382,28 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
           </group>
         </>
       )}
-      {label && (
-        <Html key={label} position={[radius * Math.SQRT1_2, 2, radius * Math.SQRT1_2]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="-translate-y-8 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum">{label}</div>
-        </Html>
-      )}
     </group>
   );
 }
 
-function Shop({ label }: { label?: string }) {
+/** Keeps a DOM label (rendered by CityMap, outside the canvas) next to the circle's handle. */
+function RadiusLabelTracker({ center, radius, target }: { center: [number, number]; radius: number; target: React.RefObject<HTMLDivElement | null> }) {
+  const { camera, size } = useThree();
+  const point = useMemo(() => new Vector3(), []);
+  useFrame(() => {
+    const el = target.current;
+    if (!el) return;
+    point.set(center[0] + radius * Math.SQRT1_2, 2, center[1] + radius * Math.SQRT1_2).project(camera);
+    const visible = point.z < 1 && Math.abs(point.x) < 1 && Math.abs(point.y) < 1;
+    const opacity = visible ? '1' : '0';
+    const transform = `translate3d(${((point.x + 1) / 2) * size.width}px, ${((1 - point.y) / 2) * size.height}px, 0) translate(-50%, -150%)`;
+    if (el.style.opacity !== opacity) el.style.opacity = opacity;
+    if (el.style.transform !== transform) el.style.transform = transform;
+  });
+  return null;
+}
+
+function Shop({ label, overlay }: { label?: string; overlay: React.RefObject<HTMLElement> }) {
   return (
     <group>
       <mesh position={[0, 20, 0]}>
@@ -375,7 +415,7 @@ function Shop({ label }: { label?: string }) {
         <meshBasicMaterial color="#000000" depthTest={false} />
       </mesh>
       {label && (
-        <Html position={[0, 44, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
+        <Html portal={overlay} position={[0, 44, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
           <div className="-translate-y-3 rounded-[4px] bg-ink px-2.5 py-1.5 text-[12px] leading-tight font-semibold whitespace-nowrap text-paper">{label}</div>
         </Html>
       )}
@@ -409,21 +449,24 @@ function You({ position }: { position: [number, number] }) {
   );
 }
 
-function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: string) => void }) {
+function Markers({ markers, onSelect, overlay }: {
+  markers: MapMarker[]; onSelect?: (id: string) => void; overlay: React.RefObject<HTMLElement>;
+}) {
   return (
     <>
       {markers.map((marker) => (
-        <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]}>
+        <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]} visible={!marker.hidden}>
           <mesh rotation-x={-Math.PI / 2} position-y={1.2} renderOrder={11}>
             <circleGeometry args={[marker.active ? 10 : 7, 24]} />
             <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} depthTest={false} />
           </mesh>
-          <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]}>
+          <Html portal={overlay} position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
-              className={`-translate-y-[calc(100%+8px)] rounded-[4px] px-2 py-1 text-[12px] leading-none font-semibold whitespace-nowrap transition-[transform,background-color,color,opacity] duration-200 tnum ${marker.active ? 'scale-110 bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
+              tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
+              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.34,1.56,0.64,1)] ' : ''}pointer-events-auto origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
             >
-              {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px] grayscale" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
+              {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px]" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
             </button>
           </Html>
@@ -436,7 +479,6 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
 
 /** A walking route: drawn on from start to end, with the camera easing to frame it. */
 function Route({ points }: { points: [number, number][] }) {
-  const [shown, setShown] = useState(2);
   const { controls, camera } = useThree() as unknown as { controls: MapControlsImpl | null; camera: import('three').PerspectiveCamera };
   const line = useMemo(() => points.map(([x, z]) => [x, 3, z] as [number, number, number]), [points]);
   const target = useMemo(() => {
@@ -445,7 +487,15 @@ function Route({ points }: { points: [number, number][] }) {
     return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, span: Math.max(maxX - minX, maxZ - minZ) };
   }, [points]);
   const started = useRef<number | null>(null);
+  const outline = useRef<Line2Type>(null);
   const dashes = useRef<Line2Type>(null);
+  const destination = useRef<Mesh>(null);
+  useLayoutEffect(() => {
+    started.current = null;
+    if (outline.current) outline.current.geometry.instanceCount = 1;
+    if (dashes.current) dashes.current.geometry.instanceCount = 1;
+    if (destination.current) destination.current.visible = false;
+  }, [line]);
   useFrame((state, delta) => {
     started.current ??= state.clock.elapsedTime;
     const material = dashes.current?.material as { dashOffset: number } | undefined;
@@ -453,7 +503,9 @@ function Route({ points }: { points: [number, number][] }) {
     const t = Math.min(1, (state.clock.elapsedTime - started.current) / 0.9);
     const eased = 1 - Math.pow(1 - t, 3);
     const count = Math.max(2, Math.ceil(eased * line.length));
-    if (count !== shown) setShown(count);
+    if (outline.current) outline.current.geometry.instanceCount = count - 1;
+    if (dashes.current) dashes.current.geometry.instanceCount = count - 1;
+    if (destination.current) destination.current.visible = count >= line.length;
     const flying = state.clock.elapsedTime - started.current < 2.5;
     if (controls && flying) {
       const k = 1 - Math.exp(-Math.min(delta, 0.25) * 4);
@@ -468,18 +520,15 @@ function Route({ points }: { points: [number, number][] }) {
       controls.update();
     }
   });
-  const visible = line.slice(0, shown);
   const end = line[line.length - 1];
   return (
     <group>
-      <Line points={visible} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
-      <Line ref={dashes} points={visible} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
-      {shown >= line.length && (
-        <mesh rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
-          <ringGeometry args={[9, 17, 32]} />
-          <meshBasicMaterial color="#000000" depthTest={false} />
-        </mesh>
-      )}
+      <Line ref={outline} points={line} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
+      <Line ref={dashes} points={line} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
+      <mesh ref={destination} rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
+        <ringGeometry args={[9, 17, 32]} />
+        <meshBasicMaterial color="#000000" depthTest={false} />
+      </mesh>
     </group>
   );
 }
@@ -498,9 +547,11 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, className, children,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children, ground,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
+  const labelRef = useRef<HTMLDivElement | null>(null);
+  const overlay = useRef<HTMLDivElement>(null!);
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
@@ -515,34 +566,40 @@ export function CityMap({
 
   return (
     <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
+      <div ref={overlay} className="pointer-events-none absolute inset-0 z-20" />
       <Canvas
         frameloop={hidden ? 'never' : 'always'}
-        fallback={<p className="p-4 text-sm text-graphite">The 3D map needs WebGL. Merchant addresses and offers are still available in Pulse.</p>}
-        dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
-        camera={{ fov: 36, near: 5, far: 9000, position: [0, 1500, 1500] }}
+        fallback={<p className="p-4 text-sm text-graphite">The 3D map needs WebGL. Merchant details are available from the map’s merchant selector.</p>}
+        dpr={[1, 1.25]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
+        camera={{ fov: 36, near: 5, far: Math.max(14000, maxZoomOut * 2), position: [0, 1500, 1500] }}
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
         aria-label="Neighborhood map"
       >
         <Suspense fallback={null}>
-          <Rig focus={you ?? ringCenter} radius={radius} controls={controls} />
+          <Rig key={`${ringCenter.join(',')},${maxZoomOut}`} focus={ringCenter} radius={radius} controls={controls} />
+          {ground}
           <Buildings />
           <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />
           {customers && customers.length > 0 && <Customers points={customers} />}
           {people && <People level={level} center={ringCenter} radius={radius} onCount={people.onCount} />}
           <RadiusRing
-            center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
+            center={ringCenter} radius={radius} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
           />
-          {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
+          {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} />}
+          {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} overlay={overlay} /></group>}
           {you && <You position={you} />}
           {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
-          {markers && <Markers markers={markers} onSelect={onSelect} />}
+          {markers && <Markers markers={markers} onSelect={onSelect} overlay={overlay} />}
           <MapControls
-            ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={260} maxDistance={3400}
+            ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={200} maxDistance={maxZoomOut}
             screenSpacePanning={false}
           />
         </Suspense>
       </Canvas>
+      {radiusLabel && (
+        <div ref={labelRef} className="pointer-events-none absolute top-0 left-0 z-10 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum" aria-hidden>{radiusLabel}</div>
+      )}
       {children}
     </div>
   );

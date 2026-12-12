@@ -37,11 +37,13 @@ The hackathon app runs on localhost using Node, SQLite, and the frontend in `pub
 
 ### Map prototype
 
-Both views include David’s interactive neighborhood map. The merchant map shows simulated customer dots within the offer radius, plus traffic and walk-time layers. The customer map shows in-range merchant pins from the Chelsea Market directory and groups merchants that share a pin. It can draw a walking route from the simulated Bilt HQ location.
+Both views include David’s interactive neighborhood map. The merchant map shows simulated customer markers within the offer radius, plus traffic and walk-time layers. The customer map can switch between Chelsea Market and the five-mile Bilt HQ directory. It shows searchable Bilt merchant pins, groups nearby results in the five-mile view, and can draw a modeled walking route from Bilt HQ in the Chelsea Market view.
 
 Run `npm run dev` to open the standalone React and Three.js prototype at http://localhost:5173. `npm run build` outputs the prototype and the shared map to `web/dist/`. `npm start` builds the map before serving the integrated app.
 
 The map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`.
+
+The five-mile overview uses clipped land outlines. [Natural Earth land dataset](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/)
 
 ### Working with collaborators
 

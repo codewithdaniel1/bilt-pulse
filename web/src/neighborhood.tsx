@@ -1,42 +1,68 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Footprints, MapPin, Search, Timer, UserRound, X } from 'lucide-react';
+import { Shape, Vector2, DoubleSide } from 'three';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
+import harborLand from '@/data/city/ny-harbor-land.json';
 import { distance, MILE, toScene } from '@/lib/geo';
 import { walkingRoute, walkMinutesFrom } from '@/lib/route';
 import { intensity, type DayType } from '@/lib/traffic';
 import { useNow } from '@/lib/useNow';
 import './styles.css';
 
+type Region = 'chelsea-market' | 'bilt-hq';
 type Place = { lat: number; lng: number };
-type Merchant = Place & { id: string; name: string; address: string; logo?: string };
+type Merchant = Place & { id: string; name: string; address: string | null; logo?: string | null };
 type Listing = Omit<Merchant, keyof Place> & {
   location: Place & { source?: string };
   source?: string;
   distanceMeters?: number;
+  cuisine?: string | null;
+  rating?: number | null;
+  priceRange?: string | null;
+  diningPartner?: boolean | null;
 };
 type MapState = {
   type: 'pulse:map';
   merchant: Merchant | null;
+  region: Region;
   area: (Place & { radiusMeters: number }) | null;
+  loading: boolean;
   listings: Listing[];
   customer: Place | null;
   customers: (Place & { distanceMiles: number })[];
   radius: number;
   merchantView: boolean;
+  simulated: boolean;
   editable: boolean;
   live: boolean;
 };
 
-function markerGroups(listings: Listing[], merchant: Merchant | null) {
-  const mapped = new Map(listings.map((listing) => [listing.id, listing]));
-  if (merchant) {
-    const listing = mapped.get(merchant.id);
-    mapped.set(merchant.id, { ...listing, ...merchant, location: listing?.location ?? merchant });
+const clock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+});
+const hourLabel = new Intl.DateTimeFormat('en-US', { hour: 'numeric', timeZone: 'UTC' });
+const radiusLabel = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const mapControl = 'pointer-events-auto rounded-md bg-paper px-3 py-2 text-[13px] font-semibold text-graphite shadow-lift';
+const layerButton = 'flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-semibold text-graphite hover:text-ink aria-pressed:bg-ink aria-pressed:text-paper';
+const pinLabels: Record<string, string> = {
+  nyc_geosearch: 'NYC address pin',
+  us_census_geocoder: 'Estimated street pin',
+  market_building: 'Approximate building pin',
+};
+
+function markerGroups(state: MapState, centre: [number, number], metres: number, wide: boolean) {
+  const mapped = new Map(state.listings.map((listing) => [listing.id, listing]));
+  const { merchant } = state;
+  if (merchant && !mapped.has(merchant.id) && distance(centre, toScene(merchant.lat, merchant.lng)) <= metres) {
+    mapped.set(merchant.id, { ...merchant, location: merchant });
   }
   const groups = new Map<string, Listing[]>();
   for (const listing of mapped.values()) {
     const { lat, lng } = listing.location;
-    const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+    // The wide overview groups crowded areas. The local map stacks only shared address pins.
+    const key = wide ? toScene(lat, lng).map((metre) => Math.floor(metre / 750)).join(',')
+      : `${lat.toFixed(5)},${lng.toFixed(5)}`;
     const neighbors = groups.get(key) ?? [];
     if (listing.id === merchant?.id) neighbors.unshift(listing);
     else neighbors.push(listing);
@@ -45,74 +71,40 @@ function markerGroups(listings: Listing[], merchant: Merchant | null) {
   return groups;
 }
 
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+const harborShapes = harborLand.polygons.map(([exterior, ...holes]) => {
+  const points = (ring: number[][]) => ring.map(([lng, lat]) => new Vector2(...toScene(lat, lng)));
+  const shape = new Shape(points(exterior));
+  for (const ring of holes) shape.holes.push(new Shape(points(ring)));
+  return shape;
 });
-const hourLabel = new Intl.DateTimeFormat('en-US', { hour: 'numeric', timeZone: 'UTC' });
-const radiusLabel = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
-function Neighborhood() {
-  const [state, setState] = useState<MapState | null>(null);
-  const [layer, setLayer] = useState<'traffic' | 'walk' | 'streets'>('traffic');
+function HarborGround() {
+  return (
+    <mesh rotation-x={Math.PI / 2} position-y={-0.1}>
+      <shapeGeometry args={[harborShapes]} />
+      <meshBasicMaterial color="#eee" side={DoubleSide} />
+    </mesh>
+  );
+}
+
+function MerchantMap({ state }: { state: MapState }) {
+  const [layer, setLayer] = useState<'traffic' | 'walk'>('traffic');
+  const [showCustomers, setShowCustomers] = useState(true);
   const [previewHour, setPreviewHour] = useState<number | null>(null);
   const [dragRadius, setDragRadius] = useState<number | null>(null);
-  const [selectedPin, setSelectedPin] = useState<string | null>(null);
-  const [selectedListing, setSelectedListing] = useState<string | null>(null);
   const now = useNow(60_000);
   const time = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]));
   const day: DayType = time.weekday === 'Sun' || time.weekday === 'Sat' ? 'weekend' : 'weekday';
   const hour = previewHour ?? Number(time.hour) + Number(time.minute) / 60;
-  const trafficLevel = intensity(day, hour);
-  const walkingLevel = Math.round(trafficLevel * 20) / 20;
-
-  useEffect(() => {
-    function receive(event: MessageEvent<MapState>) {
-      if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== 'pulse:map') return;
-      setState(event.data);
-    }
-    addEventListener('message', receive);
-    window.parent.postMessage({ type: 'pulse:map-ready' }, location.origin);
-    return () => removeEventListener('message', receive);
-  }, []);
-
-  const focus = state?.merchantView ? state.merchant : state?.customer ?? state?.area ?? state?.merchant;
-  const centre = useMemo(() => focus && toScene(focus.lat, focus.lng), [focus]);
-  const metres = dragRadius ?? (state && !state.merchantView && !state.customer && state.area
-    ? state.area.radiusMeters : (state?.radius ?? 0.5) * MILE);
-  const groups = useMemo(() => {
-    if (!centre || !state || state.merchantView) return new Map<string, Listing[]>();
-    const nearby = markerGroups(state.listings, state.merchant);
-    for (const [id, [first]] of nearby) {
-      if (distance(centre, toScene(first.location.lat, first.location.lng)) > metres) nearby.delete(id);
-    }
-    return nearby;
-  }, [centre, metres, state]);
-  const choices = useMemo(() => [...groups].flatMap(([pin, items]) => items.map((item) => ({ pin, item }))), [groups]);
-  const selectedGroup = selectedPin ? groups.get(selectedPin) : undefined;
-  const listing = selectedGroup?.find((item) => item.id === selectedListing) ?? selectedGroup?.[0];
-  const merchant = state?.merchant;
-  const merchantInRange = merchant && centre && distance(centre, toScene(merchant.lat, merchant.lng)) <= metres;
-  const destination = state?.merchantView ? null : listing?.location ?? (merchantInRange ? merchant : null);
-  const start = state?.merchantView ? null : state?.customer;
-  const you = useMemo(() => start && toScene(start.lat, start.lng), [start]);
-  const target = useMemo(() => destination && toScene(destination.lat, destination.lng), [destination]);
-  const walk = useMemo(() => you && target ? walkingRoute(you, target, walkingLevel) : null, [you, target, walkingLevel]);
-  const walkTimes = useMemo(() => layer === 'walk' && centre ? walkMinutesFrom(centre, walkingLevel) : null,
-    [layer, centre, walkingLevel]);
-  const customers = useMemo(() => state?.merchantView
-    ? state.customers.filter(({ distanceMiles }) => distanceMiles * MILE <= metres).slice(0, 256).map(({ lat, lng }) => toScene(lat, lng))
-    : [], [state, metres]);
-  const markers: MapMarker[] = [...groups].map(([id, items]) => {
-    const first = items[0];
-    return {
-      id, position: toScene(first.location.lat, first.location.lng), title: first.name,
-      detail: items.length > 1 ? `+${items.length - 1}` : '', logo: first.logo,
-      active: selectedPin ? id === selectedPin : first.id === state?.merchant?.id,
-    };
-  });
-
-  if (!centre || !state) return <p className="p-4 text-sm">Loading neighborhood map…</p>;
-  const walkingMinutes = walk ? Math.max(1, Math.round(walk.seconds / 60)) : null;
+  const walkLevel = Math.round(intensity(day, hour) * 20) / 20;
+  const lat = state.merchant?.lat;
+  const lng = state.merchant?.lng;
+  const centre = useMemo(() => lat !== undefined && lng !== undefined ? toScene(lat, lng) : null, [lat, lng]);
+  const metres = dragRadius ?? state.radius * MILE;
+  const inside = useMemo(() => state.customers.filter(({ distanceMiles }) => distanceMiles * MILE <= metres), [state.customers, metres]);
+  const customers = useMemo(() => inside.map(({ lat, lng }) => toScene(lat, lng)), [inside]);
+  const walkTimes = useMemo(() => layer === 'walk' && centre ? walkMinutesFrom(centre, walkLevel) : null, [layer, centre, walkLevel]);
+  if (!centre) return <p className="p-4 text-sm">Merchant location is unavailable.</p>;
 
   function commitRadius(meters: number) {
     const selected = [0.25, 0.5, 1].reduce((nearest, radius) =>
@@ -122,69 +114,167 @@ function Neighborhood() {
   }
 
   return (
-    <CityMap key={`${centre[0]},${centre[1]}`} className="relative h-dvh" ringCenter={centre}
-      radius={metres} radiusLabel={`${radiusLabel.format(metres / MILE)} mi`}
+    <CityMap className="relative h-dvh" ringCenter={centre} radius={metres} radiusLabel={`${radiusLabel.format(metres / MILE)} mi`}
       onRadiusChange={state.editable ? setDragRadius : undefined}
       onRadiusCommit={state.editable ? commitRadius : undefined}
-      traffic={layer === 'traffic' ? { day, hour } : null} route={walk?.points}
-      walkTimes={walkTimes} customers={customers} markers={markers} live={state.live}
-      onSelect={(id) => { setSelectedPin(id); setSelectedListing(null); }}>
-      <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-center justify-between gap-2">
+      traffic={layer === 'traffic' ? { day, hour } : null} walkTimes={walkTimes}
+      customers={showCustomers ? customers : []} live={state.live}>
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-50 flex flex-wrap items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
+        {state.simulated && <button type="button" aria-pressed={showCustomers} aria-label="Show simulated customers"
+          onClick={() => setShowCustomers((value) => !value)}
+          className={`${mapControl} flex items-center gap-2 text-left`}>
+          <span aria-hidden className={`grid size-6 place-items-center rounded-full ring-1 ${showCustomers ? 'bg-paper text-ink ring-ink' : 'bg-mist text-fog ring-rule'}`}>
+            <UserRound className="size-3.5" strokeWidth={2.5} />
+          </span>
+          <span><strong>{inside.length}</strong> simulated {inside.length === 1 ? 'customer' : 'customers'}<span className="block text-[11px] font-normal text-slate">{showCustomers ? 'Inside the offer radius' : 'Markers hidden'}</span></span>
+        </button>}
         <div className="pointer-events-auto flex flex-wrap gap-1 rounded-md bg-paper p-1 shadow-lift" role="group" aria-label="Map layers">
-          <button type="button" aria-pressed={layer === 'traffic'} onClick={() => setLayer(layer === 'traffic' ? 'streets' : 'traffic')}
-            className="rounded px-2 py-1.5 text-xs font-semibold aria-pressed:bg-ink aria-pressed:text-paper">Traffic</button>
-          {state.merchantView && (
-            <button type="button" aria-pressed={layer === 'walk'} onClick={() => setLayer(layer === 'walk' ? 'streets' : 'walk')}
-              className="rounded px-2 py-1.5 text-xs font-semibold aria-pressed:bg-ink aria-pressed:text-paper">Walk times</button>
-          )}
+          <button className={layerButton} type="button" aria-pressed={layer === 'walk'} onClick={() => setLayer('walk')}><Timer aria-hidden className="size-4" />Walk times</button>
+          <button className={layerButton} type="button" aria-pressed={layer === 'traffic'} onClick={() => setLayer('traffic')}><Footprints aria-hidden className="size-4" />Busy streets</button>
         </div>
-        {walkingMinutes !== null && (
-          <p className="rounded-md bg-paper px-3 py-2 text-xs font-semibold shadow-lift">{walkingMinutes} min walk from Bilt HQ</p>
-        )}
-        {choices.length > 1 && (
-          <select aria-label="Find a merchant on the map" value={listing?.id ?? ''}
-            onChange={(event) => {
-              const choice = choices.find(({ item }) => item.id === event.target.value);
-              setSelectedPin(choice?.pin ?? null);
-              setSelectedListing(choice?.item.id ?? null);
-            }}
-            className="pointer-events-auto max-w-full rounded-md bg-paper px-2 py-2 text-xs font-semibold shadow-lift">
-            <option value="">Find a merchant</option>
-            {choices.map(({ item }) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        )}
       </div>
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-end gap-2">
-        {listing && (
-          <section className="pointer-events-auto w-60 max-w-full rounded-md bg-paper p-3 text-xs shadow-lift" aria-label="Selected map location">
-            <div className="flex items-start justify-between gap-2">
-              <strong className="text-sm">{listing.name}</strong>
-              <button type="button" className="underline" onClick={() => setSelectedPin(null)}>Close</button>
-            </div>
-            {selectedGroup && selectedGroup.length > 1 && (
-              <select aria-label="Merchants at this location" value={listing.id} onChange={(event) => setSelectedListing(event.target.value)}
-                className="mt-1 w-full rounded border border-rule px-1 py-1">
-                {selectedGroup.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-            )}
-            <p className="mt-1">{listing.address}</p>
-            <p className="mt-1 text-slate">
-              {listing.source === 'bilt_mcp' ? 'Bilt listing' : 'Merchant location'}
-              {listing.location.source === 'nyc_geosearch' ? ' · NYC address pin' : listing.location.source === 'market_building' ? ' · Approximate building pin' : ''}
-            </p>
-          </section>
-        )}
-        {state.merchantView && layer === 'traffic' && (
-          <label className="pointer-events-auto flex w-full flex-wrap items-center gap-2 rounded-md bg-paper px-3 py-2 text-xs shadow-lift">
-            Modeled traffic at {hourLabel.format(new Date(Date.UTC(2000, 0, 1, hour)))}
-            <input className="min-w-20 flex-1 accent-ink" type="range" min="0" max="23" step="1"
-              value={Math.floor(hour)} onChange={(event) => setPreviewHour(Number(event.target.value))} />
-            {previewHour !== null && <button className="underline" type="button" onClick={() => setPreviewHour(null)}>Now</button>}
-          </label>
-        )}
-      </div>
+      {layer === 'traffic' && (
+        <label className={`${mapControl} absolute inset-x-3 bottom-3 z-50 flex flex-wrap items-center gap-2 sm:inset-x-4 sm:bottom-4`}>
+          Modeled traffic at {hourLabel.format(new Date(Date.UTC(2000, 0, 1, hour)))}
+          <input className="min-w-20 flex-1 accent-ink" type="range" min="0" max="23" step="1"
+            value={Math.floor(hour)} onChange={(event) => setPreviewHour(Number(event.target.value))} />
+          {previewHour !== null && <button type="button" className="underline" onClick={() => setPreviewHour(null)}>Now</button>}
+        </label>
+      )}
     </CityMap>
   );
+}
+
+function CustomerMap({ state }: { state: MapState }) {
+  const [showTraffic, setShowTraffic] = useState(true);
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+  const now = useNow(60_000);
+  const time = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]));
+  const day: DayType = time.weekday === 'Sun' || time.weekday === 'Sat' ? 'weekend' : 'weekday';
+  const hour = Number(time.hour) + Number(time.minute) / 60;
+  const walkLevel = Math.round(intensity(day, hour) * 20) / 20;
+  const wide = state.region === 'bilt-hq';
+  const focus = state.area ?? state.customer ?? state.merchant;
+  const centre = useMemo(() => focus && toScene(focus.lat, focus.lng), [focus]);
+  const metres = state.area?.radiusMeters ?? (wide ? 5 * MILE : state.radius * MILE);
+  const groups = useMemo(() => centre ? markerGroups(state, centre, metres, wide) : new Map<string, Listing[]>(),
+    [state, centre, metres, wide]);
+  const choices = useMemo(() => [...groups].flatMap(([pin, items]) => items.map((item) => ({ pin, item })))
+    .sort((a, b) => a.item.name.localeCompare(b.item.name)), [groups]);
+  const matches = choices.filter(({ item }) => `${item.name} ${item.address ?? ''} ${item.cuisine ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const selected = choices.find(({ item }) => item.id === selectedId);
+  const listing = selected?.item;
+  const listingsAtPin = selected && groups.get(selected.pin);
+  const start = useMemo(() => state.customer && toScene(state.customer.lat, state.customer.lng), [state.customer]);
+  const destination = listing?.location ?? (!state.loading ? state.merchant : null);
+  const target = useMemo(() => destination && toScene(destination.lat, destination.lng), [destination]);
+  const walk = useMemo(() => !wide && start && target && centre && distance(centre, target) <= metres
+    ? walkingRoute(start, target, walkLevel) : null, [wide, start, target, centre, metres, walkLevel]);
+
+  const markers = useMemo<MapMarker[]>(() => [...groups].map(([id, items]) => {
+    const active = selected?.pin === id;
+    const first = (active && listing) || items[0];
+    return {
+      id, position: toScene(first.location.lat, first.location.lng),
+      title: wide && items.length > 1 && !active ? String(items.length) + ' merchants' : first.name,
+      detail: !wide && items.length > 1 ? `+${items.length - 1}` : '',
+      logo: wide && items.length > 1 && !active ? undefined : first.logo ?? undefined,
+      active: active || (!selected && first.id === state.merchant?.id),
+    };
+  }), [groups, listing, selected, state.merchant?.id, wide]);
+
+  if (!centre) return <p className="p-4 text-sm">Loading neighborhood map…</p>;
+  const walkingMinutes = walk ? Math.max(1, Math.round(walk.seconds / 60)) : null;
+
+  return (
+    <CityMap className={`relative h-dvh ${wide ? 'map-overview' : ''}`}
+      ringCenter={centre} radius={metres} radiusLabel={`${radiusLabel.format(metres / MILE)} mi`}
+      maxZoomOut={wide ? 30_000 : 6500} ground={wide ? <HarborGround /> : undefined}
+      you={start} traffic={showTraffic && !wide ? { day, hour } : null}
+      markers={markers} route={listing ? walk?.points : undefined}
+      onSelect={(id) => setSelectedId((current) => id === selected?.pin ? '' : groups.get(id)?.[0].id ?? current)}>
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-50 grid gap-2 sm:inset-x-4 sm:top-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md bg-paper p-1 shadow-lift" role="group" aria-label="Map area">
+            {([['chelsea-market', 'Chelsea Market'], ['bilt-hq', '5 mi from Bilt HQ']] as const).map(([region, label]) => (
+              <button key={region} className={layerButton} type="button" aria-pressed={state.region === region}
+                onClick={() => {
+                  if (state.region === region) return;
+                  setQuery('');
+                  setSelectedId('');
+                  window.parent.postMessage({ type: 'pulse:map-area', region }, location.origin);
+                }}>{label}</button>
+            ))}
+          </div>
+          {!wide && (
+            <button type="button" aria-pressed={showTraffic} onClick={() => setShowTraffic((value) => !value)}
+              className={`${mapControl} flex items-center gap-1.5 aria-pressed:bg-ink aria-pressed:text-paper`}>
+              <Footprints aria-hidden className="size-4" />Busy sidewalks
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
+          <div className={`${mapControl} grid w-65 max-w-full gap-1 p-2`}>
+            <label className="flex items-center gap-1.5">
+              <Search aria-hidden className="size-4 shrink-0" />
+              <input type="search" aria-label="Search merchants on the map" placeholder="Search merchants"
+                className="min-w-0 flex-1 rounded-md px-1 py-1 text-[13px]" value={query} onChange={(event) => setQuery(event.target.value)} />
+            </label>
+            <select aria-label="Find a merchant on the map" disabled={!matches.length} value={matches.some(({ item }) => item.id === selectedId) ? selectedId : ''}
+              className="w-full rounded-md border border-rule px-2 py-1.5 text-[12px]"
+              onChange={(event) => setSelectedId(event.target.value)}>
+              <option value="">{state.loading ? 'Loading merchants…' : matches.length ? 'Find a merchant' : 'No matching merchants'}</option>
+              {matches.map(({ item }) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </div>
+          {walkingMinutes !== null && !listing && <p className={mapControl}>{walkingMinutes} min walk from Bilt HQ</p>}
+        </div>
+      </div>
+      {wide && !listing && <span className="absolute bottom-2 right-3 text-[10px] text-slate">Made with Natural Earth</span>}
+      {listing && (
+        <section className="absolute inset-x-3 bottom-3 z-50 max-h-[47%] overflow-y-auto rounded-xl border border-rule bg-paper p-3 shadow-sheet sm:left-auto sm:right-4 sm:w-80 sm:p-4"
+          aria-label="Selected map location" tabIndex={-1} onKeyDown={(event) => { if (event.key === 'Escape') setSelectedId(''); }}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <span className="text-[11px] font-semibold text-slate">{[listing.source === 'bilt_mcp' ? 'Bilt listing' : 'Merchant location', pinLabels[listing.location.source ?? '']].filter(Boolean).join(' · ')}</span>
+              <h2 className="mt-0.5 text-xl leading-tight font-bold tracking-tight sm:text-2xl">{listing.name}</h2>
+            </div>
+            <button type="button" className="rounded-md p-1.5 hover:bg-mist" aria-label="Close merchant details" onClick={() => setSelectedId('')}><X aria-hidden className="size-4" /></button>
+          </div>
+          {listing.address && <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-slate"><MapPin aria-hidden className="size-3.5 shrink-0" />{listing.address}</p>}
+          {(listing.cuisine || listing.priceRange || listing.rating !== null && listing.rating !== undefined) && (
+            <p className="mt-1 text-[13px]">{[listing.cuisine, listing.priceRange, listing.rating != null ? `★ ${listing.rating}` : null].filter(Boolean).join(' · ')}</p>
+          )}
+          {walkingMinutes !== null && <p className="mt-1.5 text-[13px]">{walkingMinutes} min walk from Bilt HQ</p>}
+          {listingsAtPin && listingsAtPin.length > 1 && (
+            <select aria-label={wide ? 'Merchants near this pin' : 'Merchants at this location'} value={listing.id} onChange={(event) => setSelectedId(event.target.value)}
+              className="mt-2 w-full rounded-md border border-rule px-2 py-1.5 text-[12px]">
+              {listingsAtPin.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          )}
+          <a className="mt-2 inline-block text-[13px] font-semibold underline"
+            href={`https://www.google.com/maps/search/?api=1&query=${listing.location.lat},${listing.location.lng}`}
+            target="_blank" rel="noopener noreferrer">Open in Maps <span aria-hidden>↗</span></a>
+        </section>
+      )}
+    </CityMap>
+  );
+}
+
+function Neighborhood() {
+  const [state, setState] = useState<MapState | null>(null);
+  useEffect(() => {
+    function receive(event: MessageEvent<MapState>) {
+      if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== 'pulse:map') return;
+      setState(event.data);
+    }
+    addEventListener('message', receive);
+    window.parent.postMessage({ type: 'pulse:map-ready' }, location.origin);
+    return () => removeEventListener('message', receive);
+  }, []);
+  if (!state) return <p className="p-4 text-sm">Loading neighborhood map…</p>;
+  return state.merchantView ? <MerchantMap state={state} /> : <CustomerMap state={state} />;
 }
 
 createRoot(document.getElementById('root')!).render(<Neighborhood />);
