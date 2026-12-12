@@ -17,6 +17,8 @@ The demo menu and prices are a snapshot of the café’s public ordering page. O
 
 The merchant dashboard shows the café’s GPS coordinates and a link to its map listing. Offer discovery uses the same location from `lib/merchant-locations.mjs`. [11th Street Cafe on Google Maps](https://maps.app.goo.gl/3JCMQdJPCcDHvhZv8)
 
+**Nearby customers** is a demo-only count based on the selected offer radius. It uses sample values and does not access customer locations.
+
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
 Use **New offer** while another offer is live. **Manage offers** selects the launch to edit, relaunch, end, or delete. Customers can choose among eligible nearby offers and hold one reservation at a time. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
