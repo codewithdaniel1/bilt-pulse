@@ -297,10 +297,7 @@ input:disabled { background: var(--soft); color: var(--muted); }
 .demo-tools { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--line); }
 .demo-tools > span { display: block; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
 .member-results { margin-top: 15px; padding-top: 5px; border-top: 1px solid var(--line); }
-.member-panel details { margin-top: 14px; font-size: 13px; }
-.member-panel summary { color: var(--ink); font-weight: 650; cursor: pointer; }
 .benefit-list { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
-.benefit-list:empty { display: none; }
 .benefit-list li { padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: #fafafa; overflow-wrap: anywhere; }
 .benefit-list strong { display: block; font-size: 13px; }
 .benefit-list p { margin: 6px 0; font-size: 12px; white-space: pre-line; }
