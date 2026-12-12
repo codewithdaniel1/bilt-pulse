@@ -61,7 +61,12 @@ function setPill(id, text, live) {
 
 function updateDraft() {
   if (!current?.merchantAccess) return;
-  const { product, merchantOffer } = current;
+  const { merchantOffer } = current;
+  const selectedItem = current.menu?.find((item) => item.sku === $('menu-item').value);
+  const needsItem = current.menu?.length > 0 && !selectedItem;
+  const product = selectedItem ?? current.product;
+  $('discount').max = product.maxDiscount;
+  $('quantity').max = product.inventory;
   if (editingOfferId && editingOfferId !== merchantOffer?.id) editingOfferId = null;
   const editing = Boolean(editingOfferId);
   const active = merchantOffer?.status === 'live';
@@ -93,15 +98,36 @@ function updateDraft() {
   show('cancel-edit', editing);
   write('publish-heading', editing ? 'Edit offer' : 'Launch an offer');
   write('publish-action', editing ? 'Relaunch offer' : 'Approve & launch');
-  $('publish-button').disabled = locked || !validMargin || busy;
+  $('publish-button').disabled = locked || needsItem || !validMargin || busy;
   write('publish-note', locked
     ? 'Choose Edit offer to update the live launch.'
+    : needsItem ? 'Choose a menu item to launch an offer.'
     : !validMargin ? `Minimum contribution is ${money(product.minimumContribution)} per item.`
       : editing ? 'Updated terms apply to new reservations.'
         : 'The offer goes to nearby customers who enabled discovery.');
 }
 
+function populateMenu(selected = $('menu-item').value) {
+  const groups = new Map();
+  const search = $('menu-search').value.trim().toLowerCase();
+  for (const item of current.menu ?? []) {
+    if (!`${item.name} ${item.category}`.toLowerCase().includes(search)) continue;
+    if (!groups.has(item.category)) {
+      const group = document.createElement('optgroup');
+      group.label = item.category;
+      groups.set(item.category, group);
+    }
+    groups.get(item.category).append(new Option(`${item.name} · ${money(item.price)}`, item.sku));
+  }
+  const select = $('menu-item');
+  const empty = new Option('No matching items', '');
+  select.replaceChildren(...(groups.size ? groups.values() : [empty]));
+  if (Array.from(select.options).some((option) => option.value === selected)) select.value = selected;
+}
+
 function copyOfferToDraft(offer) {
+  $('menu-search').value = '';
+  populateMenu(offer.sku);
   $('trigger').value = offer.trigger;
   $('discount').value = offer.discount;
   $('quantity').value = offer.quantity;
@@ -118,6 +144,8 @@ function renderMerchant(data) {
   if (!data.merchantAccess) return;
   const { product, merchantOffer } = data;
   if (!bootstrapped) {
+    populateMenu();
+    show('menu-field', data.menu?.length > 0);
     $('discount').max = product.maxDiscount;
     $('discount').value = Math.min(25, product.maxDiscount);
     $('quantity').max = product.inventory;
@@ -380,6 +408,7 @@ function render(data, announce = false) {
   $('environment').lastChild.nodeValue = ` ${environment}`;
   write('workspace-detail', data.mode === 'staging' ? 'Staging workspace'
     : data.memberEnabled ? 'Test checkout demo' : 'Local demo workspace');
+  show('workspace-logo', data.mode === 'demo');
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
   show(view, true);
@@ -503,11 +532,13 @@ $('access').addEventListener('submit', (event) => {
     .then((result) => { if (result) $('merchant-code').value = ''; });
 });
 $('publish').addEventListener('input', updateDraft);
+$('menu-search').addEventListener('input', () => populateMenu());
 $('publish').addEventListener('submit', (event) => {
   event.preventDefault();
   const id = editingOfferId;
   action(id ? 'merchant/relaunch' : 'merchant/publish', {
     ...(id ? { id } : {}),
+    ...($('menu-item').value ? { sku: $('menu-item').value } : {}),
     trigger: $('trigger').value, discount: Number($('discount').value), quantity: Number($('quantity').value),
     minutes: Number($('minutes').value), radius: Number($('radius').value),
   }, id ? 'Offer relaunched successfully.' : 'Offer launched successfully.', event.submitter);

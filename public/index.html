@@ -26,8 +26,8 @@
       </nav>
       <div class="sidebar-footer">
         <div class="sidebar-bottom">
-          <div class="workspace-avatar" aria-hidden="true" data-merchant-initial>J</div>
-          <div><strong data-merchant>Juniper Coffee</strong><small id="workspace-detail">Local demo workspace</small></div>
+          <div class="workspace-avatar" aria-hidden="true"><span data-merchant-initial>11</span><img id="workspace-logo" src="/cafe-logo.png" alt="" hidden></div>
+          <div><strong data-merchant>11th Street Cafe</strong><small id="workspace-detail">Local demo workspace</small></div>
         </div>
         <button class="button sidebar-reset" type="button" id="reset-demo" hidden><span aria-hidden="true">↺</span> Reset demo</button>
       </div>
@@ -64,7 +64,13 @@
 
             <div class="merchant-grid">
               <form id="publish" class="panel offer-builder">
-                <div class="panel-title"><h2 id="publish-heading">Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>Juniper Coffee</span>.</p></div>
+                <div class="panel-title"><h2 id="publish-heading">Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>11th Street Cafe</span>.</p></div>
+                <div class="field menu-field" id="menu-field" hidden>
+                  <label for="menu-search">Find a menu item</label>
+                  <input id="menu-search" type="search" placeholder="Search the menu">
+                  <label for="menu-item">Menu item to discount</label>
+                  <select id="menu-item" name="sku"></select>
+                </div>
                 <div class="field">
                   <label for="trigger">What’s happening at your shop?</label>
                   <select id="trigger" name="trigger"><option>Slow foot traffic</option><option>Extra inventory</option><option>Open capacity</option></select>
@@ -83,10 +89,10 @@
 
               <article class="panel preview-panel" aria-labelledby="preview-title">
                 <div class="preview-heading"><h2 id="preview-title">Offer preview</h2><span class="pill" id="preview-status">Draft</span></div>
-                <div class="product-photo" id="preview-photo" role="img" aria-label="A coffee and croissant on a café table"></div>
+                <div class="product-photo cafe-brand" id="preview-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span>327 W 11th St · West Village</span></div>
                 <div class="preview-content">
-                  <p class="merchant-caption" data-merchant>Juniper Coffee</p>
-                  <h3 id="preview-name">Coffee &amp; croissant</h3>
+                  <p class="merchant-caption" data-merchant>11th Street Cafe</p>
+                  <h3 id="preview-name"></h3>
                   <div class="price"><strong id="preview-price">$9.00</strong><s id="preview-original">$12.00</s></div>
                   <div class="offer-meta">
                     <span><i aria-hidden="true">◷</i> <span id="preview-time">45 min</span></span>
@@ -141,7 +147,7 @@
               </section>
 
               <article class="panel customer-offer" id="customer-offer" hidden>
-                <div class="product-photo customer-photo" id="customer-photo" role="img" aria-label="A coffee and croissant on a café table"></div>
+                <div class="product-photo customer-photo cafe-brand" id="customer-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span>327 W 11th St · West Village</span></div>
                 <div class="customer-offer-content">
                   <div class="customer-offer-heading">
                     <p class="merchant-caption" id="customer-merchant"></p>

@@ -11,7 +11,9 @@ npm install
 npm start
 ```
 
-Open [Bilt Pulse](http://localhost:45454). The default **Local demo** uses Juniper Coffee, a fictional merchant. Open **Nearby offers** in a second window and choose **Nearby** under simulated locations, then approve and launch the offer on the merchant dashboard. Reserve it and complete the demo checkout. The merchant dashboard updates automatically. Choose **Outside radius** or **Turn off** to exercise discovery eligibility.
+Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Open **Nearby offers** in a second window and choose **Nearby** under simulated locations. Launch the offer, reserve it and complete the demo checkout. The merchant dashboard updates automatically.
+
+The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
@@ -24,6 +26,8 @@ Choose **Reset demo** below the merchant profile to clear local demo offers, res
 The app runs on localhost using Node, SQLite and a plain HTML/CSS/JavaScript frontend. The SQLite file persists offers and reservations, including checkout idempotency keys. Merchant access and Bilt tokens live in the local server session. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
 
 ### Working with collaborators
+
+Create a feature branch for each change and merge through a pull request.
 
 Each collaborator signs in with their own Bilt account on their own localhost instance. Keep credentials in your local `.env` and commit only the blank `.env.example` template. Keep local databases, private keys, logs and real account exports out of commits, issues and screenshots. Review changes to dependencies and server code before running a collaborator’s branch with live credentials.
 
@@ -59,5 +63,3 @@ npm test
 ```
 
 Tests cover proximity, discount constraints, reservation expiry, inventory contention, idempotency, and the documented staging request and status contract using a fixture. The local journey was also checked in Chrome with separate desktop merchant and mobile customer sessions.
-
-Demo product photo by [Mathias Reding on Unsplash](https://unsplash.com/photos/a-cup-of-coffee-and-a-croissant-on-a-table-RJCODpGceTQ).

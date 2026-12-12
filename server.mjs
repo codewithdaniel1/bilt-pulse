@@ -5,19 +5,20 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
 import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
+import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
 
-const demoProduct = {
-  merchant: 'Juniper Coffee', name: 'Coffee & croissant', sku: 'demo-coffee-croissant',
-  lat: 40.73061, lng: -73.99118, price: 1200, cost: 450, minimumContribution: 200,
+const demoMenu = cafeItems.map((item) => ({
+  ...item, merchant: '11th Street Cafe', lat: 40.7357905, lng: -74.0075879,
+  cost: Math.round(item.price * 0.4), minimumContribution: Math.round(item.price * 0.15),
   inventory: 20, maxDiscount: 40,
-};
+}));
 const sessionAge = 8 * 60 * 60_000;
 const radiusOptions = [0.25, 0.5, 1];
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
-  ['/coffee.jpg', ['coffee.jpg', 'image/jpeg']],
+  ['/cafe-logo.png', ['cafe-logo.png', 'image/png']],
   ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
   ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
 ]);
@@ -43,10 +44,10 @@ export function readConfig(env) {
     throw new Error('PULSE_URL must match a registered Bilt loopback origin.');
   }
   const common = {
-    mode, origin, database: env.PULSE_DB_PATH ?? 'data/pulse.sqlite',
+    mode, origin, database: env.PULSE_DB_PATH ?? (mode === 'demo' ? 'data/11th-street-cafe.sqlite' : 'data/pulse.sqlite'),
     memberEnabled: mode === 'staging' || env.BILT_MEMBER_ENABLED === '1',
   };
-  if (mode === 'demo') return { ...common, product: demoProduct, merchantCode: null };
+  if (mode === 'demo') return { ...common, product: demoMenu[0], menu: demoMenu, merchantCode: null };
   const config = {
     ...common,
     merchantCode: requireEnv(env, 'MERCHANT_ACCESS_CODE'),
@@ -119,7 +120,7 @@ function safeOffer(offer, merchant = false) {
     delete details.completed;
     delete details.held;
   }
-  return { ...details, merchant: product.merchant, name: product.name };
+  return { ...details, merchant: product.merchant, name: product.name, sku: product.sku };
 }
 
 function safeClaim(claim) {
@@ -137,7 +138,7 @@ export function createPulseServer(config, services = {}) {
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
   const memberCardLimitCheck = services.checkBiltCardLimit ?? checkBiltCardLimit;
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
-  const store = openStore(config.database, product, mode);
+  const store = openStore(config.database, product, mode, Date.now, config.menu);
 
   function sessionFor(request, response, create = true) {
     const key = /(?:^|;\s*)pulse_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
@@ -182,6 +183,9 @@ export function createPulseServer(config, services = {}) {
         inventory: product.inventory, maxDiscount: product.maxDiscount,
         ...(session.merchant ? { cost: product.cost, minimumContribution: product.minimumContribution } : {}),
       },
+      menu: session.merchant && config.menu ? config.menu.map(({ sku, name, category, price, cost, minimumContribution, inventory, maxDiscount }) => ({
+        sku, name, category, price, cost, minimumContribution, inventory, maxDiscount,
+      })) : [],
       merchantOffer: session.merchant ? safeOffer(store.merchantView(), true) : null,
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
       discovery: session.location ? { source: session.location.source, radius: session.location.radius } : null,

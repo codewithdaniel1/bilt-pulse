@@ -8,11 +8,33 @@ import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, check
 import { openStore } from '../lib/pulse.mjs';
 import { readConfig } from '../server.mjs';
 
-const { product } = readConfig({});
+const product = {
+  merchant: 'Fixture Cafe', name: 'Coffee & croissant', sku: 'fixture-coffee-croissant',
+  lat: 40.73061, lng: -73.99118, price: 1200, cost: 450, minimumContribution: 200,
+  inventory: 20, maxDiscount: 40,
+};
 const launch = { trigger: 'Extra inventory', discount: 25, quantity: 1, radius: 0.5, minutes: 15 };
 const startTime = 1_800_000_000_000;
 const open = (clock = () => startTime) => openStore(':memory:', product, 'demo', clock);
 const site = { lat: product.lat, lng: product.lng, radius: 0.5, accuracy: 10, updated: startTime };
+
+test('the cafe menu controls prices, selected items and per-item inventory', (t) => {
+  const cafe = readConfig({});
+  const coffee = cafe.menu.find((item) => item.name === 'House Coffee - 8oz');
+  assert.equal(cafe.product.merchant, '11th Street Cafe');
+  assert.equal(coffee.price, 390);
+  assert.equal(new Set(cafe.menu.map((item) => item.sku)).size, cafe.menu.length);
+  const store = openStore(':memory:', cafe.product, 'demo', () => startTime, cafe.menu);
+  t.after(() => store.close());
+  assert.throws(() => store.publish({ ...launch, sku: 'unknown' }), /item on the menu/);
+  const first = store.publish(launch);
+  store.reserve(first, 'buyer', { ...site, lat: cafe.product.lat, lng: cafe.product.lng });
+  store.publish({ ...launch, sku: coffee.sku, quantity: coffee.inventory, price: 1 }, first);
+  const offer = store.merchantView();
+  assert.equal(offer.product.sku, coffee.sku);
+  assert.equal(offer.price, 292);
+  assert.equal(offer.available, coffee.inventory);
+});
 
 test('the server validates contribution and inventory before publishing', (t) => {
   const store = openStore(':memory:', { ...product, minimumContribution: 500 }, 'demo');
