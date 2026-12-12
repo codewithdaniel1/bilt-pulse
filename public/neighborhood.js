@@ -1,9 +1,9 @@
 const directoryLabels = {
-  'chelsea-market': 'near Chelsea Market',
+  'bilt-hq-local': 'within 1.5 miles of Bilt HQ',
   'bilt-hq': 'within 5 miles of Bilt HQ',
 };
 const directoryLifetime = 5 * 60_000;
-const defaultMapRadii = { 'chelsea-market': 0.5, 'bilt-hq': 5 };
+const defaultMapRadii = { 'bilt-hq-local': 0.5, 'bilt-hq': 5 };
 
 export function mountNeighborhood(view, onRadiusChange) {
   const merchantView = view === 'merchant';
@@ -16,7 +16,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   let directory;
   let request;
   let sent;
-  let region = 'chelsea-market';
+  let region = 'bilt-hq-local';
   let mapRadii = {};
 
   function send(force = false) {
@@ -130,7 +130,7 @@ export function mountNeighborhood(view, onRadiusChange) {
 
   return (data, radius, { editable = false, live = false } = {}) => {
     if (!merchantView && context && context.data.demoResetVersion !== data.demoResetVersion) {
-      region = 'chelsea-market';
+      region = 'bilt-hq-local';
       mapRadii = {};
     }
     if (!merchantView && radius > 1.5) region = 'bilt-hq';

@@ -15,6 +15,7 @@ export type MapMarker = { id: string; position: [number, number]; title: string;
 type Props = {
   ringCenter: [number, number];
   radius: number;
+  frameRadius?: number;
   maxRadiusMiles?: number;
   onRadiusChange?: (metres: number) => void;
   onRadiusCommit?: (metres: number) => void;
@@ -548,7 +549,7 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
 }
 
 export function CityMap({
-  ringCenter, radius, maxRadiusMiles = 1.5, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children, ground,
+  ringCenter, radius, frameRadius, maxRadiusMiles = 1.5, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children, ground,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
@@ -577,7 +578,8 @@ export function CityMap({
         aria-label="Neighborhood map"
       >
         <Suspense fallback={null}>
-          <Rig key={`${ringCenter.join(',')},${maxZoomOut}`} focus={ringCenter} radius={radius} controls={controls} />
+          <Rig key={`${ringCenter.join(',')},${maxZoomOut},${frameRadius ?? ''}`}
+            focus={ringCenter} radius={frameRadius ?? radius} controls={controls} />
           {ground}
           <Buildings />
           <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />

@@ -11,7 +11,7 @@ import { intensity, streets, type DayType } from '@/lib/traffic';
 import { useNow } from '@/lib/useNow';
 import './styles.css';
 
-type Region = 'chelsea-market' | 'bilt-hq';
+type Region = 'bilt-hq-local' | 'bilt-hq';
 type Place = { lat: number; lng: number };
 type Merchant = Place & { id: string; name: string; address: string | null; logo?: string | null };
 type Listing = Omit<Merchant, keyof Place> & {
@@ -59,7 +59,7 @@ const pinLabels: Record<string, string> = {
   market_building: 'Approximate building pin',
 };
 
-function markerGroups(state: MapState, centre: [number, number], metres: number, wide: boolean) {
+function markerGroups(state: MapState, centre: [number, number], metres: number, cluster: boolean, coversDirectory: boolean) {
   const mapped = new Map(state.listings.map((listing) => [listing.id, listing]));
   const { merchant } = state;
   if (merchant && !mapped.has(merchant.id) && distance(centre, toScene(merchant.lat, merchant.lng)) <= metres) {
@@ -69,9 +69,9 @@ function markerGroups(state: MapState, centre: [number, number], metres: number,
   for (const listing of mapped.values()) {
     const { lat, lng } = listing.location;
     const position = toScene(lat, lng);
-    if (distance(centre, position) > metres) continue;
+    if (!coversDirectory && distance(centre, position) > metres) continue;
     // The wide overview groups crowded areas. The local map stacks only shared address pins.
-    const key = wide ? position.map((metre) => Math.floor(metre / 750)).join(',')
+    const key = cluster ? position.map((metre) => Math.floor(metre / 750)).join(',')
       : `${lat.toFixed(5)},${lng.toFixed(5)}`;
     const neighbors = groups.get(key) ?? [];
     if (listing.id === merchant?.id) neighbors.unshift(listing);
@@ -203,8 +203,10 @@ function CustomerMap({ state }: { state: MapState }) {
   const centre = useMemo(() => focus && toScene(focus.lat, focus.lng), [focus]);
   const metres = dragRadius ?? miles * MILE;
   const clustered = wide && metres > 1.5 * MILE;
-  const groups = useMemo(() => centre ? markerGroups(state, centre, metres, clustered) : new Map<string, Listing[]>(),
-    [state, centre, metres, clustered]);
+  const coversDirectory = Boolean(state.area && focus?.lat === state.area.lat &&
+    focus.lng === state.area.lng && metres >= state.area.radiusMeters);
+  const groups = useMemo(() => centre ? markerGroups(state, centre, metres, clustered, coversDirectory) : new Map<string, Listing[]>(),
+    [state, centre, metres, clustered, coversDirectory]);
   const choices = useMemo(() => [...groups].flatMap(([pin, items]) => items.map((item) => ({ pin, item })))
     .sort((a, b) => a.item.name.localeCompare(b.item.name)), [groups]);
   const matches = choices.filter(({ item }) => `${item.name} ${item.address ?? ''} ${item.cuisine ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
@@ -240,16 +242,17 @@ function CustomerMap({ state }: { state: MapState }) {
   return (
     <CityMap className={`relative h-dvh ${wide ? 'map-overview' : ''}`}
       ringCenter={centre} radius={metres} radiusLabel={`${radiusLabel.format(metres / MILE)} mi`}
+      frameRadius={miles * MILE}
       maxRadiusMiles={maxMiles} onRadiusChange={setDragRadius}
       onRadiusCommit={(meters) => setMapRadius(Math.round(meters / MILE * 20) / 20)}
-      maxZoomOut={wide ? 30_000 : 6500} ground={wide ? <HarborGround /> : undefined}
+      maxZoomOut={wide ? 30_000 : 10_000} ground={wide ? <HarborGround /> : undefined}
       you={start} traffic={showTraffic && !wide ? { day, hour } : null}
       markers={markers} route={listing ? walk?.points : undefined}
       onSelect={(id) => setSelectedId((current) => id === selected?.pin ? '' : groups.get(id)?.[0].id ?? current)}>
       <div className="pointer-events-none absolute inset-x-3 top-3 z-50 grid gap-2 sm:inset-x-4 sm:top-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md bg-paper p-1 shadow-lift" role="group" aria-label="Map area">
-            {([['chelsea-market', 'Chelsea Market'], ['bilt-hq', '5 mi from Bilt HQ']] as const).map(([region, label]) => (
+            {([['bilt-hq-local', '1.5 mi from Bilt HQ'], ['bilt-hq', '5 mi from Bilt HQ']] as const).map(([region, label]) => (
               <button key={region} className={layerButton} type="button" aria-pressed={state.region === region}
                 onClick={() => {
                   if (state.region === region) return;
