@@ -35,7 +35,9 @@ The hackathon app runs on localhost using Node, SQLite, and the frontend in `pub
 
 ### Map prototype
 
-Run `npm run dev` to open the React and Three.js map prototype at http://localhost:5173. It uses simulated offers, reservations, and points stored in the browser. `npm run build` outputs the prototype to `web/dist/`.
+Both the merchant dashboard and customer view include David’s interactive neighborhood map. It displays the Chelsea Market merchant API results and groups merchants that share a pin. The merchant map shows offer reach, modeled traffic, walk-time bands, and simulated customer dots. The customer map shows a route from the simulated Bilt HQ location to the selected merchant.
+
+Run `npm run dev` to open the standalone React and Three.js prototype at http://localhost:5173. `npm run build` outputs the prototype and the shared map to `web/dist/`. `npm start` builds the map before serving the integrated app.
 
 The map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`.
 

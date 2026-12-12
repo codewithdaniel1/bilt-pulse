@@ -1,3 +1,5 @@
+import { mountNeighborhood } from './neighborhood.js';
+
 const $ = (id) => document.getElementById(id);
 const write = (id, value) => { $(id).textContent = value; };
 const show = (id, visible) => { $(id).hidden = !visible; };
@@ -9,6 +11,10 @@ const transactionDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', 
 const remaining = (expires) => Math.max(0, Math.ceil((expires - Date.now()) / 60_000));
 const parameters = new URLSearchParams(location.search);
 const view = parameters.get('view') === 'customer' ? 'customer' : 'merchant';
+const renderNeighborhood = mountNeighborhood(view, (radius) => {
+  $('radius').value = String(radius);
+  updateDraft();
+});
 const labels = { live: 'Live offer', ended: 'Ended', expired: 'Expired', sold_out: 'Sold out' };
 
 let current;
@@ -129,6 +135,7 @@ function updateDraft() {
     radius: Number($('radius').value), minutes: Number($('minutes').value),
   };
   renderNearbyCustomers(current.demoCustomers, displayOffer.radius);
+  renderNeighborhood(current, displayOffer.radius, { editable: !existingPreview, live: active && !editing });
   $('publish').querySelectorAll('input, select').forEach((field) => { field.disabled = locked; });
   $('contribution').parentElement.classList.toggle('invalid', !validMargin);
   write('contribution', money(contribution));
@@ -442,6 +449,7 @@ async function loadCreditLimit() {
 
 function renderCustomer(data) {
   const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked } = data;
+  renderNeighborhood(data, discovery?.radius ?? Number($('discovery-radius').value), { live: offer?.status === 'live' });
   const choices = [...(data.customerOffers ?? [])];
   if (offer && !choices.some((item) => item.id === offer.id)) choices.unshift(offer);
   show('customer-offer-picker', choices.length > 1 && (!claim || claim.status === 'completed'));

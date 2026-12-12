@@ -45,6 +45,13 @@
       </header>
       <main>
         <div id="feedback" class="feedback" role="status" hidden></div>
+        <template id="neighborhood-template">
+          <details class="panel neighborhood-panel" open>
+            <summary>Neighborhood map</summary>
+            <p class="map-status" role="status"></p>
+            <iframe title="Interactive Chelsea Market neighborhood map" loading="lazy"></iframe>
+          </details>
+        </template>
 
         <section id="merchant" aria-labelledby="merchant-title" hidden>
           <div class="page-heading">
@@ -60,6 +67,7 @@
           </form>
 
           <div id="merchant-content" hidden>
+            <div id="merchant-neighborhood"></div>
             <section class="panel merchant-location" id="merchant-location" aria-labelledby="location-title" hidden>
               <div>
                 <h2 id="location-title">Location</h2>
@@ -189,6 +197,7 @@
           <div class="page-heading">
             <div><h1 id="customer-title">Nearby offers</h1><p id="customer-subtitle">Limited-time offers from businesses around you.</p></div>
           </div>
+          <div id="customer-neighborhood"></div>
 
           <div class="customer-grid">
             <div class="customer-main">

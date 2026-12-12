@@ -2,15 +2,15 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
+  BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Plane, Raycaster, RingGeometry, ShaderMaterial, Vector2, Vector3, type Group,
 } from 'three';
-import type { MapControls as MapControlsImpl } from 'three-stdlib';
+import type { MapControls as MapControlsImpl, Line2 as Line2Type } from 'three-stdlib';
 import { buildTile, tileOrder } from './buildCity';
 import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
 
-export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; active?: boolean; muted?: boolean };
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; active?: boolean; muted?: boolean };
 
 type Props = {
   ringCenter: [number, number];
@@ -26,6 +26,12 @@ type Props = {
   markers?: MapMarker[];
   onSelect?: (id: string) => void;
   route?: [number, number][] | null;
+  /** Walking minutes to every street point (from walkMinutesFrom); shades streets in 5-minute bands. */
+  walkTimes?: Float32Array[] | null;
+  /** Dot quiet stretches inside the circle. */
+  deadSpots?: boolean;
+  /** Pulse customers to draw as dots, in scene coordinates. */
+  customers?: [number, number][];
   className?: string;
   children?: ReactNode;
 };
@@ -38,8 +44,9 @@ const buildingMaterial = new ShaderMaterial({
   vertexShader: /* glsl */ `
     varying vec3 vWorld; varying vec3 vNormal; varying float vDepth;
     void main() {
-      vWorld = position; vNormal = normal;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vec3 p = vec3(position.x, position.y * 0.45, position.z);
+      vWorld = p; vNormal = normal;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
       vDepth = -mv.z;
       gl_Position = projectionMatrix * mv;
     }`,
@@ -50,16 +57,16 @@ const buildingMaterial = new ShaderMaterial({
       vec3 n = normalize(vNormal);
       float roof = step(0.5, n.y);
       float side = 0.55 + 0.45 * abs(dot(n.xz, normalize(vec2(0.6, 0.8))));
-      float height = clamp(vWorld.y / 120.0, 0.0, 1.0);
+      float height = clamp(vWorld.y / 60.0, 0.0, 1.0);
       float inside = smoothstep(uRadius + 6.0, uRadius - 6.0, length(vWorld.xz - uCenter));
       // Charcoal massing that dissolves into mist: with distance, toward street level, outside the radius.
-      float shade = mix(0.16 + 0.12 * height, 0.34, roof) * side;
+      float shade = mix(0.6 + 0.05 * height, 0.74, roof) * (0.9 + 0.1 * side);
       float distanceFog = smoothstep(900.0, 4200.0, vDepth);
-      float groundMist = (1.0 - clamp(vWorld.y / 34.0, 0.0, 1.0)) * 0.55;
+      float groundMist = (1.0 - clamp(vWorld.y / 16.0, 0.0, 1.0)) * 0.3;
       float edge = smoothstep(1100.0, 2000.0, length(vWorld.xz));
       float fog = clamp(distanceFog * 0.7 + groundMist + edge, 0.0, 1.0);
       fog = mix(min(1.0, fog + 0.38), fog * 0.55, inside);
-      gl_FragColor = vec4(vec3(mix(shade, 0.86, fog)), 1.0);
+      gl_FragColor = vec4(vec3(mix(shade, 0.9, fog)), 1.0);
     }`,
 });
 
@@ -90,21 +97,24 @@ function Buildings() {
 }
 
 /** Street ribbons from the DOT demand layer. Width and brightness follow demand x hour when traffic is on. */
-function Streets({ level, heat }: { level: number; heat: boolean }) {
-  const geometry = useMemo(() => {
+function Streets({ level, heat, walkTimes, deadSpots }: { level: number; heat: boolean; walkTimes?: Float32Array[] | null; deadSpots?: boolean }) {
+  const { geometry, refs } = useMemo(() => {
     let segments = 0;
     for (const street of streets) segments += street.points.length / 2 - 1;
     const position = new Float32Array(segments * 4 * 3), offset = new Float32Array(segments * 4 * 2), weight = new Float32Array(segments * 4);
     const index = new Uint32Array(segments * 6);
+    const refs = new Uint32Array(segments * 4 * 2); // street, point for each vertex
     let v = 0, i = 0;
-    for (const street of streets) {
+    for (let si = 0; si < streets.length; si++) {
+      const street = streets[si];
       const p = street.points;
       for (let k = 2; k < p.length; k += 2) {
         const ax = p[k - 2], az = p[k - 1], bx = p[k], bz = p[k + 1];
         const length = Math.hypot(bx - ax, bz - az) || 1;
         const ox = -(bz - az) / length, oz = (bx - ax) / length;
         const base = v;
-        for (const [x, z, side] of [[ax, az, 1], [ax, az, -1], [bx, bz, -1], [bx, bz, 1]]) {
+        for (const [x, z, side, end] of [[ax, az, 1, 0], [ax, az, -1, 0], [bx, bz, -1, 1], [bx, bz, 1, 1]]) {
+          refs[v * 2] = si; refs[v * 2 + 1] = k / 2 - 1 + end;
           position.set([x, 0.4, z], v * 3);
           offset.set([ox * side, oz * side], v * 2);
           weight[v] = street.weight;
@@ -118,35 +128,57 @@ function Streets({ level, heat }: { level: number; heat: boolean }) {
     g.setAttribute('position', new BufferAttribute(position, 3));
     g.setAttribute('offset', new BufferAttribute(offset, 2));
     g.setAttribute('weight', new BufferAttribute(weight, 1));
+    g.setAttribute('minutes', new BufferAttribute(new Float32Array(segments * 4).fill(99), 1));
     g.setIndex(new BufferAttribute(index, 1));
     g.computeBoundingSphere();
-    return g;
+    return { geometry: g, refs };
   }, []);
+  useEffect(() => {
+    if (!walkTimes) return;
+    const attribute = geometry.getAttribute('minutes') as BufferAttribute;
+    const out = attribute.array as Float32Array;
+    for (let v = 0; v < out.length; v++) out[v] = walkTimes[refs[v * 2]]?.[refs[v * 2 + 1]] ?? 99;
+    attribute.needsUpdate = true;
+  }, [walkTimes, geometry, refs]);
   const material = useMemo(() => new ShaderMaterial({
-    uniforms: { ...uniformsShared, uLevel: { value: level }, uHeat: { value: heat ? 1 : 0 } },
+    uniforms: { ...uniformsShared, uLevel: { value: level }, uHeat: { value: heat ? 1 : 0 }, uIso: { value: 0 }, uDead: { value: 0 } },
     transparent: true, depthWrite: false, side: DoubleSide,
     vertexShader: /* glsl */ `
-      attribute vec2 offset; attribute float weight;
-      uniform float uLevel; uniform float uHeat;
-      varying float vWeight; varying vec2 vXZ;
+      attribute vec2 offset; attribute float weight; attribute float minutes;
+      uniform float uLevel; uniform float uHeat; uniform float uIso;
+      varying float vWeight; varying vec2 vXZ; varying float vMinutes;
       void main() {
         float flow = weight * uLevel;
-        float width = mix(1.8, 1.6 + 7.0 * flow * flow + 2.0 * flow, uHeat);
+        float width = mix(mix(1.8, 1.6 + 5.0 * flow * flow + 1.5 * flow, uHeat), 3.2, uIso);
+        vMinutes = minutes;
         vec3 p = position + vec3(offset.x, 0.0, offset.y) * width;
         vWeight = flow; vXZ = p.xz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec2 uCenter; uniform float uRadius; uniform float uHeat;
-      varying float vWeight; varying vec2 vXZ;
+      uniform vec2 uCenter; uniform float uRadius; uniform float uHeat; uniform float uIso; uniform float uDead;
+      varying float vWeight; varying vec2 vXZ; varying float vMinutes;
       void main() {
         float inside = smoothstep(uRadius + 4.0, uRadius - 4.0, length(vXZ - uCenter));
-        float alpha = mix(0.1, 0.06 + 0.8 * vWeight, uHeat) * mix(0.35, 1.0, inside);
+        if (uIso > 0.5) {
+          // 5-minute walking bands from the shop: darkest is closest.
+          float band = clamp(floor(vMinutes / 5.0), 0.0, 4.0);
+          float shade = band * 0.17;
+          float a = mix(0.18, 0.85, inside) * (vMinutes > 60.0 ? 0.0 : 1.0);
+          if (uDead > 0.5 && inside > 0.5 && vWeight < 0.12 && fract((vXZ.x + vXZ.y) * 0.09) > 0.5) discard;
+          gl_FragColor = vec4(vec3(shade), a);
+          return;
+        }
+        if (uDead > 0.5 && inside > 0.5 && vWeight < 0.12 && fract((vXZ.x + vXZ.y) * 0.09) > 0.5) discard;
+        float alpha = mix(0.12, 0.05 + 0.45 * vWeight, uHeat) * mix(0.4, 1.0, inside);
         alpha *= smoothstep(${REACH.toFixed(1)}, ${(REACH * 0.55).toFixed(1)}, length(vXZ));
         gl_FragColor = vec4(vec3(0.0), alpha);
       }`,
   }), []);
-  useEffect(() => { material.uniforms.uLevel.value = level; material.uniforms.uHeat.value = heat ? 1 : 0; }, [level, heat, material]);
+  useEffect(() => {
+    material.uniforms.uLevel.value = level; material.uniforms.uHeat.value = heat ? 1 : 0;
+    material.uniforms.uIso.value = walkTimes ? 1 : 0; material.uniforms.uDead.value = deadSpots ? 1 : 0;
+  }, [level, heat, walkTimes, deadSpots, material]);
   return <mesh geometry={geometry} material={material} frustumCulled={false} />;
 }
 
@@ -201,6 +233,31 @@ function People({ level, center, radius, onCount }: { level: number; center: [nu
       <circleGeometry args={[2.4, 10]} />
       <meshBasicMaterial color="#000000" transparent opacity={0.75} />
     </instancedMesh>
+  );
+}
+
+/** Pulse customers: small ink dots with a paper rim, drawn over the city. */
+const customerRim = new CircleGeometry(9, 20).rotateX(-Math.PI / 2);
+const customerDot = new CircleGeometry(6, 20).rotateX(-Math.PI / 2);
+const rimMaterial = new MeshBasicMaterial({ color: '#ffffff', depthTest: false });
+const dotMaterial = new MeshBasicMaterial({ color: '#000000', depthTest: false });
+function Customers({ points }: { points: [number, number][] }) {
+  const outer = useRef<InstancedMesh>(null);
+  const inner = useRef<InstancedMesh>(null);
+  useEffect(() => {
+    const m = new Matrix4();
+    for (const mesh of [outer.current, inner.current]) {
+      if (!mesh) continue;
+      points.forEach(([x, z], i) => mesh.setMatrixAt(i, m.makeTranslation(x, 2.5, z)));
+      mesh.count = points.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }, [points]);
+  return (
+    <>
+      <instancedMesh ref={outer} args={[customerRim, rimMaterial, 256]} frustumCulled={false} renderOrder={11} />
+      <instancedMesh ref={inner} args={[customerDot, dotMaterial, 256]} frustumCulled={false} renderOrder={12} />
+    </>
   );
 }
 
@@ -299,7 +356,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
       )}
       {label && (
         <Html key={label} position={[radius * Math.SQRT1_2, 2, radius * Math.SQRT1_2]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="-translate-y-8 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper shadow-lift tnum">{label}</div>
+          <div className="-translate-y-8 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum">{label}</div>
         </Html>
       )}
     </group>
@@ -309,8 +366,8 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
 function Shop({ label }: { label?: string }) {
   return (
     <group>
-      <mesh position={[0, 45, 0]}>
-        <boxGeometry args={[3, 90, 3]} />
+      <mesh position={[0, 20, 0]}>
+        <boxGeometry args={[2.5, 40, 2.5]} />
         <meshBasicMaterial color="#000000" />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={1.4} renderOrder={11}>
@@ -318,8 +375,8 @@ function Shop({ label }: { label?: string }) {
         <meshBasicMaterial color="#000000" depthTest={false} />
       </mesh>
       {label && (
-        <Html position={[0, 96, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="-translate-y-3 rounded-[4px] bg-ink px-2.5 py-1.5 text-[12px] leading-tight font-semibold whitespace-nowrap text-paper shadow-lift">{label}</div>
+        <Html position={[0, 44, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="-translate-y-3 rounded-[4px] bg-ink px-2.5 py-1.5 text-[12px] leading-tight font-semibold whitespace-nowrap text-paper">{label}</div>
         </Html>
       )}
     </group>
@@ -357,19 +414,16 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
     <>
       {markers.map((marker) => (
         <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]}>
-          <mesh position-y={marker.active ? 30 : 20}>
-            <boxGeometry args={[1.4, marker.active ? 60 : 40, 1.4]} />
-            <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.2 : 0.8} />
+          <mesh rotation-x={-Math.PI / 2} position-y={1.2} renderOrder={11}>
+            <circleGeometry args={[marker.active ? 10 : 7, 24]} />
+            <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} depthTest={false} />
           </mesh>
-          <mesh rotation-x={-Math.PI / 2} position-y={1.2}>
-            <circleGeometry args={[marker.active ? 9 : 6, 24]} />
-            <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} />
-          </mesh>
-          <Html position={[0, marker.active ? 62 : 42, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]}>
+          <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
-              className={`-translate-y-1/2 rounded-[4px] px-2 py-1 text-[12px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-200 tnum ${marker.active ? 'scale-110 bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
+              className={`-translate-y-[calc(100%+8px)] rounded-[4px] px-2 py-1 text-[12px] leading-none font-semibold whitespace-nowrap transition-[transform,background-color,color,opacity] duration-200 tnum ${marker.active ? 'scale-110 bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
             >
+              {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px] grayscale" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
             </button>
           </Html>
@@ -391,19 +445,25 @@ function Route({ points }: { points: [number, number][] }) {
     return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, span: Math.max(maxX - minX, maxZ - minZ) };
   }, [points]);
   const started = useRef<number | null>(null);
-  useFrame((state) => {
+  const dashes = useRef<Line2Type>(null);
+  useFrame((state, delta) => {
     started.current ??= state.clock.elapsedTime;
+    const material = dashes.current?.material as { dashOffset: number } | undefined;
+    if (material) material.dashOffset -= delta * 22;
     const t = Math.min(1, (state.clock.elapsedTime - started.current) / 0.9);
     const eased = 1 - Math.pow(1 - t, 3);
     const count = Math.max(2, Math.ceil(eased * line.length));
     if (count !== shown) setShown(count);
-    if (controls && t < 1) {
-      const k = 0.08;
+    const flying = state.clock.elapsedTime - started.current < 2.5;
+    if (controls && flying) {
+      const k = 1 - Math.exp(-Math.min(delta, 0.25) * 4);
       const offset = camera.position.clone().sub(controls.target);
       const want = Math.max(900, target.span * 2.4 + 500);
       offset.setLength(offset.length() + (want - offset.length()) * k);
-      controls.target.x += (target.x - controls.target.x) * k;
-      controls.target.z += (target.z - controls.target.z) * k;
+      // Frame the route in the part of the map the store panel leaves visible (left of it).
+      const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize().multiplyScalar(want * 0.2);
+      controls.target.x += (target.x + right.x - controls.target.x) * k;
+      controls.target.z += (target.z + right.z - controls.target.z) * k;
       camera.position.copy(controls.target).add(offset);
       controls.update();
     }
@@ -412,11 +472,11 @@ function Route({ points }: { points: [number, number][] }) {
   const end = line[line.length - 1];
   return (
     <group>
-      <Line points={visible} color="#ffffff" lineWidth={9} depthTest={false} renderOrder={13} />
-      <Line points={visible} color="#000000" lineWidth={4.5} depthTest={false} renderOrder={14} />
+      <Line points={visible} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
+      <Line ref={dashes} points={visible} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
       {shown >= line.length && (
         <mesh rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
-          <ringGeometry args={[10, 16, 32]} />
+          <ringGeometry args={[9, 17, 32]} />
           <meshBasicMaterial color="#000000" depthTest={false} />
         </mesh>
       )}
@@ -438,7 +498,7 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, className, children,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, className, children,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const level = traffic ? intensity(traffic.day, traffic.hour) : people ? intensity(people.day, people.hour) : 0.5;
@@ -450,21 +510,23 @@ export function CityMap({
   return (
     <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
       <Canvas
+        fallback={<p className="p-4 text-sm text-graphite">The 3D map needs WebGL. Merchant addresses and offers are still available in Pulse.</p>}
         dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
         camera={{ fov: 36, near: 5, far: 9000, position: [0, 1500, 1500] }}
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
         aria-label="Neighborhood map"
       >
         <Suspense fallback={null}>
-          <Rig focus={you ?? [0, 0]} radius={radius} controls={controls} />
+          <Rig focus={you ?? ringCenter} radius={radius} controls={controls} />
           <Buildings />
-          <Streets level={level} heat={Boolean(traffic)} />
+          <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />
+          {customers && customers.length > 0 && <Customers points={customers} />}
           {people && <People level={level} center={ringCenter} radius={radius} onCount={people.onCount} />}
           <RadiusRing
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
           />
-          {shopLabel && <Shop label={shopLabel} />}
+          {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
           {you && <You position={you} />}
           {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
           {markers && <Markers markers={markers} onSelect={onSelect} />}
