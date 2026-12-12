@@ -131,6 +131,7 @@ export function createPulseServer(config, services = {}) {
   const { origin, mode, product, memberEnabled = mode === 'staging' } = config;
   const sessions = new Map();
   const checkoutOperations = new Set();
+  let demoResetVersion = randomBytes(12).toString('base64url');
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
@@ -174,6 +175,7 @@ export function createPulseServer(config, services = {}) {
     const customer = store.customerView(session.customer, session.location);
     return {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
+      demoResetVersion: mode === 'demo' ? demoResetVersion : null,
       sessionExpiresAt: session.expires,
       product: {
         name: product.name, merchant: product.merchant, price: product.price,
@@ -320,6 +322,11 @@ export function createPulseServer(config, services = {}) {
       else if (path.endsWith('/relaunch')) store.publish(input, input.id ?? null);
       else if (path.endsWith('/end')) store.end(input.id);
       else store.deleteOffer(input.id);
+    } else if (path === '/api/merchant/reset-demo' && mode === 'demo') {
+      if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
+      if (input.resetVersion !== demoResetVersion) throw new HttpError(409, 'The demo workspace has changed. Try again.');
+      store.resetDemo();
+      demoResetVersion = randomBytes(12).toString('base64url');
     } else if (path === '/api/discovery') {
       setLocation(session, input);
     } else if (path === '/api/discovery/stop') {

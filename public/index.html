@@ -24,9 +24,12 @@
           <span aria-hidden="true" class="nav-icon">⌖</span> Nearby offers
         </a>
       </nav>
-      <div class="sidebar-bottom">
-        <div class="workspace-avatar" aria-hidden="true" data-merchant-initial>J</div>
-        <div><strong data-merchant>Juniper Coffee</strong><small id="workspace-detail">Local demo workspace</small></div>
+      <div class="sidebar-footer">
+        <div class="sidebar-bottom">
+          <div class="workspace-avatar" aria-hidden="true" data-merchant-initial>J</div>
+          <div><strong data-merchant>Juniper Coffee</strong><small id="workspace-detail">Local demo workspace</small></div>
+        </div>
+        <button class="button sidebar-reset" type="button" id="reset-demo" hidden><span aria-hidden="true">↺</span> Reset demo</button>
       </div>
     </aside>
 
@@ -102,13 +105,23 @@
               </article>
             </div>
           </div>
-          <dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-title">
+          <dialog class="confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">
             <form method="dialog">
               <h2 id="delete-title">Delete this offer?</h2>
               <p>The offer will stop appearing to new customers. Existing reservations and transactions will be kept.</p>
               <div class="action-row">
                 <button class="button button-light" value="cancel" autofocus>Cancel</button>
                 <button class="button button-danger" value="delete">Delete offer</button>
+              </div>
+            </form>
+          </dialog>
+          <dialog class="confirm-dialog" id="reset-demo-dialog" aria-labelledby="reset-demo-title">
+            <form method="dialog">
+              <h2 id="reset-demo-title">Reset the demo workspace?</h2>
+              <p>This clears all local demo offers, reservations, and transactions, and restores the sample inventory.</p>
+              <div class="action-row">
+                <button class="button button-light" value="cancel" autofocus>Cancel</button>
+                <button class="button button-danger" value="reset">Reset demo</button>
               </div>
             </form>
           </dialog>

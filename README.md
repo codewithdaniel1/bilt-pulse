@@ -17,6 +17,8 @@ After checkout, **Transactions** shows the recent completed Pulse orders for tha
 
 The merchant can choose **Edit offer** and **Relaunch offer** to apply revised terms to new reservations. **End offer** closes discovery for the current launch. **Delete offer** removes it from the merchant’s current view. Existing reservations keep their original terms, and completed orders remain in Transactions.
 
+Choose **Reset demo** below the merchant profile to clear local demo offers, reservations, and transactions and restore the sample inventory for another rehearsal.
+
 **Use my location** uses foreground browser geolocation. The simulated shop is in New York City. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
 
 The app runs on localhost using Node, SQLite and a plain HTML/CSS/JavaScript frontend. The SQLite file persists offers and reservations, including checkout idempotency keys. Merchant access and Bilt tokens live in the local server session. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
