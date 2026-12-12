@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { searchBiltMerchants } from '../lib/bilt.mjs';
+import { withBiltMerchantTools } from '../lib/bilt.mjs';
 import { checkChelseaMerchants, chelseaDirectory, chelseaMarket, locateChelseaListings, readChelseaListings } from '../lib/chelsea-merchants.mjs';
 import { matchNycAddress } from '../lib/nyc-geosearch.mjs';
+import { HttpError } from '../lib/pulse.mjs';
 
 const makePayload = (...merchants) => ({ success: true, data: { merchants } });
 
-test('Omnisearch gets the fixed Chelsea Market coordinates using the advertised read-only schema', async (t) => {
+test('geographic searches reuse one MCP connection and use the advertised read-only schema', async (t) => {
   const argumentsPassed = [];
+  let initialized = 0;
+  let catalogsRead = 0;
   const tool = {
     name: 'omnisearch',
     annotations: { readOnlyHint: true },
@@ -25,8 +28,10 @@ test('Omnisearch gets the fixed Chelsea Market coordinates using the advertised 
     if (rpc.method === 'notifications/initialized') return new Response(null, { status: 202 });
     let result;
     if (rpc.method === 'initialize') {
+      initialized++;
       result = { protocolVersion: rpc.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } };
     } else if (rpc.method === 'tools/list') {
+      catalogsRead++;
       result = { tools: [tool] };
     } else {
       assert.equal(rpc.params.name, 'omnisearch');
@@ -36,10 +41,17 @@ test('Omnisearch gets the fixed Chelsea Market coordinates using the advertised 
     return Response.json({ jsonrpc: '2.0', id: rpc.id, result });
   });
   const session = { member: { access: 'fixture', expires: Date.now() + 60_000 } };
-  assert.deepEqual(await searchBiltMerchants(session, chelseaMarket), makePayload());
+  const results = await withBiltMerchantTools(session, ({ search }) => Promise.all([
+    search(chelseaMarket), search(chelseaMarket, 'cafes and coffee shops'),
+  ]));
+  assert.deepEqual(results, [makePayload(), makePayload()]);
+  assert.equal(initialized, 1);
+  assert.equal(catalogsRead, 1);
   tool.annotations.readOnlyHint = false;
-  await assert.rejects(searchBiltMerchants(session, chelseaMarket), /read-only geographic merchant search/);
-  assert.deepEqual(argumentsPassed, [{ query: 'restaurants', latitude: chelseaMarket.lat, longitude: chelseaMarket.lng, page_size: 30 }]);
+  await assert.rejects(withBiltMerchantTools(session, ({ search }) => search(chelseaMarket)), /read-only geographic merchant search/);
+  assert.deepEqual(argumentsPassed, ['restaurants', 'cafes and coffee shops'].map((query) => ({
+    query, latitude: chelseaMarket.lat, longitude: chelseaMarket.lng, page_size: 30,
+  })));
 });
 
 test('directory keeps verified nearby pins, identifies their sources, and drops raw Bilt benefit data', async () => {
@@ -70,31 +82,57 @@ test('directory keeps verified nearby pins, identifies their sources, and drops 
   assert.equal(directory.merchants.find((merchant) => merchant.id === 'catch-nyc').source, 'public');
 });
 
-test('area discovery merges overlapping Bilt searches and can return 60 unique live listings', async () => {
+test('area discovery combines restaurant, café and bakery queries and caps merged live listings at 150', async () => {
   const centers = [];
+  const queries = new Set();
   const result = await checkChelseaMerchants({}, {
-    search: async (_session, center) => {
-      const index = centers.push(center) - 1;
-      const merchants = Array.from({ length: 25 }, (_, i) => {
-        const number = index * 20 + i;
-        return {
-          merchant_catalog_id: `merchant-${number}`, name: `Merchant ${number}`,
-          coordinates: { lat: chelseaMarket.lat + number / 100_000, lng: chelseaMarket.lng },
-        };
-      });
-      return makePayload(...merchants, {
-        merchant_catalog_id: 'too-far', name: 'Outside Chelsea Market', coordinates: { lat: 40.77, lng: chelseaMarket.lng },
-      });
-    },
-    lookup: async () => makePayload(),
+    withTools: (_session, useTools) => useTools({
+      search: async (center, query) => {
+        queries.add(query);
+        const index = centers.push(center) - 1;
+        const merchants = Array.from({ length: 25 }, (_, i) => {
+          const number = index * 20 + i;
+          return {
+            merchant_catalog_id: `merchant-${number}`, name: `Merchant ${number}`,
+            coordinates: { lat: chelseaMarket.lat + number / 100_000, lng: chelseaMarket.lng },
+          };
+        });
+        return makePayload(...merchants, {
+          merchant_catalog_id: 'too-far', name: 'Outside Chelsea Market', coordinates: { lat: 40.77, lng: chelseaMarket.lng },
+        });
+      },
+      lookup: async () => makePayload(),
+    }),
     locate: async () => assert.fail('These merchants already have GPS pins.'),
   });
-  assert.equal(new Set(centers.map(({ lat, lng }) => `${lat},${lng}`)).size, 4);
+  assert.deepEqual([...queries], ['restaurants', 'cafes and coffee shops', 'bakeries and dessert shops']);
+  assert.equal(new Set(centers.map(({ lat, lng }) => `${lat},${lng}`)).size, 7);
   const live = result.merchants.filter((merchant) => merchant.source === 'bilt_mcp');
-  assert.equal(live.length, 60);
-  assert.equal(new Set(live.map((merchant) => merchant.biltMerchantId)).size, 60);
+  assert.equal(live.length, 150);
+  assert.equal(new Set(live.map((merchant) => merchant.biltMerchantId)).size, 150);
   assert.ok(live.every((merchant) => merchant.distanceMeters <= chelseaMarket.radiusMeters));
-  assert.deepEqual(result.coverage, { searchedAreas: 4, plannedAreas: 4, listingLimit: 60, moreAvailable: true });
+  assert.deepEqual(result.coverage, {
+    searchedAreas: 7, plannedAreas: 7, searchedQueries: 13, plannedQueries: 13, listingLimit: 150,
+    liveListings: 150, moreAvailable: true, rateLimited: false,
+  });
+});
+
+test('a provider rate limit stops later search batches and keeps nearby results already fetched', async () => {
+  let calls = 0;
+  const directory = await checkChelseaMerchants({}, {
+    withTools: (_session, useTools) => useTools({
+      async search() {
+        if (++calls > 1) throw new HttpError(429, 'Rate limited');
+        return makePayload({ merchant_catalog_id: 'local', name: 'Local result', coordinates: chelseaMarket });
+      },
+      lookup: () => assert.fail('Named lookups must wait until the geographic searches are complete.'),
+    }),
+  });
+  assert.equal(calls, 3);
+  assert.equal(directory.biltStatus, 'partial');
+  assert.equal(directory.coverage.rateLimited, true);
+  assert.equal(directory.coverage.liveListings, 1);
+  assert.equal(directory.merchants.find(({ id }) => id === 'bilt:local').source, 'bilt_mcp');
 });
 
 test('estimated distances avoid far-away address lookups without rejecting a verified local pin', async () => {
