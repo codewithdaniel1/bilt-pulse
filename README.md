@@ -15,7 +15,9 @@ Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street
 
 The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 
-Use the workspace switch in the sidebar to open **11th Street Cafe**, **Catch NYC**, or **Customer**. Each merchant has its own offers, analytics, and demo reset. Customer opens the selected merchant’s nearby offers and keeps the browser’s checkout history across both merchants. Catch NYC is in the Meatpacking District near Chelsea Market. Its demo menu uses three items from its published dinner menu. [Catch NYC address and menu](https://www.catchrestaurants.com/location/catch-nyc/) · [Bilt partnership announcement](https://newsroom.biltrewards.com/CatchHospitalityGroup-neighborhoodOS)
+Use the sidebar to switch between **11th Street Cafe**, **Kobrick Coffee Co.**, **Catch NYC**, and **Customer**. Each merchant has its own offers, analytics, and demo reset. Customer opens the selected merchant’s nearby offers and keeps the browser’s checkout history across merchants.
+
+Kobrick Coffee Co. is at 24 Ninth Avenue, near Chelsea Market. Its demo menu samples six items from the café’s online ordering menu. Catch NYC’s demo menu samples three items from its published dinner menu. [Kobrick café](https://www.kobricks.com/Cafe.aspx) · [Kobrick ordering menu](https://order.online/en-US/store/28106611) · [Catch NYC address and menu](https://www.catchrestaurants.com/location/catch-nyc/)
 
 The merchant dashboard shows the café’s GPS coordinates and a link to its map listing. Offer discovery uses the same location from `lib/merchant-locations.mjs`. [11th Street Cafe on Google Maps](https://maps.app.goo.gl/3JCMQdJPCcDHvhZv8)
 
