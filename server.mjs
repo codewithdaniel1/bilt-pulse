@@ -40,7 +40,10 @@ export function readConfig(env) {
   if (!['http://localhost:45454', 'http://127.0.0.1:45454'].includes(origin)) {
     throw new Error('PULSE_URL must match a registered Bilt loopback origin.');
   }
-  const common = { mode, origin, database: env.PULSE_DB_PATH ?? 'data/pulse.sqlite' };
+  const common = {
+    mode, origin, database: env.PULSE_DB_PATH ?? 'data/pulse.sqlite',
+    memberEnabled: mode === 'staging' || env.BILT_MEMBER_ENABLED === '1',
+  };
   if (mode === 'demo') return { ...common, product: demoProduct, merchantCode: null };
   const config = {
     ...common,
@@ -123,7 +126,7 @@ function safeClaim(claim) {
 }
 
 export function createPulseServer(config, services = {}) {
-  const { origin, mode, product } = config;
+  const { origin, mode, product, memberEnabled = mode === 'staging' } = config;
   const sessions = new Map();
   const checkoutOperations = new Set();
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
@@ -166,7 +169,7 @@ export function createPulseServer(config, services = {}) {
     if (session.location?.updated + locationLifetime <= Date.now()) delete session.location;
     const customer = store.customerView(session.customer, session.location);
     return {
-      mode, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
+      mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
       product: {
         name: product.name, merchant: product.merchant, price: product.price,
         inventory: product.inventory, maxDiscount: product.maxDiscount,
@@ -291,7 +294,7 @@ export function createPulseServer(config, services = {}) {
     if (request.method === 'GET' && path === '/callback') {
       let result = 'connected';
       try {
-        if (mode !== 'staging') throw new HttpError(403, 'Bilt sign-in is disabled in local demo mode.');
+        if (!memberEnabled) throw new HttpError(403, 'Bilt member sign-in is disabled.');
         await finishMemberConnect(sessionFor(request, response, false), origin, url.searchParams);
       } catch {
         result = 'error';
@@ -324,15 +327,15 @@ export function createPulseServer(config, services = {}) {
       store.reserve(input.id, session.customer, session.location);
     } else if (path === '/api/claims/demo-complete' && mode === 'demo') {
       store.completeDemo(input.id, session.customer);
-    } else if (path === '/api/member/connect' && mode === 'staging') {
+    } else if (path === '/api/member/connect' && memberEnabled) {
       extra = { redirect: startMemberConnect(session, origin) };
-    } else if (path === '/api/member/disconnect' && mode === 'staging') {
+    } else if (path === '/api/member/disconnect' && memberEnabled) {
       delete session.checkedOffers;
       delete session.member;
       delete session.memberConnection;
       delete session.oauth;
       delete session.oauthExchange;
-    } else if (path === '/api/member/offers' && mode === 'staging') {
+    } else if (path === '/api/member/offers' && memberEnabled) {
       if (session.memberCheckRunning || (session.lastMemberCheck ?? 0) > Date.now() - 3000) {
         throw new HttpError(429, 'Wait a moment before checking Bilt offers again.');
       }
