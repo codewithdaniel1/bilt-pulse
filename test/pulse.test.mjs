@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
+import { checkBiltOffers, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
 import { openStore } from '../lib/pulse.mjs';
 import { readConfig } from '../server.mjs';
 
@@ -112,6 +112,32 @@ test('live Member MCP can be checked independently of the staging Checkout confi
   const config = readConfig({ BILT_MEMBER_ENABLED: '1' });
   assert.equal(config.mode, 'demo');
   assert.equal(config.memberEnabled, true);
+});
+
+test('the Member MCP client sends its read-only requests to Bilt with redirects disabled', async (t) => {
+  const methods = [];
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    assert.equal(new URL(input instanceof Request ? input.url : input).origin, 'https://mcp.bilt.com');
+    assert.equal(options.redirect, 'error');
+    if (options.method === 'GET') return new Response(null, { status: 405 });
+    const rpc = JSON.parse(options.body);
+    methods.push(rpc.method);
+    if (rpc.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    let result;
+    if (rpc.method === 'initialize') {
+      result = { protocolVersion: rpc.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } };
+    } else if (rpc.method === 'tools/list') {
+      result = { tools: [{ name: 'get_offers', inputSchema: { type: 'object' } }] };
+    } else {
+      assert.equal(rpc.method, 'tools/call');
+      assert.equal(rpc.params.name, 'get_offers');
+      result = { content: [{ type: 'text', text: '# Dining\nRead the benefit terms.' }] };
+    }
+    return Response.json({ jsonrpc: '2.0', id: rpc.id, result });
+  });
+  const offers = await checkBiltOffers({ member: { access: 'fixture', expires: Date.now() + 60_000 } });
+  assert.deepEqual(methods, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+  assert.equal(offers[0].title, 'Dining');
 });
 
 test('staging checkout sends the same reservation idempotency key and reads status server-side', async () => {
