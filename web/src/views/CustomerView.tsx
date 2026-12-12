@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useMotionValue, useTransform } from 'motion/react';
 import {
   Apple, Check, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
   SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
@@ -285,66 +285,111 @@ export function CustomerView() {
   );
 }
 
-/** Live offers, one at a time: a bar fills over a few seconds, then the next offer slides in. */
+/**
+ * Live offers as a stack of cards. Grab the top card and fling it: left for the next offer,
+ * right for the previous one. A bar along the top runs down and deals the next card on its own.
+ */
 const SLIDE_MS = 6000;
-function OfferCarousel({ rows, onOpen }: { rows: (Row & { walk: Walk })[]; onOpen: (id: string) => void }) {
+type CarouselRow = Row & { walk: Walk };
+
+function OfferCarousel({ rows, onOpen }: { rows: CarouselRow[]; onOpen: (id: string) => void }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [direction, setDirection] = useState(1);
-  const row = rows[index % rows.length];
+  const [leaving, setLeaving] = useState<{ id: string; dir: number } | null>(null);
+  const n = rows.length;
+  const at = (i: number) => rows[((i % n) + n) % n];
+  const top = at(index);
+  const next = at(index + 1);
+  const deal = (dir: number) => {
+    // dir -1 = flung left (next), +1 = flung right (previous)
+    setLeaving({ id: top.id, dir });
+    setIndex((i) => i + (dir < 0 ? 1 : -1));
+  };
+  return (
+    <div className="absolute top-4 right-4 left-4 z-30 sm:left-auto sm:w-[420px]" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      <div className="relative h-[420px]">
+        {n > 1 && (
+          <div className="absolute inset-0 translate-y-3 scale-[0.95] overflow-hidden rounded-2xl bg-paper opacity-80 shadow-lift ring-1 ring-rule" aria-hidden>
+            <CardFace row={next} />
+          </div>
+        )}
+        <AnimatePresence initial={false} custom={leaving?.dir ?? -1}>
+          <SwipeCard key={`${top.id}-${index}`} row={top} total={n} position={((index % n) + n) % n} paused={paused}
+            onTimeout={() => deal(-1)} onFling={deal} onOpen={() => onOpen(top.id)} />
+        </AnimatePresence>
+      </div>
+      <p className="mx-auto mt-3 w-fit rounded-md bg-paper/95 px-2.5 py-1 text-[12px] text-graphite shadow-lift">Swipe the card for more offers</p>
+    </div>
+  );
+}
+
+function SwipeCard({ row, total, position, paused, onTimeout, onFling, onOpen }: {
+  row: CarouselRow; total: number; position: number; paused: boolean; onTimeout: () => void; onFling: (dir: number) => void; onOpen: () => void;
+}) {
+  const x = useMotionValue(0);
+  const rotate = useTransform(x, [-320, 0, 320], [-14, 0, 14]);
   const [dragging, setDragging] = useState(false);
-  const go = (step: number) => { setDirection(step); setIndex((i) => (i + step + rows.length) % rows.length); };
+  const moved = useRef(false);
+  return (
+    <motion.div
+      className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule select-none active:cursor-grabbing"
+      style={{ x, rotate }}
+      custom={0}
+      initial={{ scale: 0.95, y: 12, opacity: 0.8 }}
+      animate={{ scale: 1, y: 0, opacity: 1, transition: { type: 'spring', stiffness: 420, damping: 30 } }}
+      exit={{ x: x.get() <= 0 ? -560 : 560, rotate: x.get() <= 0 ? -24 : 24, opacity: 0, transition: { duration: 0.32, ease: [0.32, 0.72, 0, 1] } }}
+      drag={total > 1 ? 'x' : false}
+      dragSnapToOrigin
+      dragElastic={0.9}
+      onDragStart={() => { setDragging(true); moved.current = true; }}
+      onDragEnd={(_, info) => {
+        setDragging(false);
+        const flung = Math.abs(info.offset.x) > 110 || Math.abs(info.velocity.x) > 650;
+        if (flung) onFling(info.offset.x < 0 ? -1 : 1);
+        setTimeout(() => { moved.current = false; }, 0);
+      }}
+      onTap={() => { if (!moved.current) onOpen(); }}
+      role="button" tabIndex={0} aria-label={`${row.merchant}, ${row.discount}% off. Swipe for more offers, or press Enter to open.`}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onOpen();
+        else if (e.key === 'ArrowLeft') onFling(-1);
+        else if (e.key === 'ArrowRight') onFling(1);
+      }}
+    >
+      <div className="absolute inset-x-0 top-0 z-10 h-[3px] bg-white/40" aria-hidden>
+        <div className="h-full origin-left bg-ink"
+          style={{ animation: `pulse-slide ${SLIDE_MS}ms linear forwards`, animationPlayState: paused || dragging ? 'paused' : 'running' }}
+          onAnimationEnd={onTimeout} />
+      </div>
+      <CardFace row={row} position={position} total={total} />
+    </motion.div>
+  );
+}
+
+function CardFace({ row, position, total }: { row: CarouselRow; position?: number; total?: number }) {
   const left = Math.max(0, Math.ceil((row.expires - Date.now()) / 60000));
   return (
-    <motion.div initial={{ opacity: 0, y: -12, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 360, damping: 26 }}
-      className="absolute top-4 right-4 left-4 z-30 origin-top-right sm:left-auto sm:w-[420px]" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-      <div className="overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule">
-        <div className="h-[3px] bg-mist" aria-hidden>
-          <div key={`${row.id}-${index}`} className="h-full origin-left bg-ink"
-            style={{ animation: `pulse-slide ${SLIDE_MS}ms linear forwards`, animationPlayState: paused || dragging ? 'paused' : 'running' }}
-            onAnimationEnd={() => go(1)} />
+    <div className="pointer-events-none flex h-full flex-col">
+      {hasPhoto(row.id) ? <Photo id={row.id} alt={row.headline} className="h-56 w-full shrink-0" />
+        : <div className="grid h-56 shrink-0 place-items-center bg-mist">{row.server?.logo && <span className="size-24 rounded-xl bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${row.server.logo})` }} />}</div>}
+      <div className="flex flex-1 flex-col p-5">
+        <div className="flex items-center justify-between text-[12px] text-slate">
+          {total !== undefined && position !== undefined ? (
+            <span className="flex items-center gap-1">
+              {Array.from({ length: Math.min(total, 12) }, (_, i) => <span key={i} className={cn('h-1.5 rounded-full', i === position ? 'w-4 bg-ink' : 'w-1.5 bg-rule')} />)}
+            </span>
+          ) : <span />}
+          <span className="tnum">{left} min left</span>
         </div>
-        <div className="relative overflow-hidden">
-        <AnimatePresence mode="wait" initial={false} custom={direction}>
-          <motion.button
-            key={row.id} type="button" custom={direction}
-            drag={rows.length > 1 ? 'x' : false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.7} dragSnapToOrigin
-            onDragStart={() => setDragging(true)}
-            onDragEnd={(_, info) => {
-              setTimeout(() => setDragging(false), 0);
-              if (info.offset.x < -60 || info.velocity.x < -400) go(1);
-              else if (info.offset.x > 60 || info.velocity.x > 400) go(-1);
-            }}
-            onClick={() => { if (!dragging) onOpen(row.id); }}
-            whileTap={{ cursor: 'grabbing' }}
-            initial={{ x: direction * 60, opacity: 0, scale: 0.97 }} animate={{ x: 0, opacity: 1, scale: 1 }} exit={{ x: direction * -60, opacity: 0, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className="group block w-full cursor-grab touch-pan-y text-left select-none"
-          >
-            {hasPhoto(row.id) && <span className="block overflow-hidden"><Photo id={row.id} alt={row.headline} className="h-56 w-full transition-transform duration-500 ease-out group-hover:scale-[1.04]" /></span>}
-            <span className="block p-5">
-            <span className="flex items-center justify-between gap-3 text-[12px] text-slate">
-              <span className="flex items-center gap-1" aria-label={`Offer ${index % rows.length + 1} of ${rows.length}. Swipe for more.`}>
-                {rows.slice(0, 12).map((r, i) => <span key={r.id} className={cn('h-1.5 rounded-full transition-all duration-300', i === index % rows.length ? 'w-4 bg-ink' : 'w-1.5 bg-rule')} />)}
-              </span>
-              <span className="tnum">{left} min left</span>
-            </span>
-            <span className="mt-1.5 flex items-center gap-2">
-              {row.server?.logo && <span className="size-7 shrink-0 rounded-md bg-cover bg-center ring-1 ring-rule" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />}
-              <span className="truncate text-[24px] font-bold tracking-[-0.03em] text-ink">{row.merchant}</span>
-            </span>
-            <span className="mt-0.5 block truncate text-[15px] text-graphite">{row.headline}</span>
-            <span className="mt-2.5 flex items-baseline gap-3 text-[13px] tnum">
-              <span className="text-[30px] leading-none font-bold tracking-[-0.03em] text-ink">{row.discount}% off</span>
-              <span className="text-slate">from {money(row.fromPrice)}</span>
-              <span className="ml-auto text-slate">{mins(row.walk.seconds)} min walk</span>
-            </span>
-            </span>
-          </motion.button>
-        </AnimatePresence>
+        <p className="mt-2 truncate text-[24px] font-bold tracking-[-0.03em] text-ink">{row.merchant}</p>
+        <p className="truncate text-[15px] text-graphite">{row.headline}</p>
+        <div className="mt-auto flex items-baseline gap-3 text-[13px] tnum">
+          <span className="text-[30px] leading-none font-bold tracking-[-0.03em] text-ink">{row.discount}% off</span>
+          <span className="text-slate">from {money(row.fromPrice)}</span>
+          <span className="ml-auto text-slate">{mins(row.walk.seconds)} min walk</span>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
