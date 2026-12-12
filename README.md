@@ -39,6 +39,8 @@ The hackathon app runs on localhost using Node, SQLite, and the frontend in `pub
 
 Both views include David’s interactive neighborhood map. The merchant map shows simulated customer markers within the offer radius, plus traffic and walk-time layers. The customer map can switch between Chelsea Market and the five-mile Bilt HQ directory. It shows searchable Bilt merchant pins, groups nearby results in the five-mile view, and can draw a modeled walking route from Bilt HQ in the Chelsea Market view.
 
+Drag the customer map circle or use the distance slider to filter the selected Bilt directory’s pins. Offer eligibility uses the distance set under **Discovery**. On the merchant map, drag the circle or choose a preset while drafting or editing an offer. The radius settles on ¼, ½, or 1 mile and updates the offer form.
+
 Run `npm run dev` to open the standalone React and Three.js prototype at http://localhost:5173. `npm run build` outputs the prototype and the shared map to `web/dist/`. `npm start` builds the map before serving the integrated app.
 
 The map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`.
