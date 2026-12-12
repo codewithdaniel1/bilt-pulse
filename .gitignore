@@ -16,3 +16,5 @@ data/
 .npmrc
 *.log
 .DS_Store
+!web/src/data/
+/web/dist/
