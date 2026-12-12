@@ -196,6 +196,20 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
 .reconcile-button { margin-top: 10px; }
 
 .customer-tools { display: grid; gap: 16px; }
+.customer-main { display: grid; gap: 18px; min-width: 0; }
+.transactions-panel { padding: 21px 23px; scroll-margin-top: 16px; }
+.transaction-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.transaction-list li {
+  display: flex; justify-content: space-between; align-items: start; gap: 10px 14px;
+  padding: 13px 0; border-top: 1px solid var(--line);
+}
+.transaction-list li:last-child { padding-bottom: 0; }
+.transaction-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.transaction-list strong { display: block; color: var(--ink); font-size: 14px; }
+.transaction-list p { margin-top: 4px; font-size: 12px; }
+.transaction-total { flex: 0 0 auto; text-align: right; }
+.transaction-total .pill { margin-top: 4px; }
+.transaction-error { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
 .customer-empty {
   display: grid; justify-items: center; align-content: center; min-height: 380px; padding: 26px;
   background: radial-gradient(ellipse at center top, #e9f1ff, var(--white) 71%); text-align: center;
@@ -274,7 +288,7 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
   :root { --gutter: 16px; }
   .merchant-grid, .customer-grid { grid-template-columns: minmax(0, 1fr); }
   .customer-tools { grid-row: 1; }
-  .customer-grid:has(.customer-offer:not([hidden])) .customer-tools { grid-row: auto; }
+  .customer-grid:has(.customer-offer:not([hidden]), .transactions-panel:not([hidden])) .customer-tools { grid-row: auto; }
   .page-heading { align-items: start; margin-bottom: 19px; }
   .preview-link { min-height: 36px; padding-inline: 9px; font-size: 11px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
@@ -290,6 +304,7 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
   .wordmark { gap: 7px; font-size: 19px; }
   .brand-mark { width: 29px; height: 29px; border-radius: 8px; }
   .offer-builder, .access-panel, .discovery, .member-panel { padding: 17px; }
+  .transactions-panel { padding: 16px; }
   .preview-content, .customer-offer-content { padding: 17px 18px 20px; }
   .customer-empty { min-height: 255px; }
 }

@@ -105,41 +105,53 @@
           </div>
 
           <div class="customer-grid">
-            <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
-              <div class="empty-art" aria-hidden="true"><span>⌖</span></div>
-              <h2 id="empty-title">Discover offers nearby</h2>
-              <p id="empty-detail">Enable discovery to see active offers within your chosen distance.</p>
-            </section>
+            <div class="customer-main">
+              <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
+                <div class="empty-art" aria-hidden="true"><span>⌖</span></div>
+                <h2 id="empty-title">Discover offers nearby</h2>
+                <p id="empty-detail">Enable discovery to see active offers within your chosen distance.</p>
+              </section>
 
-            <article class="panel customer-offer" id="customer-offer" hidden>
-              <div class="product-photo customer-photo" id="customer-photo" role="img" aria-label="A coffee and croissant on a café table"></div>
-              <div class="customer-offer-content">
-                <div class="customer-offer-heading">
-                  <p class="merchant-caption" id="customer-merchant"></p>
-                  <span class="pill live" id="customer-offer-status">Live offer</span>
-                </div>
-                <h2 id="customer-item"></h2>
-                <div class="price"><strong id="customer-price"></strong><s id="customer-original"></s></div>
-                <div class="offer-meta">
-                  <span id="customer-distance-row"><i aria-hidden="true">⌖</i> <span id="customer-distance"></span></span>
-                  <span><i aria-hidden="true">◷</i> <span id="customer-time"></span></span>
-                </div>
-                <div class="customer-actions">
-                  <button class="button button-primary" id="claim">Reserve this offer</button>
-                  <a class="button button-quiet" id="offer-benefits" href="#member-panel" hidden>Check Bilt dining benefits</a>
-                  <div class="checkout-box" id="checkout-box" hidden>
-                    <strong id="reservation-title">Offer reserved</strong>
-                    <p id="reservation-detail"></p>
-                    <p id="staging-test-instructions" hidden>Use a Bilt test card and dummy contact details on the hosted page. <a href="https://developers.bilt.com/docs/#checkout-sdk/description/quick-start" target="_blank" rel="noopener noreferrer">Bilt test card details ↗</a></p>
-                    <div class="action-row">
-                      <button class="button button-primary" id="demo-checkout" hidden>Complete demo checkout</button>
-                      <button class="button button-primary" id="live-checkout" hidden>Open Bilt staging checkout <span aria-hidden="true">↗</span></button>
-                      <button class="button button-light" id="refresh-checkout" hidden>Check checkout status</button>
+              <article class="panel customer-offer" id="customer-offer" hidden>
+                <div class="product-photo customer-photo" id="customer-photo" role="img" aria-label="A coffee and croissant on a café table"></div>
+                <div class="customer-offer-content">
+                  <div class="customer-offer-heading">
+                    <p class="merchant-caption" id="customer-merchant"></p>
+                    <span class="pill live" id="customer-offer-status">Live offer</span>
+                  </div>
+                  <h2 id="customer-item"></h2>
+                  <div class="price"><strong id="customer-price"></strong><s id="customer-original"></s></div>
+                  <div class="offer-meta">
+                    <span id="customer-distance-row"><i aria-hidden="true">⌖</i> <span id="customer-distance"></span></span>
+                    <span><i aria-hidden="true">◷</i> <span id="customer-time"></span></span>
+                  </div>
+                  <div class="customer-actions">
+                    <button class="button button-primary" id="claim">Reserve this offer</button>
+                    <a class="button button-quiet" id="offer-benefits" href="#member-panel" hidden>Check Bilt dining benefits</a>
+                    <div class="checkout-box" id="checkout-box" hidden>
+                      <strong id="reservation-title">Offer reserved</strong>
+                      <p id="reservation-detail"></p>
+                      <p id="staging-test-instructions" hidden>Use a Bilt test card and dummy contact details on the hosted page. <a href="https://developers.bilt.com/docs/#checkout-sdk/description/quick-start" target="_blank" rel="noopener noreferrer">Bilt test card details ↗</a></p>
+                      <div class="action-row">
+                        <button class="button button-primary" id="demo-checkout" hidden>Complete demo checkout</button>
+                        <button class="button button-primary" id="live-checkout" hidden>Open Bilt staging checkout <span aria-hidden="true">↗</span></button>
+                        <button class="button button-light" id="refresh-checkout" hidden>Check checkout status</button>
+                        <a class="button button-quiet" id="view-transactions" href="#transactions" hidden>View transactions</a>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </article>
+              </article>
+
+              <section class="panel transactions-panel" id="transactions" aria-labelledby="transactions-title" hidden>
+                <h2 id="transactions-title">Transactions</h2>
+                <ul class="transaction-list" id="transaction-list" aria-label="Recent Pulse transactions"></ul>
+                <div class="transaction-error" id="transaction-error" hidden>
+                  <p role="status">Couldn’t load transactions.</p>
+                  <button type="button" class="button button-light" id="retry-transactions">Try again</button>
+                </div>
+              </section>
+            </div>
 
             <div class="customer-tools">
               <section class="panel member-panel" id="member-panel" hidden aria-labelledby="member-title">
