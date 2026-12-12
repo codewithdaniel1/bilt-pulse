@@ -11,6 +11,9 @@ export const MILE = 1609.344;
 export function toScene(lat: number, lng: number): [number, number] {
   return [(lng - cityData.origin.lon) * KX - shop.x, -(lat - cityData.origin.lat) * KZ - shop.z];
 }
+export function fromScene([x, z]: [number, number]) {
+  return { lat: cityData.origin.lat - (z + shop.z) / KZ, lng: cityData.origin.lon + (x + shop.x) / KX };
+}
 /** Raw tile coordinates are decimetres in the city's absolute frame. */
 export const tileX = (dm: number) => dm / 10 - shop.x;
 export const tileZ = (dm: number) => dm / 10 - shop.z;

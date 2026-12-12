@@ -1,6 +1,7 @@
 // Client for the Pulse server. Each merchant workspace is addressed with ?merchant=<id>; the
 // views poll /api/state for the workspaces they show and post actions through `act`.
 import { useEffect, useSyncExternalStore } from 'react';
+import { clearPickupOrders, updatePickupOrder } from '@/lib/orders';
 
 export type ServerOffer = {
   id: string; merchant: string; name: string; sku: string; trigger: string; discount: number;
@@ -67,6 +68,10 @@ export async function refresh(merchant = '') {
 /** Post an action to a workspace, then refresh it. Returns the server's response. */
 export async function act<T = ServerState & Record<string, unknown>>(path: string, body: unknown, merchant = ''): Promise<T> {
   const data = await request<T>(path, body, merchant || undefined);
+  if (path === 'merchant/reset-demo' && data && typeof data === 'object' && 'merchantId' in data && typeof data.merchantId === 'string') clearPickupOrders(data.merchantId);
+  if ((path === 'claims/demo-complete' || path === 'checkout/status') && data && typeof data === 'object'
+    && 'claim' in data && data.claim && typeof data.claim === 'object' && 'id' in data.claim && typeof data.claim.id === 'string'
+    && 'status' in data.claim && data.claim.status === 'completed') updatePickupOrder(data.claim.id, { status: 'paid' });
   if (data && typeof data === 'object' && 'merchantId' in (data as object)) {
     states.set(merchant, data as unknown as ServerState);
     states.set((data as unknown as ServerState).merchantId, data as unknown as ServerState);

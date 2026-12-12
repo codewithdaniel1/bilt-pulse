@@ -1,6 +1,7 @@
 // Workspace state shared by the merchant and customer views. Persisted to localStorage so a
 // change in one tab appears in the other within a moment (storage events).
 import { useSyncExternalStore } from 'react';
+import { updatePickupOrder } from '@/lib/orders';
 import { menu, MIN_ITEM_MARGIN, type MenuItem } from '@/data/menu';
 
 /** What a discount applies to. Specials is a shortcut for every item tagged special. */
@@ -175,7 +176,7 @@ export function tick(peopleInRange: number) {
 export function reserve(entry: Omit<Reservation, 'id' | 'reservedAt' | 'expires' | 'status'>) {
   const now = Date.now();
   const existing = state.reservations.find((r) => r.offerId === entry.offerId && r.status === 'reserved');
-  if (existing && existing.expires > now) return;
+  if (existing && existing.expires > now) return existing.id;
   if (existing) cancelReservation(existing.id);
   const reservation: Reservation = { ...entry, id: id(), reservedAt: now, expires: now + 20 * 60_000, status: 'reserved' };
   const next: Partial<Shared> = { reservations: [reservation, ...state.reservations.filter((r) => r.offerId !== entry.offerId)] };
@@ -183,6 +184,7 @@ export function reserve(entry: Omit<Reservation, 'id' | 'reservedAt' | 'expires'
   if (rule) next.rules = state.rules.map((r) => (r === rule ? { ...r, reserved: r.reserved + 1 } : r));
   else next.claimedNearby = { ...state.claimedNearby, [entry.offerId]: (state.claimedNearby[entry.offerId] ?? 0) + 1 };
   commit(next);
+  return reservation.id;
 }
 export function cancelReservation(reservationId: string) {
   const reservation = state.reservations.find((r) => r.id === reservationId);
@@ -192,6 +194,7 @@ export function cancelReservation(reservationId: string) {
   if (rule) next.rules = state.rules.map((r) => (r === rule ? { ...r, reserved: Math.max(0, r.reserved - 1) } : r));
   else next.claimedNearby = { ...state.claimedNearby, [reservation.offerId]: Math.max(0, (state.claimedNearby[reservation.offerId] ?? 1) - 1) };
   commit(next);
+  updatePickupOrder(reservationId, { status: 'cancelled' });
 }
 export function pay(reservationId: string) {
   const reservation = state.reservations.find((r) => r.id === reservationId);
@@ -213,4 +216,5 @@ export function pay(reservationId: string) {
     next.revenueToday = state.revenueToday + reservation.price;
   }
   commit(next);
+  updatePickupOrder(reservationId, { status: 'paid' });
 }

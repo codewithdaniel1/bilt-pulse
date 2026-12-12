@@ -11,6 +11,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { DiscountFilter } from '@/components/ui/discount-filter';
 import { DistanceSlider } from '@/components/ui/distance-slider';
 import { Onboarding, loadPrefs, type Prefs } from '@/components/Onboarding';
+import { ApproachSharing, CustomerApproaches } from '@/components/ApproachSharing';
+import { recordPickupOrder, updatePickupOrder } from '@/lib/orders';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
 import { itemReviews, placeDetails } from '@/data/places';
@@ -102,6 +104,16 @@ export function CustomerView() {
     return () => clearTimeout(timer);
   }, [serverRadius(radius)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (primary) syncMember(primary.memberEnabled, primary.memberConnected); }, [primary?.memberEnabled, primary?.memberConnected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    for (const merchantId of shopIds) {
+      const state = server.get(merchantId);
+      if (!state?.claim) continue;
+      if (state.claim.status === 'completed') { updatePickupOrder(state.claim.id, { status: 'paid' }); continue; }
+      if (!state.offer) continue;
+      recordPickupOrder({ id: state.claim.id, merchantId, merchant: state.merchantLocation?.name ?? state.offer.merchant,
+        item: cleanName(state.offer.name), total: state.offer.price, expires: state.claim.expires, mode: state.mode });
+    }
+  }, [server.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const benefits = member.connected ? member.offers ?? [] : memberBenefits;
 
@@ -146,6 +158,13 @@ export function CustomerView() {
     for (const row of rows) out.set(row.id, walkingRoute(you, row.position, levelKey / 20));
     return out;
   }, [rows.map((r) => r.id).join(), levelKey, you]); // eslint-disable-line react-hooks/exhaustive-deps
+  const approachRoutes = useMemo(() => {
+    const routes = new Map([...walks].map(([id, walk]) => [id.replace(/^server:/, ''), walk.points]));
+    for (const [id, location] of Object.entries(merchantLocations)) {
+      if (!routes.has(id)) routes.set(id, walkingRoute(you, toScene(location.lat, location.lng), levelKey / 20).points);
+    }
+    return routes;
+  }, [walks, levelKey, you]);
 
   const metres = radius * MILE;
   const inRange = useMemo(() => rows.filter((row) => distance(row.position, you) <= metres && row.expires > now), [rows, you, metres, now]);
@@ -282,6 +301,7 @@ export function CustomerView() {
           </section>
         )}
 
+        <CustomerApproaches routeFor={(merchantId) => approachRoutes.get(merchantId) ?? null} />
         <ul className="divide-y divide-rule">
           {visible.map((row) => {
             const Icon = icons[row.category];
@@ -529,7 +549,7 @@ function OrdersSection({ local, revision }: { local: { id: string; merchant: str
 
 type PanelTab = 'offer' | 'reviews' | 'info';
 
-type Pickup = { item: string; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'demo' | 'payment' | 'checkout' } | null;
+type Pickup = { id: string; item: string; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'demo' | 'payment' | 'checkout' } | null;
 
 /** What the customer is on their way to collect at this place, if anything. */
 function pickupFor(row: Row, state: ServerState | null, reservations: { id: string; offerId: string; item: string; price: number; expires: number; status: string }[]): Pickup {
@@ -537,7 +557,7 @@ function pickupFor(row: Row, state: ServerState | null, reservations: { id: stri
     const claim = state.claim;
     const offer = state.offer;
     return {
-      item: offer ? cleanName(offer.name) : 'Your item', price: offer?.price ?? row.fromPrice, expires: claim.expires,
+      id: claim.id, item: offer ? cleanName(offer.name) : 'Your item', price: offer?.price ?? row.fromPrice, expires: claim.expires,
       phase: state.mode === 'demo' ? 'demo' : claim.status === 'checkout' ? 'checkout' : 'payment',
       confirm: async () => {
         const merchantId = row.server!.merchantId;
@@ -551,7 +571,7 @@ function pickupFor(row: Row, state: ServerState | null, reservations: { id: stri
     };
   }
   const held = reservations.find((r) => r.offerId === row.id && r.status === 'reserved' && r.expires > Date.now());
-  return held ? { item: held.item, price: held.price, expires: held.expires, phase: 'demo', confirm: async () => { pay(held.id); return true; } } : null;
+  return held ? { id: held.id, item: held.item, price: held.price, expires: held.expires, phase: 'demo', confirm: async () => { pay(held.id); return true; } } : null;
 }
 
 function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[]; onClose: () => void; pickup: Pickup }) {
@@ -712,12 +732,18 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
               reservePending.current = true;
               setReserving(true);
               act('claims', { id: chosen.offerId }, row.server.merchantId)
-                .then(() => notify(`${chosen.name} reserved at ${row.merchant}. Finish the order from your reservations.`))
+                .then((data) => {
+                  if (data.claim) recordPickupOrder({ id: data.claim.id, merchantId: row.server!.merchantId, merchant: row.merchant,
+                    item: chosen.name, total: chosen.sale ?? discounted(chosen.price, row.discount), expires: data.claim.expires, mode: data.mode });
+                  notify(`${chosen.name} reserved at ${row.merchant}. Finish the order from your reservations.`);
+                })
                 .catch((error: Error) => notify(error.message, true))
                 .finally(() => { reservePending.current = false; setReserving(false); });
               return;
             }
-            reserve({ offerId: row.id, merchant: row.merchant, item: chosen.name, price: discounted(chosen.price, row.discount), original: chosen.price });
+            const id = reserve({ offerId: row.id, merchant: row.merchant, item: chosen.name, price: discounted(chosen.price, row.discount), original: chosen.price });
+            recordPickupOrder({ id, merchantId: row.id, merchant: row.merchant, item: chosen.name,
+              total: discounted(chosen.price, row.discount), expires: Date.now() + 20 * 60_000, mode: 'demo' });
             notify(`${chosen.name} reserved at ${row.merchant}. Pay within 20 minutes.`);
           }}>
           {reserving ? 'Reserving…' : reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Reserve for ${money(chosen.sale ?? discounted(chosen.price, row.discount))}` : 'Reserve'}
@@ -751,6 +777,7 @@ function PickupPanel({ row, walk, pickup, directions, onClose }: { row: Row; wal
         <div className="border-l border-rule py-3 pl-4"><p className="text-[12px] text-slate">Order total</p><p className="text-[28px] font-bold tracking-[-0.03em] text-ink tnum">{money(pickup.price)}</p><p className="text-[12px] text-slate">{pickup.phase === 'demo' ? 'Demo, no payment taken' : 'Bilt staging checkout'}</p></div>
       </div>
       <p className="px-5 pt-3 text-[13px] text-slate">{pickup.phase === 'demo' ? 'This is a demo reservation. Complete the demo order to see it in your order history.' : pickup.phase === 'checkout' ? 'Check whether checkout has completed. Your reservation stays here while payment is pending.' : 'Complete checkout before collecting your order.'}</p>
+      <div className="px-5"><ApproachSharing orderId={pickup.id} route={walk.points} /></div>
       <div className="grid grid-cols-[auto_1fr] gap-2 p-4">
         <Button asChild variant="outline" className="h-12 px-4"><a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Directions</a></Button>
         <Button className="h-12 text-[15px]" disabled={busy}
