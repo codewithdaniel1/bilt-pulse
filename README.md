@@ -27,7 +27,7 @@ The merchant dashboard shows the café’s GPS coordinates and a link to its map
 
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
-Use **New offer** while another offer is live. **Active offers** lists the current launches with their prices, remaining quantities, and radii. Choose **Manage** on a launch to edit, relaunch, end, or delete it. Customers can choose among eligible nearby offers and hold one reservation at a time per merchant workspace. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
+Use **New offer** while another offer is live. **Active offers** lists the current launches with their prices, remaining quantities, and radii. Choose **Manage** on a launch to edit, relaunch, end, or delete it. The customer’s **Live offers** list shows all active launches from the selected merchant, including offers outside the discovery radius. Customers can reserve eligible nearby offers and hold one reservation at a time per merchant workspace. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
 
 Choose **Reset demo** below the merchant profile to clear local demo offers, reservations, and transactions and restore the sample inventory for another rehearsal.
 

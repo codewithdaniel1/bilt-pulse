@@ -220,6 +220,31 @@ test('multiple active offers can be selected and managed independently within st
   ]);
 });
 
+test('the customer catalog keeps live launches visible while checking reservation eligibility separately', (t) => {
+  let now = startTime;
+  const store = open(() => now);
+  t.after(() => store.close());
+  const near = store.publish(launch);
+  const narrow = store.publish({ ...launch, radius: 0.25 });
+  store.publish({ ...launch, minutes: 5 });
+  const ended = store.publish(launch);
+  store.end(ended);
+  now += 6 * 60_000;
+  const noDiscovery = store.customerView('viewer', null);
+  assert.deepEqual(noDiscovery.launches.map(({ offer, availability }) => [offer.id, availability]),
+    [[narrow, 'discovery_off'], [near, 'discovery_off']]);
+  assert.deepEqual(noDiscovery.offers, []);
+  const inRange = { ...site, lat: site.lat + 0.005, updated: now };
+  const discovery = store.customerView('viewer', inRange);
+  assert.deepEqual(discovery.offers.map((offer) => offer.id), [near]);
+  assert.deepEqual(discovery.launches.map(({ offer, availability }) => [offer.id, availability]),
+    [[narrow, 'out_of_range'], [near, 'available']]);
+  const hold = store.reserve(near, 'buyer', inRange);
+  assert.equal(store.customerView('viewer', inRange).launches[1].availability, 'fully_reserved');
+  store.completeDemo(hold.id, 'buyer');
+  assert.deepEqual(store.customerView('viewer', inRange).launches.map(({ offer }) => offer.id), [narrow]);
+});
+
 test('reset clears demo offers, holds, and transactions and restores inventory without modifying staging', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pulse-reset-'));
   const path = join(dir, 'pulse.sqlite');

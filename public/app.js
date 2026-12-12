@@ -447,13 +447,58 @@ async function loadCreditLimit() {
   renderCreditLimit();
 }
 
+function renderCustomerLaunches(launches, selectedId, hasReservation) {
+  show('customer-launches', launches.length > 0);
+  show('customer-launches-reservation', hasReservation);
+  const list = $('customer-launch-list');
+  const signature = JSON.stringify([selectedId, hasReservation, launches.map((offer) => [offer, remaining(offer.expires)])]);
+  if (list.dataset.offers === signature) return;
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.offerId : null;
+  const availabilityLabels = {
+    fully_reserved: 'All items are reserved',
+    discovery_off: 'Enable discovery to reserve',
+    out_of_range: 'Outside your discovery range',
+    purchased: 'Already purchased',
+  };
+  list.replaceChildren(...launches.map((offer) => {
+    const card = document.createElement('li');
+    const selected = offer.id === selectedId;
+    card.dataset.selected = String(selected);
+    const name = document.createElement('h3');
+    name.textContent = offer.name;
+    const prices = document.createElement('p');
+    const price = document.createElement('strong');
+    price.textContent = money(offer.price);
+    prices.append(price);
+    if (offer.original > offer.price) {
+      const original = document.createElement('s');
+      original.textContent = money(offer.original);
+      prices.append(original);
+    }
+    const details = document.createElement('p');
+    const availability = availabilityLabels[offer.availability] ?? `${offer.available} available`;
+    details.textContent = `${availability} · ${remaining(offer.expires)} min left`;
+    card.append(name, prices, details);
+    if (!hasReservation && offer.availability === 'available') {
+      const button = document.createElement('button');
+      button.className = 'button button-light';
+      button.type = 'button';
+      button.dataset.offerId = offer.id;
+      button.setAttribute('aria-label', `View ${offer.name} at ${money(offer.price)}`);
+      button.setAttribute('aria-pressed', String(selected));
+      button.textContent = 'View offer';
+      card.append(button);
+    }
+    return card;
+  }));
+  list.dataset.offers = signature;
+  if (focused) [...list.querySelectorAll('button')].find((button) => button.dataset.offerId === focused)?.focus();
+}
+
 function renderCustomer(data) {
-  const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked } = data;
+  const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked, customerLaunches = [] } = data;
   renderNeighborhood(data, discovery?.radius ?? Number($('discovery-radius').value), { live: offer?.status === 'live' });
-  const choices = [...(data.customerOffers ?? [])];
-  if (offer && !choices.some((item) => item.id === offer.id)) choices.unshift(offer);
-  show('customer-offer-picker', choices.length > 1 && (!claim || claim.status === 'completed'));
-  offerOptions('customer-offer-select', choices, offer?.id ?? '');
+  renderCustomerLaunches(customerLaunches, offer?.id, Boolean(claim && claim.status !== 'completed'));
   $('claim').disabled = false;
   if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
   const discoveryLabel = { gps: 'Location on', hq: 'Bilt HQ · Simulated', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
@@ -478,7 +523,7 @@ function renderCustomer(data) {
   if (memberEnabled && memberConnected && points.phase === 'idle') void loadPoints();
   if (memberEnabled && memberConnected && creditLimit.phase === 'idle') void loadCreditLimit();
 
-  show('empty', !offer);
+  show('empty', !offer && !customerLaunches.length);
   show('customer-offer', Boolean(offer));
   if (!offer) {
     write('empty-title', discovery ? 'No offers in range' : 'Discover offers nearby');
@@ -826,11 +871,15 @@ $('discovery-radius').addEventListener('change', () => {
 document.querySelectorAll('[data-location]').forEach((button) => {
   button.addEventListener('click', () => selectedFixture(button.dataset.location));
 });
-$('customer-offer-select').addEventListener('change', () => {
-  customerOfferId = $('customer-offer-select').value;
+$('customer-launch-list').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-offer-id]');
+  if (!button || busy) return;
+  const id = button.dataset.offerId;
+  customerOfferId = id;
   revision++;
   $('claim').disabled = true;
-  void poll();
+  await poll();
+  if (current?.offer?.id === id && customerOfferId === id) $('customer-item').focus();
 });
 $('claim').addEventListener('click', (event) => {
   customerOfferId = current.offer.id;

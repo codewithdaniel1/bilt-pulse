@@ -203,9 +203,11 @@
 
           <div class="customer-grid">
             <div class="customer-main">
-              <div class="panel offer-picker" id="customer-offer-picker" hidden>
-                <div><label for="customer-offer-select">Choose a nearby offer</label><select id="customer-offer-select"></select></div>
-              </div>
+              <section class="panel customer-launches" id="customer-launches" aria-labelledby="customer-launches-title" hidden>
+                <h2 id="customer-launches-title">Live offers</h2>
+                <p id="customer-launches-reservation" hidden>Complete your current reservation to reserve another offer.</p>
+                <ul id="customer-launch-list"></ul>
+              </section>
               <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
                 <div class="empty-art" aria-hidden="true"><span>⌖</span></div>
                 <h2 id="empty-title">Discover offers nearby</h2>
@@ -219,7 +221,7 @@
                     <p class="merchant-caption" id="customer-merchant"></p>
                     <span class="pill live" id="customer-offer-status">Live offer</span>
                   </div>
-                  <h2 id="customer-item"></h2>
+                  <h2 id="customer-item" tabindex="-1"></h2>
                   <div class="price"><strong id="customer-price"></strong><s id="customer-original"></s></div>
                   <div class="offer-meta">
                     <span id="customer-distance-row"><i aria-hidden="true">⌖</i> <span id="customer-distance"></span></span>
