@@ -16,7 +16,9 @@ let generation = 0;
 let lastFix;
 let lastFixSent = 0;
 let bootstrapped = false;
-let memberOffers = '';
+let memberOffers = null;
+let renderedBenefits;
+let renderedMerchant;
 let autoVerified = false;
 let stopRequested = false;
 
@@ -94,6 +96,57 @@ function renderMerchant(data) {
   updateDraft();
 }
 
+function fillBenefits(list, benefits, merchant) {
+  const entries = benefits.map((benefit) => {
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = benefit.title;
+    item.append(title);
+    if (benefit.mentionsMerchant) {
+      const match = document.createElement('span');
+      match.className = 'benefit-merchant';
+      match.textContent = `Mentions ${merchant}`;
+      item.append(match);
+    }
+    if (benefit.description) {
+      const description = document.createElement('p');
+      description.textContent = benefit.description;
+      item.append(description);
+    }
+    if (benefit.url) {
+      const link = document.createElement('a');
+      link.href = benefit.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'View on Bilt ↗';
+      item.append(link);
+    }
+    return item;
+  });
+  list.replaceChildren(...entries);
+}
+
+function renderBenefits(merchant = '') {
+  show('member-results', memberOffers !== null);
+  if (renderedBenefits === memberOffers && renderedMerchant === merchant) return;
+  renderedBenefits = memberOffers;
+  renderedMerchant = merchant;
+  const name = merchant.trim().toLowerCase();
+  const cards = (memberOffers ?? []).map((card) => ({
+    ...card,
+    mentionsMerchant: name.length >= 4 && `${card.title} ${card.description}`.toLowerCase().includes(name),
+  }));
+  const dining = cards.filter((card) => card.dining || card.mentionsMerchant);
+  dining.sort((a, b) => Number(b.mentionsMerchant) - Number(a.mentionsMerchant));
+  const other = cards.filter((card) => !card.dining && !card.mentionsMerchant);
+  write('member-summary', dining.length
+    ? 'These dining benefits came from your Bilt account. Review Bilt’s terms before using them with a Pulse offer.'
+    : 'Bilt returned no dining benefits for this view.');
+  fillBenefits($('dining-benefits'), dining, merchant);
+  fillBenefits($('member-offers'), other, merchant);
+  show('other-benefits', other.length > 0);
+}
+
 function renderCustomer(data) {
   const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked } = data;
   if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
@@ -103,15 +156,16 @@ function renderCustomer(data) {
   show('stop-location', Boolean(discovery));
   show('demo-tools', mode === 'demo');
   show('member-panel', memberEnabled);
-  write('member-instructions', mode === 'demo'
-    ? 'Sign in to check your Bilt offers live. Checkout in this workspace is simulated.'
-    : 'Review your existing Bilt offers before continuing to staging checkout.');
+  write('member-instructions', offer
+    ? `Check your Bilt dining benefits before reserving at ${offer.merchant}.`
+    : 'Use your Bilt account to see dining benefits alongside nearby Pulse offers.');
   show('connect-bilt', !memberConnected);
   show('check-bilt', memberConnected);
   show('disconnect-bilt', memberConnected);
-  setPill('member-status', memberChecked ? 'Checked' : memberConnected ? 'Connected' : 'Disconnected', memberConnected);
-  show('member-details', Boolean(memberConnected && memberOffers));
-  write('member-offers', memberConnected ? memberOffers : '');
+  write('check-bilt', memberOffers !== null && memberConnected ? 'Refresh my benefits' : 'Find my Bilt benefits');
+  setPill('member-status', memberOffers !== null && memberConnected ? 'Live results' : memberConnected ? 'Connected' : 'Disconnected', memberConnected);
+  if (!memberConnected) memberOffers = null;
+  renderBenefits(offer?.merchant);
 
   show('empty', !offer);
   show('customer-offer', Boolean(offer));
@@ -132,6 +186,7 @@ function renderCustomer(data) {
   if (distance !== null) write('customer-distance', `${(distance / 1609.344).toFixed(2)} mi away`);
   write('customer-time', offer.status === 'live' ? `${remaining(offer.expires)} min left` : labels[offer.status]);
   show('claim', !claim);
+  show('offer-benefits', memberEnabled && !claim);
   show('checkout-box', Boolean(claim));
   if (!claim) return;
 
@@ -144,11 +199,12 @@ function renderCustomer(data) {
   if (done) info = mode === 'demo' ? 'The merchant dashboard has been updated. No payment was made.'
     : 'Bilt staging confirmed this checkout. The merchant dashboard has been updated.';
   else if (pending) info = claim.ready ? 'Complete hosted checkout, then check its status here.' : 'Reopen checkout to recover the session for this reservation.';
-  else if (mode === 'demo') info = `${hold} Demo checkout simulates completion without a payment.`;
+  else if (mode === 'demo') info = memberEnabled ? `${hold} The merchant dashboard shows your reservation.`
+    : `${hold} Demo checkout simulates completion without a payment.`;
   else if (!memberChecked) info = `${hold} Connect Bilt and check member offers to continue.`;
   else info = `${hold} Continue to Bilt’s hosted guest checkout in staging.`;
   write('reservation-detail', info);
-  show('demo-checkout', mode === 'demo' && !done);
+  show('demo-checkout', mode === 'demo' && !memberEnabled && !done);
   show('live-checkout', mode === 'staging' && !done && memberChecked);
   show('refresh-checkout', mode === 'staging' && pending);
 }
@@ -157,9 +213,10 @@ function render(data, announce = false) {
   const previousOffer = current?.offer?.id;
   current = data;
   const environment = data.mode === 'staging' ? 'Bilt staging'
-    : data.memberEnabled ? 'Live Member MCP · Simulated checkout' : 'Local demo';
+    : data.memberEnabled ? 'Live Member MCP' : 'Local demo';
   $('environment').lastChild.nodeValue = ` ${environment}`;
-  write('workspace-detail', data.mode === 'demo' ? 'Local demo workspace' : 'Staging workspace');
+  write('workspace-detail', data.mode === 'staging' ? 'Staging workspace'
+    : data.memberEnabled ? 'Reservation demo' : 'Local demo workspace');
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
   show(view, true);
@@ -177,8 +234,8 @@ async function action(path, body, message = '', button) {
   if (button) button.disabled = true;
   try {
     const data = await api(path, body);
-    if (data.memberOffers) memberOffers = data.memberOffers;
-    if (path === 'member/disconnect') memberOffers = '';
+    if (Array.isArray(data.memberOffers)) memberOffers = data.memberOffers;
+    if (path === 'member/disconnect') memberOffers = null;
     render(data);
     if (message) feedback(message);
     if (data.redirect) location.assign(data.redirect);
@@ -303,7 +360,7 @@ document.querySelectorAll('[data-location]').forEach((button) => {
 $('claim').addEventListener('click', (event) => action('claims', { id: current.offer.id }, 'Your offer is reserved.', event.currentTarget));
 $('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, '', event.currentTarget));
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
-$('check-bilt').addEventListener('click', (event) => action('member/offers', {}, 'Bilt member offers are ready to review.', event.currentTarget));
+$('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
 $('disconnect-bilt').addEventListener('click', (event) => action('member/disconnect', {}, 'Your Bilt account was disconnected from this browser session.', event.currentTarget));
 $('live-checkout').addEventListener('click', (event) => action('checkout/open', { id: current.claim.id }, '', event.currentTarget));
 $('refresh-checkout').addEventListener('click', async (event) => {
