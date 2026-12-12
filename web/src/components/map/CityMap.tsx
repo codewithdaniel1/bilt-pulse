@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
+  BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Plane, Raycaster, RingGeometry, ShaderMaterial, Vector2, Vector3, type Group,
 } from 'three';
 import type { MapControls as MapControlsImpl, Line2 as Line2Type } from 'three-stdlib';
@@ -237,27 +237,26 @@ function People({ level, center, radius, onCount }: { level: number; center: [nu
 }
 
 /** Pulse customers: small ink dots with a paper rim, drawn over the city. */
+const customerRim = new CircleGeometry(9, 20).rotateX(-Math.PI / 2);
+const customerDot = new CircleGeometry(6, 20).rotateX(-Math.PI / 2);
+const rimMaterial = new MeshBasicMaterial({ color: '#ffffff', depthTest: false });
+const dotMaterial = new MeshBasicMaterial({ color: '#000000', depthTest: false });
 function Customers({ points }: { points: [number, number][] }) {
   const outer = useRef<InstancedMesh>(null);
   const inner = useRef<InstancedMesh>(null);
   useEffect(() => {
     const m = new Matrix4();
-    points.forEach(([x, z], i) => {
-      m.makeTranslation(x, 2.5, z);
-      outer.current?.setMatrixAt(i, m);
-      inner.current?.setMatrixAt(i, m);
-    });
-    if (outer.current) { outer.current.count = points.length; outer.current.instanceMatrix.needsUpdate = true; }
-    if (inner.current) { inner.current.count = points.length; inner.current.instanceMatrix.needsUpdate = true; }
+    for (const mesh of [outer.current, inner.current]) {
+      if (!mesh) continue;
+      points.forEach(([x, z], i) => mesh.setMatrixAt(i, m.makeTranslation(x, 2.5, z)));
+      mesh.count = points.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }, [points]);
   return (
     <>
-      <instancedMesh ref={outer} args={[undefined, undefined, 256]} frustumCulled={false} renderOrder={11}>
-        <circleGeometry args={[9, 20]} onUpdate={(g) => g.rotateX(-Math.PI / 2)} /><meshBasicMaterial color="#ffffff" depthTest={false} />
-      </instancedMesh>
-      <instancedMesh ref={inner} args={[undefined, undefined, 256]} frustumCulled={false} renderOrder={12}>
-        <circleGeometry args={[6, 20]} onUpdate={(g) => g.rotateX(-Math.PI / 2)} /><meshBasicMaterial color="#000000" depthTest={false} />
-      </instancedMesh>
+      <instancedMesh ref={outer} args={[customerRim, rimMaterial, 256]} frustumCulled={false} renderOrder={11} />
+      <instancedMesh ref={inner} args={[customerDot, dotMaterial, 256]} frustumCulled={false} renderOrder={12} />
     </>
   );
 }
