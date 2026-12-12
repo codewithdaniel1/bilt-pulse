@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Apple, ArrowUpRight, Check, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
+  Apple, Check, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
   Star, UtensilsCrossed, Wine, X, type LucideIcon,
 } from 'lucide-react';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
@@ -9,9 +9,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { DiscountFilter } from '@/components/ui/discount-filter';
+import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
+import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
 import { placeDetails } from '@/data/places';
 import { intensity, type DayType } from '@/lib/traffic';
-import { benefits, customerHome, home, nearbyOffers, type Category } from '@/data/merchants';
+import { customerHome, home, nearbyOffers, type Category } from '@/data/merchants';
 import { MILE, distance, formatMiles, shop, toScene } from '@/lib/geo';
 import { money, time } from '@/lib/format';
 import { walkingRoute, type Walk } from '@/lib/route';
@@ -24,7 +26,7 @@ import { milesLabel } from '@/views/MerchantView';
 const icons: Record<Category, LucideIcon> = { Coffee, Bakery: Croissant, Lunch: UtensilsCrossed, Drinks: Wine, Dessert: IceCreamCone, Grocery: Apple };
 const categories = Object.keys(icons) as Category[];
 const loadedAt = Date.now();
-type Sort = 'nearest' | 'ending' | 'deal';
+type Sort = 'best' | 'nearest' | 'ending' | 'deal';
 type MenuLine = { name: string; price: number; deal: boolean };
 type Row = {
   id: string; merchant: string; headline: string; category: Category; address: string; lat: number; lng: number;
@@ -37,14 +39,15 @@ const mins = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 
 export function CustomerView() {
   const workspace = useWorkspace();
-  const now = useNow();
+  const [benefitOnly, setBenefitOnly] = useState(false);
+  const now = useNow(15_000);
   const you = useMemo(() => toScene(customerHome.lat, customerHome.lng), []);
   const [radius, setRadius] = useState(0.5);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Set<Category>>(new Set());
   const [minDiscount, setMinDiscount] = useState(0);
   const [showTraffic, setShowTraffic] = useState(true);
-  const [sort, setSort] = useState<Sort>('nearest');
+  const [sort, setSort] = useState<Sort>('best');
   const [selected, setSelected] = useState<string | null>(null);
 
   const rows = useMemo<Row[]>(() => {
@@ -83,16 +86,22 @@ export function CustomerView() {
 
   const metres = radius * MILE;
   const inRange = useMemo(() => rows.filter((row) => distance(row.position, you) <= metres && row.expires > now), [rows, you, metres, now]);
+  const ask = useMemo(() => parseAsk(query), [query]);
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = ask.text;
     return rows
       .map((row) => ({ ...row, distance: distance(row.position, you), walk: walks.get(row.id)! }))
+      .map((row) => ({ ...row, fit: fitFor(row, row.walk, ask, now) }))
       .filter((row) => row.distance <= metres && row.expires > now && row.walk)
       .filter((row) => !picked.size || picked.has(row.category))
+      .filter((row) => !ask.categories.length || ask.categories.includes(row.category))
+      .filter((row) => ask.maxPrice === null || row.fromPrice <= ask.maxPrice)
+      .filter((row) => ask.maxWalk === null || mins(row.walk.seconds) <= ask.maxWalk)
       .filter((row) => row.discount >= minDiscount)
+      .filter((row) => !benefitOnly || Boolean(benefitFor(memberBenefits, row.merchant)))
       .filter((row) => !q || `${row.merchant} ${row.headline} ${row.category} ${row.menu.map((m) => m.name).join(' ')}`.toLowerCase().includes(q))
-      .sort((a, b) => sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount);
-  }, [rows, you, metres, picked, minDiscount, query, sort, now, walks]);
+      .sort((a, b) => sort === 'best' ? b.fit.score - a.fit.score : sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount);
+  }, [rows, you, metres, picked, minDiscount, ask, sort, now, walks, benefitOnly]);
 
   const active = rows.find((row) => row.id === selected) ?? null;
   const route = active ? walks.get(active.id) ?? null : null;
@@ -113,19 +122,25 @@ export function CustomerView() {
         <div className="sticky top-0 z-10 space-y-4 border-b border-rule bg-paper px-5 pt-6 pb-4">
           <div className="flex items-end justify-between gap-3">
             <div>
-              <h1 className="font-serif text-[34px] leading-none tracking-[-0.01em]">Nearby offers</h1>
+              <h1 className="text-[28px] leading-none font-bold tracking-[-0.03em]">Nearby offers</h1>
               <p className="mt-2 flex items-center gap-1.5 text-[13.5px] text-slate"><LocateFixed className="size-3.5" />Near Union Square</p>
             </div>
-            <div className="text-right">
-              <p className="text-[12px] text-slate">Bilt Points</p>
-              <p className="text-[17px] font-semibold text-ink tnum">{workspace.points.toLocaleString()}</p>
-            </div>
+            <PointsBadge fallback={workspace.points} />
           </div>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate" />
-            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search a dish, drink or place" aria-label="Search offers and menus"
-              className="h-10 rounded-md border-0 bg-mist pl-9 text-[14px] shadow-none ring-1 ring-rule ring-inset placeholder:text-slate focus-visible:ring-2 focus-visible:ring-ink" />
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try: lunch under $15, 10 min walk" aria-label="Search or describe what you want"
+              className="h-10 rounded-md border-0 bg-mist pr-9 pl-9 text-[14px] shadow-none ring-1 ring-rule ring-inset placeholder:text-slate focus-visible:ring-2 focus-visible:ring-ink" />
+            {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 place-items-center rounded-[4px] text-slate hover:text-ink"><X className="size-3.5" /></button>}
           </div>
+          {hasConstraints(ask) && (
+            <div className="-mt-2 flex flex-wrap gap-1.5 text-[12.5px]" aria-live="polite">
+              {ask.maxPrice !== null && <span className="rounded-[4px] bg-ink px-2 py-1 font-medium text-paper">Under {money(ask.maxPrice)}</span>}
+              {ask.maxWalk !== null && <span className="rounded-[4px] bg-ink px-2 py-1 font-medium text-paper">{ask.maxWalk} min walk or less</span>}
+              {ask.categories.map((c) => <span key={c} className="rounded-[4px] bg-ink px-2 py-1 font-medium text-paper">{c}</span>)}
+              {ask.text && <span className="rounded-[4px] px-2 py-1 text-graphite ring-1 ring-rule ring-inset">“{ask.text}”</span>}
+            </div>
+          )}
           <div className="-mx-5 flex gap-1.5 overflow-x-auto px-5 pb-0.5" role="group" aria-label="Categories">
             <Chip on={!picked.size} onClick={() => setPicked(new Set())}>All</Chip>
             {categories.map((category) => {
@@ -135,11 +150,12 @@ export function CustomerView() {
           </div>
           <Segmented label="Distance" value={radius} onChange={setRadius} options={[0.25, 0.5, 1].map((m) => ({ value: m, label: `Within ${milesLabel(m)}` }))} />
           <DiscountFilter value={minDiscount} onChange={setMinDiscount} discounts={inRange.filter((r) => !picked.size || picked.has(r.category)).map((r) => r.discount)} />
+          <Chip on={benefitOnly} onClick={() => setBenefitOnly((v) => !v)}><Check className="size-3.5" />Only places with a Bilt benefit</Chip>
           <div className="flex items-center justify-between">
             <p className="text-[13px] text-slate" aria-live="polite">{visible.length} {visible.length === 1 ? 'place' : 'places'} within {milesLabel(radius)}</p>
-            <Segmented className="w-[236px]" label="Sort" value={sort} onChange={setSort}
-              options={[{ value: 'nearest', label: 'Nearest' }, { value: 'ending', label: 'Ending' }, { value: 'deal', label: 'Best deal' }]} />
           </div>
+          <Segmented label="Sort" value={sort} onChange={setSort}
+            options={[{ value: 'best', label: 'Best for me' }, { value: 'nearest', label: 'Nearest' }, { value: 'ending', label: 'Ending' }, { value: 'deal', label: 'Biggest %' }]} />
         </div>
 
         {held.length > 0 && (
@@ -150,7 +166,7 @@ export function CustomerView() {
                   <p className="text-[12.5px] text-fog">Held for {Math.max(0, Math.ceil((r.expires - now) / 60000))} min</p>
                   <p className="truncate text-[14px] font-semibold">{r.item}, {r.merchant}</p>
                 </div>
-                <Button size="sm" className="bg-paper text-ink hover:bg-mist" onClick={() => { pay(r.id); notify(`Paid with Bilt. You earned ${Math.round((r.price / 100) * 3)} points.`); }}>Pay {money(r.price)}</Button>
+                <Button size="sm" className="bg-paper text-ink hover:bg-mist" onClick={() => { pay(r.id); notify(`Paid with Bilt. About ${Math.round((r.price / 100) * 3)} points once it posts.`); }}>Pay {money(r.price)}</Button>
                 <button type="button" aria-label={`Release ${r.item}`} onClick={() => cancelReservation(r.id)} className="grid size-8 place-items-center rounded-[4px] text-fog hover:bg-white/10 hover:text-paper"><X className="size-4" /></button>
               </div>
             ))}
@@ -175,6 +191,7 @@ export function CustomerView() {
                   <span className="truncate pl-6 text-[13.5px] text-graphite">{row.headline}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[12.5px] text-slate tnum">
                     <span className="font-semibold text-ink">{row.discount}% off</span>
+                    {benefitFor(memberBenefits, row.merchant) && <span className="rounded-[4px] px-1.5 py-px text-[11.5px] font-medium text-ink ring-1 ring-ink ring-inset">Bilt benefit</span>}
                     <span className="flex items-center gap-1"><Footprints className="size-3.5" />{mins(row.walk.seconds)} min walk{row.walk.crowdSeconds > 45 ? ', busy' : ''}</span>
                     <span className={cn('flex items-center gap-1', left <= 20 && 'font-medium text-ink')}><Clock className="size-3.5" />{left} min left</span>
                   </span>
@@ -191,26 +208,17 @@ export function CustomerView() {
           </div>
         )}
 
-        <section className="border-t border-rule px-5 py-6" aria-labelledby="benefits-title">
-          <h2 id="benefits-title" className="text-[14px] font-semibold">Your Bilt dining benefits</h2>
-          <ul className="mt-3 space-y-3">
-            {benefits.map((b) => (
-              <li key={b.title} className="flex gap-3 text-[13.5px]">
-                <Check className="mt-0.5 size-4 shrink-0 text-ink" />
-                <span><span className="font-medium text-ink">{b.title}.</span> <span className="text-slate">{b.detail}</span></span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <BenefitsSection />
 
         {workspace.transactions.length > 0 && (
           <section className="border-t border-rule px-5 py-6" aria-labelledby="orders-title">
             <h2 id="orders-title" className="text-[14px] font-semibold">Recent orders</h2>
+            <p className="mt-0.5 text-[12.5px] text-slate tnum">You saved {money(workspace.transactions.reduce((sum, t) => sum + t.saved, 0))} with Pulse. Points show once Bilt confirms them.</p>
             <ul className="mt-3 divide-y divide-rule">
               {workspace.transactions.slice(0, 6).map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-3 py-2.5 text-[13.5px]">
                   <span className="min-w-0"><span className="block truncate font-medium text-ink">{t.item}</span><span className="text-slate">{t.merchant}, {time.format(t.at)}</span></span>
-                  <span className="text-right tnum"><span className="block font-medium text-ink">{money(t.amount)}</span><span className="text-[12px] text-slate">+{t.points} pts</span></span>
+                  <span className="text-right tnum"><span className="block font-medium text-ink">{money(t.amount)}</span><span className="text-[12px] text-slate">saved {money(t.saved)}, about {t.points} pts</span></span>
                 </li>
               ))}
             </ul>
@@ -233,7 +241,7 @@ export function CustomerView() {
           </div>
           <AnimatePresence>
             {active && route && (
-              <StorePanel key={active.id} row={active} walk={route} onClose={() => setSelected(null)}
+              <StorePanel key={active.id} row={active} walk={route} ask={ask} onClose={() => setSelected(null)}
                 reserved={workspace.reservations.some((r) => r.offerId === active.id && r.status === 'reserved')} />
             )}
           </AnimatePresence>
@@ -243,121 +251,224 @@ export function CustomerView() {
   );
 }
 
-function StorePanel({ row, walk, onClose, reserved }: { row: Row; walk: Walk; onClose: () => void; reserved: boolean }) {
+type PanelTab = 'offer' | 'menu' | 'reviews' | 'info';
+
+function StorePanel({ row, walk, ask, onClose, reserved }: { row: Row; walk: Walk; ask: Ask; onClose: () => void; reserved: boolean }) {
   const details = useMemo(() => placeDetails(row.mine ? 'juniper' : row.id, row.merchant, row.category, row.rating), [row.id, row.merchant, row.category, row.rating, row.mine]);
   const directions = `https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lng}&travelmode=walking`;
   const deals = row.menu.filter((m) => m.deal);
-  const rest = row.menu.filter((m) => !m.deal);
+  const [tab, setTab] = useState<PanelTab>('offer');
+  const [pick, setPick] = useState(deals[0]?.name ?? '');
+  const chosen = deals.find((m) => m.name === pick) ?? deals[0];
   const soldOut = row.available <= 0;
-  const Icon = icons[row.category];
-  const crowd = mins(walk.crowdSeconds);
+  const left = Math.max(0, Math.ceil((row.expires - Date.now()) / 60000));
+  const slower = walk.crowdSeconds > 45;
+  const benefit = benefitFor(memberBenefits, row.merchant);
+
   return (
     <motion.aside
-      initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 32 }} transition={{ type: 'spring', bounce: 0, duration: 0.45 }}
-      className="absolute inset-x-3 top-3 bottom-3 z-[100] flex flex-col overflow-hidden rounded-xl bg-paper shadow-sheet sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[440px]"
+      initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 32 }} transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
+      className="absolute inset-x-3 top-3 bottom-3 z-[100] flex flex-col overflow-hidden rounded-xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[420px]"
       role="dialog" aria-label={row.merchant}
     >
-      <div className="relative h-44 shrink-0 overflow-hidden bg-mist">
-        {details.photo ? (
-          <div className="absolute inset-0 bg-cover bg-center grayscale" style={{ backgroundImage: `url(${details.photo})` }} role="img" aria-label={`${row.merchant} storefront`} />
-        ) : (
-          <div className="absolute inset-0 grid place-items-center bg-[linear-gradient(160deg,#f4f4f4,#d9d9d9)]" aria-hidden>
-            <Icon className="size-14 text-fog" strokeWidth={1} />
+      {details.photo && <div className="h-36 shrink-0 bg-cover bg-center grayscale" style={{ backgroundImage: `url(${details.photo})` }} role="img" aria-label={`${row.merchant}`} />}
+
+      <header className="shrink-0 px-5 pt-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[24px] leading-[1.1] font-bold tracking-[-0.025em]">{row.merchant}</h2>
+            <p className="mt-1.5 text-[13px] text-slate">{row.category}, {'$'.repeat(details.priceLevel)}, {row.address}</p>
           </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="-mt-1 -mr-2 grid size-9 shrink-0 place-items-center rounded-md text-slate hover:bg-mist hover:text-ink"><X className="size-[18px]" /></button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+          <Rating label="Google" rating={details.google.rating} count={details.google.count} />
+          <Rating label="Yelp" rating={details.yelp.rating} count={details.yelp.count} />
+        </div>
+
+        <dl className="mt-4 grid grid-cols-2 border-y border-rule">
+          <div className="py-3 pr-3">
+            <dt className="text-[12px] text-slate">Walk</dt>
+            <dd className="mt-0.5 text-[20px] leading-tight font-semibold text-ink tnum">{mins(walk.seconds)} min</dd>
+            <dd className="text-[12px] text-slate tnum">{formatMiles(walk.metres)}{slower ? `, busy on ${walk.busiest ?? 'the way'}` : ', clear sidewalks'}</dd>
+          </div>
+          <div className="border-l border-rule py-3 pl-4">
+            <dt className="text-[12px] text-slate">Offer</dt>
+            <dd className="mt-0.5 text-[20px] leading-tight font-semibold text-ink tnum">{row.discount}% off</dd>
+            <dd className="text-[12px] text-slate tnum">{soldOut ? 'All claimed' : `${left} min left, ${row.available} left`}</dd>
+          </div>
+        </dl>
+
+        <div className="mt-3 flex gap-5 border-b border-rule text-[13.5px]" role="tablist">
+          {(['offer', 'menu', 'reviews', 'info'] as const).map((t) => (
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+              className={cn('-mb-px border-b-2 pb-2.5 font-medium capitalize transition-colors', tab === t ? 'border-ink text-ink' : 'border-transparent text-slate hover:text-ink')}>
+              {t === 'offer' ? 'On offer' : t}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-y-auto px-5 py-3">
+        {tab === 'offer' && <WhyThis row={row} walk={walk} ask={ask} />}
+        {tab === 'offer' && benefit && <BenefitNote offer={benefit} />}
+        {tab === 'offer' && (
+          <fieldset>
+            <legend className="sr-only">Choose an item to reserve</legend>
+            <ul className="divide-y divide-rule">
+              {deals.map((m) => {
+                const on = chosen?.name === m.name;
+                return (
+                  <li key={m.name}>
+                    <label className="flex cursor-pointer items-center gap-3 py-3">
+                      <input type="radio" name="item" checked={on} onChange={() => setPick(m.name)} className="peer sr-only" />
+                      <span className={cn('grid size-[18px] shrink-0 place-items-center rounded-full ring-1 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-ink', on ? 'bg-ink ring-ink' : 'ring-fog')}>
+                        {on && <span className="size-1.5 rounded-full bg-paper" />}
+                      </span>
+                      {details.itemPhotos?.[m.name] && <span className="size-11 shrink-0 rounded-md bg-cover bg-center grayscale" style={{ backgroundImage: `url(${details.itemPhotos[m.name]})` }} aria-hidden />}
+                      <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{m.name}</span>
+                      <span className="text-right tnum">
+                        <span className="block text-[14px] font-semibold text-ink">{money(discounted(m.price, row.discount))}</span>
+                        <s className="text-[12px] text-slate">{money(m.price)}</s>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </fieldset>
         )}
-        <button type="button" onClick={onClose} aria-label="Close" className="absolute top-3 right-3 grid size-9 place-items-center rounded-md bg-paper/95 text-ink shadow-lift hover:bg-paper"><X className="size-4" /></button>
-        <span className="absolute bottom-3 left-3 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold text-paper">{row.discount}% off, {Math.max(0, Math.ceil((row.expires - Date.now()) / 60000))} min left</span>
-      </div>
-
-      <div className="flex-1 overflow-y-auto">
-        <div className="px-5 pt-4">
-          <h2 className="font-serif text-[32px] leading-none">{row.merchant}</h2>
-          <p className="mt-2 text-[13px] text-slate">{row.category}, {'$'.repeat(details.priceLevel)}, {row.address}</p>
-          <div className="mt-3 flex gap-4 text-[13px]">
-            <Rating label="Google" rating={details.google.rating} count={details.google.count} />
-            <Rating label="Yelp" rating={details.yelp.rating} count={details.yelp.count} />
-          </div>
-        </div>
-
-        <div className="mx-5 mt-4 grid grid-cols-[1fr_auto] items-center gap-3 rounded-md bg-mist p-3">
-          <div>
-            <p className="text-[22px] leading-none font-semibold text-ink tnum">{mins(walk.seconds)} min walk</p>
-            <p className="mt-1 text-[12.5px] text-slate tnum">
-              {formatMiles(walk.metres)}{walk.crowdSeconds > 45 ? `, ${crowd} min slower than usual${walk.busiest ? ` on ${walk.busiest}` : ''}` : ', sidewalks are clear'}
-            </p>
-          </div>
-          <Button asChild className="h-9">
-            <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Go</a>
-          </Button>
-        </div>
-
-        <section className="px-5 pt-5" aria-label="Discounted items">
-          <h3 className="text-[14px] font-semibold">On offer now</h3>
-          <p className="text-[12.5px] text-slate">{soldOut ? 'All claimed' : `${row.available} of ${row.quantity} left`}</p>
-          <ul className="mt-2 divide-y divide-rule">
-            {deals.map((m) => (
-              <li key={m.name} className="flex items-center gap-3 py-2.5">
-                <ItemThumb photo={details.itemPhotos?.[m.name]} icon={Icon} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13.5px] font-medium text-ink">{m.name}</p>
-                  <p className="text-[12.5px] tnum"><span className="font-semibold text-ink">{money(discounted(m.price, row.discount))}</span> <s className="text-slate">{money(m.price)}</s></p>
-                </div>
-                <Button size="sm" variant={reserved ? 'outline' : 'default'} className="h-8" disabled={soldOut || reserved}
-                  onClick={() => {
-                    reserve({ offerId: row.id, merchant: row.merchant, item: m.name, price: discounted(m.price, row.discount), original: m.price });
-                    notify(`${m.name} reserved at ${row.merchant}. Pay within 20 minutes.`);
-                  }}>
-                  {reserved ? <><Check className="size-3.5" />Held</> : 'Reserve'}
-                </Button>
+        {tab === 'menu' && (
+          <ul className="divide-y divide-rule">
+            {row.menu.map((m) => (
+              <li key={m.name} className="flex items-center justify-between gap-3 py-2.5 text-[13.5px]">
+                <span className="text-ink">{m.name}{m.deal && <span className="ml-2 text-[12px] font-medium text-slate">{row.discount}% off</span>}</span>
+                <span className="text-slate tnum">{money(m.deal ? discounted(m.price, row.discount) : m.price)}</span>
               </li>
             ))}
           </ul>
-          {rest.length > 0 && (
-            <details className="mt-1">
-              <summary className="cursor-pointer list-none py-2 text-[12.5px] font-medium text-slate hover:text-ink">Full menu, {rest.length} more items</summary>
-              <ul className="divide-y divide-rule">
-                {rest.map((m) => (
-                  <li key={m.name} className="flex items-center gap-3 py-2 text-[13px]">
-                    <ItemThumb photo={details.itemPhotos?.[m.name]} icon={Icon} small />
-                    <span className="flex-1 text-graphite">{m.name}</span><span className="text-slate tnum">{money(m.price)}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </section>
-
-        <section className="px-5 pt-5" aria-label="About">
-          <ul className="flex flex-wrap gap-1.5">
-            {details.highlights.map((h) => <li key={h} className="rounded-[4px] px-2 py-1 text-[12px] text-graphite ring-1 ring-rule ring-inset">{h}</li>)}
-          </ul>
-          <dl className="mt-3 divide-y divide-rule border-y border-rule text-[13px]">
-            <div className="flex items-center gap-3 py-2.5"><Clock className="size-4 text-slate" /><dt className="sr-only">Hours</dt><dd className="text-graphite">Open today {details.hours}</dd></div>
-            <div className="flex items-center gap-3 py-2.5"><Phone className="size-4 text-slate" /><dt className="sr-only">Phone</dt><dd><a href={`tel:${details.phone.replace(/\D/g, '')}`} className="text-graphite hover:text-ink">{details.phone}</a></dd></div>
-            <div className="flex items-center gap-3 py-2.5"><Globe className="size-4 text-slate" /><dt className="sr-only">Website</dt><dd className="text-graphite">{details.website}</dd></div>
-          </dl>
-        </section>
-
-        <section className="px-5 py-5" aria-label="Reviews">
-          <h3 className="text-[14px] font-semibold">Reviews</h3>
-          <ul className="mt-2 space-y-4">
+        )}
+        {tab === 'reviews' && (
+          <ul className="divide-y divide-rule">
             {details.reviews.map((r) => (
-              <li key={r.author + r.when}>
+              <li key={r.author + r.when} className="py-3">
                 <div className="flex items-center gap-2 text-[12.5px]">
                   <span className="font-medium text-ink">{r.author}</span>
                   <Stars rating={r.rating} />
-                  <span className="text-slate">{r.when} on {r.source}</span>
+                  <span className="ml-auto text-slate">{r.source}, {r.when}</span>
                 </div>
                 <p className="mt-1 text-[13.5px] leading-relaxed text-graphite">{r.text}</p>
               </li>
             ))}
           </ul>
-          <a href={directions} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-[12.5px] font-medium text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">
-            Open in Google Maps<ArrowUpRight className="size-3.5" />
-          </a>
-        </section>
+        )}
+        {tab === 'info' && (
+          <div>
+            <dl className="divide-y divide-rule text-[13.5px]">
+              <div className="flex items-center gap-3 py-3"><Clock className="size-4 text-slate" /><dt className="sr-only">Hours</dt><dd className="text-ink">Open today, {details.hours}</dd></div>
+              <div className="flex items-center gap-3 py-3"><Phone className="size-4 text-slate" /><dt className="sr-only">Phone</dt><dd><a href={`tel:${details.phone.replace(/\D/g, '')}`} className="text-ink">{details.phone}</a></dd></div>
+              <div className="flex items-center gap-3 py-3"><Globe className="size-4 text-slate" /><dt className="sr-only">Website</dt><dd className="text-ink">{details.website}</dd></div>
+            </dl>
+            <p className="mt-3 text-[13px] text-slate">{details.highlights.join('. ')}.</p>
+          </div>
+        )}
       </div>
+
+      <footer className="grid shrink-0 grid-cols-[auto_1fr] gap-2 border-t border-rule bg-paper p-3">
+        <Button asChild variant="outline" className="h-11 px-4">
+          <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Directions</a>
+        </Button>
+        <Button className="h-11 text-[14px]" disabled={soldOut || reserved || !chosen}
+          onClick={() => {
+            if (!chosen) return;
+            reserve({ offerId: row.id, merchant: row.merchant, item: chosen.name, price: discounted(chosen.price, row.discount), original: chosen.price });
+            notify(`${chosen.name} reserved at ${row.merchant}. Pay within 20 minutes.`);
+          }}>
+          {reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Reserve for ${money(discounted(chosen.price, row.discount))}` : 'Reserve'}
+        </Button>
+      </footer>
     </motion.aside>
+  );
+}
+
+type Fit = { score: number; reason: string };
+function fitFor(row: Row, walk: Walk, ask: Ask, now: number): Fit {
+  const walkMin = mins(walk.seconds);
+  const left = Math.max(0, Math.ceil((row.expires - now) / 60000));
+  const benefit = benefitFor(memberBenefits, row.merchant);
+  const score = row.discount * 1.2 - walkMin * 2.4 + (benefit ? 14 : 0) + (left < 10 ? -8 : 0) - (walk.crowdSeconds > 45 ? 3 : 0)
+    + (ask.maxPrice !== null ? (ask.maxPrice - row.fromPrice) / 100 : 0);
+  const parts = [`${row.discount}% off`, `${walkMin} min walk`];
+  if (benefit) parts.push('Bilt benefit');
+  if (ask.maxPrice !== null) parts.push(`${money(ask.maxPrice - row.fromPrice)} under budget`);
+  return { score, reason: parts.join(', ') };
+}
+
+function WhyThis({ row, walk, ask }: { row: Row; walk: Walk; ask: Ask }) {
+  const left = Math.max(0, Math.ceil((row.expires - Date.now()) / 60000));
+  const benefit = benefitFor(memberBenefits, row.merchant);
+  const fits = [
+    ask.maxPrice !== null && `under your ${money(ask.maxPrice)} budget`,
+    ask.maxWalk !== null && `within your ${ask.maxWalk} minute walk`,
+    ask.categories.length > 0 && ask.categories.join(' or ').toLowerCase(),
+  ].filter(Boolean) as string[];
+  return (
+    <div className="mb-3 rounded-md bg-mist p-3 text-[13px]">
+      <p className="font-semibold text-ink">Why this deal</p>
+      <ul className="mt-1.5 space-y-1 text-graphite tnum">
+        <li>{money(row.fromPrice)} and up after {row.discount}% off</li>
+        <li>{mins(walk.seconds)} minute walk, offer ends in {left} min</li>
+        {benefit && <li>Your Bilt benefit: {benefit.title}</li>}
+        {fits.length > 0 && <li>Fits your request: {fits.join(', ')}</li>}
+      </ul>
+    </div>
+  );
+}
+
+function PointsBadge({ fallback }: { fallback: number }) {
+  return (
+    <div className="text-right">
+      <p className="text-[12px] text-slate">Bilt Points</p>
+      <p className="text-[17px] font-semibold text-ink tnum">{fallback.toLocaleString()}</p>
+    </div>
+  );
+}
+
+function BenefitsSection() {
+  const general = memberBenefits.filter((o) => !nearbyOffers.some((n) => benefitFor([o], n.merchant)) && !benefitFor([o], home.merchant));
+  const places = memberBenefits.filter((o) => !general.includes(o));
+  return (
+    <section className="border-t border-rule px-5 py-6" aria-labelledby="benefits-title">
+      <h2 id="benefits-title" className="text-[14px] font-semibold">Your Bilt dining benefits</h2>
+      <ul className="mt-2 divide-y divide-rule">{general.map((o) => <BenefitItem key={o.title} offer={o} />)}</ul>
+      {places.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer list-none py-1.5 text-[12.5px] font-medium text-slate hover:text-ink">At places near you, {places.length}</summary>
+          <ul className="divide-y divide-rule">{places.map((o) => <BenefitItem key={o.title} offer={o} />)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function BenefitItem({ offer }: { offer: MemberOffer }) {
+  return (
+    <li className="py-2.5">
+      <p className="text-[13.5px] font-medium text-ink">{offer.title}</p>
+      {offer.description && <p className="mt-0.5 line-clamp-2 text-[13px] text-slate">{offer.description}</p>}
+      {offer.ends && <p className="mt-0.5 text-[12px] text-slate">{offer.ends}</p>}
+    </li>
+  );
+}
+
+function BenefitNote({ offer }: { offer: MemberOffer }) {
+  return (
+    <div className="mb-2 rounded-md p-3 ring-1 ring-ink ring-inset">
+      <p className="text-[12px] font-medium text-slate">Bilt benefit here too</p>
+      <p className="mt-0.5 text-[13.5px] font-semibold text-ink">{offer.title}</p>
+      {offer.description && <p className="mt-0.5 line-clamp-3 text-[12.5px] text-graphite">{offer.description}</p>}
+      {offer.ends && <p className="mt-1 text-[12px] text-slate">{offer.ends}. Paid with your Bilt Card.</p>}
+    </div>
   );
 }
 
@@ -377,13 +488,6 @@ function Stars({ rating }: { rating: number }) {
       {[1, 2, 3, 4, 5].map((i) => <Star key={i} className={cn('size-3', i <= rating ? 'fill-ink text-ink' : 'text-rule')} />)}
     </span>
   );
-}
-
-function ItemThumb({ photo, icon: Icon, small }: { photo?: string; icon: LucideIcon; small?: boolean }) {
-  const size = small ? 'size-9' : 'size-12';
-  return photo
-    ? <div className={cn(size, 'shrink-0 rounded-md bg-cover bg-center grayscale')} style={{ backgroundImage: `url(${photo})` }} aria-hidden />
-    : <div className={cn(size, 'grid shrink-0 place-items-center rounded-md bg-mist')} aria-hidden><Icon className={small ? 'size-4 text-fog' : 'size-5 text-fog'} strokeWidth={1.5} /></div>;
 }
 
 function Chip({ on, onClick, children, className }: { on: boolean; onClick: () => void; children: React.ReactNode; className?: string }) {

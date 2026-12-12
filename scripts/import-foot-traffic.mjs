@@ -29,7 +29,7 @@ const segments = await query('fwpa-qxaf', {
 });
 const weight = { 1: 1, 2: 0.72, 3: 0.42, 4: 0.24, 5: 0.12 };
 const streets = segments.flatMap(({ street, rank, the_geom }) => (the_geom?.coordinates ?? []).map((line) => ({
-  n: street, w: weight[rank] ?? 0.2, p: line.flatMap(project),
+  n: street, w: weight[rank] ?? 0.2, p: line.flatMap(project).map((v, i, all) => (i < 2 ? v : v - all[i - 2])),
 })));
 
 const rows = await query('ct66-47at', {
@@ -48,6 +48,7 @@ const curve = (days) => {
 
 await writeFile(new URL('traffic.json', out), JSON.stringify({
   sources: ['NYC DOT Pedestrian Mobility Plan Pedestrian Demand (fwpa-qxaf)', 'NYC DOT Bicycle and Pedestrian Counts (ct66-47at)'],
+  encoding: 'delta',
   hourly: { weekday: curve([1, 2, 3, 4, 5]), weekend: curve([0, 6]) },
   streets,
 }));

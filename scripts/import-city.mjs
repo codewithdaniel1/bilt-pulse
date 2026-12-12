@@ -10,6 +10,9 @@ const out = new URL('../web/src/data/city/', import.meta.url);
 const shop = { lat: Number(process.env.MERCHANT_LAT ?? 40.73061), lng: Number(process.env.MERCHANT_LNG ?? -73.99118) };
 const reach = 2100; // metres: the 1 mi offer radius plus a margin of street context
 
+// Store each ring as its first point plus differences: far fewer digits in the bundle.
+const delta = (ring) => ring.map((v, i) => (i < 2 ? v : v - ring[i - 2]));
+
 const meta = JSON.parse(await readFile(join(source, 'meta.json'), 'utf8'));
 const { origin, tileSize } = meta;
 const RAD = Math.PI / 180, R = 6378137;
@@ -25,10 +28,10 @@ for (let tx = Math.floor((x - reach) / tileSize); tx <= Math.floor((x + reach) /
     const cx = Math.max(tx * tileSize, Math.min(x, (tx + 1) * tileSize));
     const cz = Math.max(tz * tileSize, Math.min(z, (tz + 1) * tileSize));
     if (Math.hypot(cx - x, cz - z) > reach) continue;
-    const { b = [], s = [] } = JSON.parse(await readFile(join(source, 'tiles', `${key}.json`), 'utf8'));
-    tiles[key] = { b: b.map(({ h, p }) => ({ h, p })), s: s.map(([kind, width, points, lift]) => [kind, width, points, lift]) };
+    const { b = [] } = JSON.parse(await readFile(join(source, 'tiles', `${key}.json`), 'utf8'));
+    tiles[key] = { b: b.filter(({ h }) => h >= 30).map(({ h, p }) => ({ h, p: p.map((polygon) => polygon.map(delta)) })) }; // footprints and heights only; skip sheds under 3 m
   }
 }
-const body = JSON.stringify({ origin, tileSize, shop: { ...shop, x, z }, reach, tiles });
+const body = JSON.stringify({ origin, tileSize, shop: { ...shop, x, z }, reach, encoding: 'delta', tiles });
 await writeFile(new URL('city.json', out), body);
 console.log(`Imported ${Object.keys(tiles).length} tiles (${(body.length / 1e6).toFixed(1)} MB) around ${shop.lat}, ${shop.lng}.`);

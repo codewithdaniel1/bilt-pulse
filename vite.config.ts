@@ -13,7 +13,7 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./web/src', import.meta.url)) } },
   build: {
     outDir: '../public',
-    emptyOutDir: true,
+    emptyOutDir: false, // overwrite in place: the server keeps serving while a build runs
     modulePreload: false,
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 4000,
