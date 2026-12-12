@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
+import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
 import { openStore } from '../lib/pulse.mjs';
 import { readConfig } from '../server.mjs';
 
@@ -192,6 +192,23 @@ test('Member MCP reads the total Bilt Card limit and ignores available credit', 
   await assert.rejects(checkBiltCardLimit(session), /usable total credit limit/);
   creditLimit = '€6,200';
   await assert.rejects(checkBiltCardLimit(session), /usable total credit limit/);
+});
+
+test('staging checkout builds a cart from the approved item and a dummy customer ID', () => {
+  const input = {
+    orderId: 'sample-order',
+    origin: 'http://localhost:45454',
+    offer: { price: 900, product: { sku: 'test-coffee', name: 'Demo coffee' } },
+  };
+  const payload = buildStagingCheckoutRequest(input);
+  assert.deepEqual(Object.keys(payload).sort(), ['integratorCustomerId', 'lineItems', 'orderId', 'redirectOverrides']);
+  assert.equal(payload.integratorCustomerId, 'pulse_test_sample-order');
+  assert.deepEqual(payload.lineItems, [{
+    integratorSkuId: 'test-coffee', title: 'Demo coffee', lineItemType: 'PRODUCT',
+    quantity: 1, unitPriceCents: 900, amountCents: 900, currency: 'USD',
+  }]);
+  assert.equal(payload.redirectOverrides.paymentSuccess, 'http://localhost:45454/?view=customer&checkout=return');
+  assert.equal(buildStagingCheckoutRequest({ ...input, testCustomerId: 'sponsor-fixture' }).integratorCustomerId, 'sponsor-fixture');
 });
 
 test('staging checkout sends the same reservation idempotency key and reads status server-side', async () => {

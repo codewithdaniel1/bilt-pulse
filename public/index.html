@@ -55,7 +55,8 @@
             <div class="stats" aria-label="Current offer activity">
               <article class="stat"><span class="stat-icon stat-signal" aria-hidden="true">◉</span><div><span>Offer status</span><strong id="stat-status">Ready to launch</strong></div></article>
               <article class="stat"><span class="stat-icon" aria-hidden="true">◷</span><div><span>Reserved</span><strong id="stat-held">0</strong></div></article>
-              <article class="stat"><span class="stat-icon" id="stat-completed-icon" aria-hidden="true">✓</span><div><span id="stat-completed-label">Demo completions</span><strong id="stat-completed">0</strong></div></article>
+              <article class="stat"><span class="stat-icon" aria-hidden="true">＋</span><div><span>Available</span><strong id="stat-available">—</strong></div></article>
+              <article class="stat"><span class="stat-icon" aria-hidden="true">✓</span><div><span id="stat-completed-label">Demo checkouts</span><strong id="stat-completed">0</strong></div></article>
             </div>
 
             <div class="merchant-grid">
@@ -129,9 +130,10 @@
                   <div class="checkout-box" id="checkout-box" hidden>
                     <strong id="reservation-title">Offer reserved</strong>
                     <p id="reservation-detail"></p>
+                    <p id="staging-test-instructions" hidden>Use a Bilt test card and dummy contact details on the hosted page. <a href="https://developers.bilt.com/docs/#checkout-sdk/description/quick-start" target="_blank" rel="noopener noreferrer">Bilt test card details ↗</a></p>
                     <div class="action-row">
                       <button class="button button-primary" id="demo-checkout" hidden>Complete demo checkout</button>
-                      <button class="button button-primary" id="live-checkout" hidden>Continue to Bilt Checkout <span aria-hidden="true">↗</span></button>
+                      <button class="button button-primary" id="live-checkout" hidden>Open Bilt staging checkout <span aria-hidden="true">↗</span></button>
                       <button class="button button-light" id="refresh-checkout" hidden>Check checkout status</button>
                     </div>
                   </div>
