@@ -140,6 +140,38 @@ test('deleting a launch hides it from new customers and keeps existing orders an
   assert.ok(store.publish(launch));
 });
 
+test('reset clears demo offers, holds, and transactions and restores inventory without modifying staging', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pulse-reset-'));
+  const path = join(dir, 'pulse.sqlite');
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const demo = openStore(path, product, 'demo', () => startTime);
+  const staging = openStore(path, product, 'staging', () => startTime);
+  try {
+    const stagingOffer = staging.publish(launch);
+    const stagingClaim = staging.reserve(stagingOffer, 'test-customer', site);
+    const demoOffer = demo.publish({ ...launch, quantity: 2 });
+    const order = demo.reserve(demoOffer, 'buyer', site);
+    demo.completeDemo(order.id, 'buyer');
+    const held = demo.reserve(demoOffer, 'second-buyer', site);
+    assert.equal(demo.transactions('buyer').length, 1);
+
+    assert.throws(() => staging.resetDemo(), /only available in local demo mode/);
+    demo.resetDemo();
+    assert.equal(demo.merchantView(), null);
+    assert.deepEqual(demo.transactions('buyer'), []);
+    assert.throws(() => demo.readClaim(held.id, 'second-buyer'), /reservation not found/i);
+
+    const freshOffer = demo.publish({ ...launch, quantity: product.inventory });
+    assert.equal(demo.merchantView().id, freshOffer);
+    assert.equal(demo.merchantView().available, product.inventory);
+    assert.equal(staging.merchantView().id, stagingOffer);
+    assert.equal(staging.readClaim(stagingClaim.id, 'test-customer').claim.status, 'held');
+  } finally {
+    staging.close();
+    demo.close();
+  }
+});
+
 test('expired holds release capacity and expired offers reject new claims', (t) => {
   let now = startTime;
   const store = open(() => now);

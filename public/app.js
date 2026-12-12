@@ -20,6 +20,7 @@ let lastFixSent = 0;
 let bootstrapped = false;
 let editingOfferId = null;
 let deletingOfferId = null;
+let resettingDemoVersion = null;
 let memberOffers = null;
 let points = { phase: 'idle' };
 let pointsGeneration = 0;
@@ -363,7 +364,8 @@ function renderCustomer(data) {
 }
 
 function render(data, announce = false) {
-  const workspaceChanged = current?.sessionExpiresAt !== data.sessionExpiresAt || current?.mode !== data.mode;
+  const resetChanged = current && data.mode === 'demo' && current.demoResetVersion !== data.demoResetVersion;
+  const workspaceChanged = resetChanged || current?.sessionExpiresAt !== data.sessionExpiresAt || current?.mode !== data.mode;
   const previousClaim = current?.claim;
   const previousOffer = current?.offer?.id;
   if (current?.memberRevision !== data.memberRevision) {
@@ -381,7 +383,15 @@ function render(data, announce = false) {
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
   show(view, true);
-  if (view === 'merchant') renderMerchant(data);
+  show('reset-demo', view === 'merchant' && data.mode === 'demo' && data.merchantAccess);
+  if (view === 'merchant') {
+    if (resetChanged) {
+      $('publish').reset();
+      editingOfferId = null;
+      bootstrapped = false;
+    }
+    renderMerchant(data);
+  }
   else {
     renderCustomer(data);
     if (workspaceChanged) renderTransactions([], data.mode);
@@ -528,6 +538,19 @@ $('delete-dialog').addEventListener('close', () => {
   deletingOfferId = null;
   if (id && $('delete-dialog').returnValue === 'delete') {
     action('merchant/delete', { id }, 'Offer deleted successfully.', $('delete-offer'));
+  }
+});
+$('reset-demo').addEventListener('click', () => {
+  if (current?.mode !== 'demo' || !current.merchantAccess || busy) return;
+  resettingDemoVersion = current.demoResetVersion;
+  $('reset-demo-dialog').returnValue = '';
+  $('reset-demo-dialog').showModal();
+});
+$('reset-demo-dialog').addEventListener('close', () => {
+  const resetVersion = resettingDemoVersion;
+  resettingDemoVersion = null;
+  if (resetVersion !== null && $('reset-demo-dialog').returnValue === 'reset') {
+    action('merchant/reset-demo', { resetVersion }, 'Demo reset successfully.', $('reset-demo'));
   }
 });
 $('end-offer').addEventListener('click', (event) => action('merchant/end', { id: current.merchantOffer.id }, 'The offer has ended.', event.currentTarget));

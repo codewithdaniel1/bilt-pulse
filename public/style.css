@@ -67,8 +67,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .nav-item[aria-current="page"] .nav-icon { color: #abc7ff; }
 .nav-icon { display: grid; flex: 0 0 18px; height: 20px; place-items: center; font-size: 19px; line-height: 1; }
 .store-icon { font-size: 17px; }
+.sidebar-footer { margin-top: auto; }
 .sidebar-bottom {
-  display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: auto;
+  display: flex; align-items: center; gap: 10px; min-width: 0;
   padding: 17px 4px 0; border-top: 1px solid #303b4b;
 }
 .sidebar-bottom div:last-child { min-width: 0; }
@@ -115,6 +116,11 @@ p { color: var(--muted); font-size: 14px; line-height: 1.55; }
 .button-light:hover:enabled, a.button-light:hover { background: var(--soft); border-color: #a8bbdc; }
 .button-quiet { background: transparent; color: #2e4b77; }
 .button-quiet:hover:enabled, a.button-quiet:hover { background: var(--soft); color: var(--navy); }
+.button.sidebar-reset {
+  justify-content: flex-start; width: 100%; min-height: 34px; margin-top: 12px;
+  color: #c8d5e8; border-color: #3a4a63; background: transparent;
+}
+.button.sidebar-reset:hover:enabled { color: var(--white); background: #27354c; }
 .button-danger { background: #a23f38; color: var(--white); }
 .button-danger:hover:enabled { background: #873129; }
 .preview-link { white-space: nowrap; }
@@ -198,13 +204,13 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
 .preview-panel .button-quiet:hover:enabled, .customer-offer a.button-quiet:hover { background: #2d3d58; color: var(--white); }
 .offer-actions { margin-top: 12px; }
 .preview-panel .delete-offer { color: #ffd9d5; }
-.delete-dialog {
+.confirm-dialog {
   width: min(410px, calc(100% - 36px)); padding: 23px; border: 1px solid var(--line);
   border-radius: var(--radius); background: var(--white); color: var(--ink);
 }
-.delete-dialog::backdrop { background: rgba(16, 23, 36, .62); }
-.delete-dialog p { margin: 8px 0 18px; }
-.delete-dialog .action-row { justify-content: flex-end; }
+.confirm-dialog::backdrop { background: rgba(16, 23, 36, .62); }
+.confirm-dialog p { margin: 8px 0 18px; }
+.confirm-dialog .action-row { justify-content: flex-end; }
 .reconcile-button { margin-top: 10px; }
 
 .customer-tools { display: grid; gap: 16px; }
@@ -292,12 +298,14 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
 @media (max-width: 880px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
-    position: static; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px;
+    position: static; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px;
     height: auto; padding: 10px var(--gutter);
   }
   .wordmark { padding: 0; white-space: nowrap; }
-  .sidebar nav { display: flex; gap: 4px; margin: 0; }
+  .sidebar nav { display: flex; justify-content: flex-end; gap: 4px; margin: 0; }
+  .sidebar-footer { display: contents; }
   .sidebar-bottom { display: none; }
+  .button.sidebar-reset { grid-column: 1 / -1; justify-self: end; width: auto; margin-top: 0; }
   .topbar { min-height: 47px; }
   main { padding-top: 28px; }
 }
