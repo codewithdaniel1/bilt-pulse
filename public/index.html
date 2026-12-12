@@ -61,7 +61,7 @@
 
             <div class="merchant-grid">
               <form id="publish" class="panel offer-builder">
-                <div class="panel-title"><h2>Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>Juniper Coffee</span>.</p></div>
+                <div class="panel-title"><h2 id="publish-heading">Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>Juniper Coffee</span>.</p></div>
                 <div class="field">
                   <label for="trigger">What’s happening at your shop?</label>
                   <select id="trigger" name="trigger"><option>Slow foot traffic</option><option>Extra inventory</option><option>Open capacity</option></select>
@@ -73,8 +73,9 @@
                   <div class="field"><label for="radius">Offer radius</label><select id="radius" name="radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select></div>
                 </div>
                 <div class="margin-line"><span>Contribution per item</span><strong id="contribution">$4.50</strong></div>
-                <button class="button button-primary publish-button" id="publish-button">Approve &amp; launch <span aria-hidden="true">↗</span></button>
+                <button class="button button-primary publish-button" id="publish-button"><span id="publish-action">Approve &amp; launch</span> <span aria-hidden="true">↗</span></button>
                 <p class="field-note" id="publish-note">The offer goes to nearby customers who enabled discovery.</p>
+                <button class="button button-quiet cancel-edit" id="cancel-edit" type="button" hidden>Cancel edit</button>
               </form>
 
               <article class="panel preview-panel" aria-labelledby="preview-title">
@@ -90,13 +91,27 @@
                   </div>
                   <div class="active-controls" id="active-controls" hidden>
                     <span id="remaining"></span>
+                  </div>
+                  <div class="offer-actions action-row" id="offer-actions" hidden>
+                    <button class="button button-light" type="button" id="edit-offer">Edit offer</button>
                     <button class="button button-quiet" type="button" id="end-offer">End offer</button>
+                    <button class="button button-quiet delete-offer" type="button" id="delete-offer">Delete offer</button>
                   </div>
                   <button class="button button-light reconcile-button" id="reconcile" hidden>Check pending checkouts</button>
                 </div>
               </article>
             </div>
           </div>
+          <dialog class="delete-dialog" id="delete-dialog" aria-labelledby="delete-title">
+            <form method="dialog">
+              <h2 id="delete-title">Delete this offer?</h2>
+              <p>The offer will stop appearing to new customers. Existing reservations and transactions will be kept.</p>
+              <div class="action-row">
+                <button class="button button-light" value="cancel" autofocus>Cancel</button>
+                <button class="button button-danger" value="delete">Delete offer</button>
+              </div>
+            </form>
+          </dialog>
         </section>
 
         <section id="customer" aria-labelledby="customer-title" hidden>

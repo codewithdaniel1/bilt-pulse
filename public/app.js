@@ -18,6 +18,8 @@ let generation = 0;
 let lastFix;
 let lastFixSent = 0;
 let bootstrapped = false;
+let editingOfferId = null;
+let deletingOfferId = null;
 let memberOffers = null;
 let points = { phase: 'idle' };
 let pointsGeneration = 0;
@@ -28,11 +30,17 @@ let renderedMerchant;
 let autoVerified = false;
 let stopRequested = false;
 let transactionRequest = 0;
+let feedbackTimeout;
 
 function feedback(message, error = false) {
+  clearTimeout(feedbackTimeout);
   write('feedback', message);
   $('feedback').dataset.error = error;
+  $('feedback').classList.toggle('merchant-feedback', view === 'merchant');
   show('feedback', Boolean(message));
+  if (view === 'merchant' && message && !error) {
+    feedbackTimeout = setTimeout(() => feedback(''), 6500);
+  }
 }
 
 async function api(path, body) {
@@ -53,33 +61,54 @@ function setPill(id, text, live) {
 function updateDraft() {
   if (!current?.merchantAccess) return;
   const { product, merchantOffer } = current;
+  if (editingOfferId && editingOfferId !== merchantOffer?.id) editingOfferId = null;
+  const editing = Boolean(editingOfferId);
   const active = merchantOffer?.status === 'live';
+  const existingPreview = merchantOffer && !editing;
   const draftDiscount = Number($('discount').value);
   const draftPrice = product.price - Math.round(product.price * draftDiscount / 100);
   const contribution = draftPrice - product.cost;
   const validMargin = contribution >= product.minimumContribution && draftPrice > 0;
-  const locked = active || merchantOffer?.held > 0;
-  const displayOffer = active ? merchantOffer : {
+  const locked = active && !editing;
+  const displayOffer = existingPreview ? merchantOffer : {
     name: product.name, original: product.price, price: draftPrice,
-    radius: Number($('radius').value),
+    radius: Number($('radius').value), minutes: Number($('minutes').value),
   };
+  $('publish').querySelectorAll('input, select').forEach((field) => { field.disabled = locked; });
   $('contribution').parentElement.classList.toggle('invalid', !validMargin);
   write('contribution', money(contribution));
   write('preview-name', displayOffer.name);
   write('preview-price', money(displayOffer.price));
   write('preview-original', money(displayOffer.original));
   show('preview-original', displayOffer.price !== displayOffer.original);
-  write('preview-time', active ? `${remaining(displayOffer.expires)} min left` : `${$('minutes').value} min`);
+  write('preview-time', existingPreview && active ? `${remaining(displayOffer.expires)} min left` : `${displayOffer.minutes} min`);
   write('preview-radius', `${displayOffer.radius} mi radius`);
-  setPill('preview-status', active ? 'Live now' : 'Draft', active);
-  write('preview-title', active ? 'Current offer' : 'Offer preview');
-  show('active-controls', active);
-  if (active) write('remaining', `${merchantOffer.available} of ${merchantOffer.quantity} available`);
+  setPill('preview-status', existingPreview ? labels[merchantOffer.status] : 'Draft', Boolean(existingPreview && active));
+  write('preview-title', existingPreview ? (active ? 'Current offer' : 'Last offer') : 'Offer preview');
+  show('active-controls', active && !editing);
+  if (active && !editing) write('remaining', `${merchantOffer.available} of ${merchantOffer.quantity} available`);
+  show('offer-actions', Boolean(existingPreview));
+  show('end-offer', active);
+  show('cancel-edit', editing);
+  write('publish-heading', editing ? 'Edit offer' : 'Launch an offer');
+  write('publish-action', editing ? 'Relaunch offer' : 'Approve & launch');
   $('publish-button').disabled = locked || !validMargin || busy;
   write('publish-note', locked
-    ? (active ? 'End the current offer before launching another.' : 'This offer still has an open reservation.')
+    ? 'Choose Edit offer to update the live launch.'
     : !validMargin ? `Minimum contribution is ${money(product.minimumContribution)} per item.`
-      : 'The offer goes to nearby customers who enabled discovery.');
+      : editing ? 'Updated terms apply to new reservations.'
+        : 'The offer goes to nearby customers who enabled discovery.');
+}
+
+function copyOfferToDraft(offer) {
+  $('trigger').value = offer.trigger;
+  $('discount').value = offer.discount;
+  $('quantity').value = offer.quantity;
+  if (!Array.from($('minutes').options).some((option) => Number(option.value) === offer.minutes)) {
+    $('minutes').add(new Option(`${offer.minutes} minutes`, String(offer.minutes)));
+  }
+  $('minutes').value = String(offer.minutes);
+  $('radius').value = String(offer.radius);
 }
 
 function renderMerchant(data) {
@@ -364,9 +393,8 @@ function render(data, announce = false) {
   else {
     renderCustomer(data);
     if (workspaceChanged) renderTransactions([], data.mode);
-    const completed = data.claim?.status === 'completed'
-      && (previousClaim?.status !== 'completed' || data.claim.id !== previousClaim.id);
-    if (workspaceChanged || completed) void loadTransactions();
+    const claimChanged = data.claim?.status !== previousClaim?.status || data.claim?.id !== previousClaim?.id;
+    if (workspaceChanged || claimChanged) void loadTransactions();
     if (announce && data.offer && data.offer.id !== previousOffer && !data.claim) feedback('A nearby offer is now available.');
   }
 }
@@ -385,6 +413,9 @@ async function action(path, body, message = '', button) {
     if (data.redirect) location.assign(data.redirect);
     if (path === 'checkout/open' && !data.redirect && data.claim?.status === 'checkout') {
       feedback('This checkout is already open. Finish it or check its status.');
+    }
+    if (path === 'checkout/status' && data.checkoutStatus === 'completed' && data.claim?.status !== 'completed') {
+      feedback('Bilt test checkout verified. See Transactions.');
     }
     return data;
   } catch (error) {
@@ -472,10 +503,40 @@ $('access').addEventListener('submit', (event) => {
 $('publish').addEventListener('input', updateDraft);
 $('publish').addEventListener('submit', (event) => {
   event.preventDefault();
-  action('merchant/publish', {
+  const id = editingOfferId;
+  action(id ? 'merchant/relaunch' : 'merchant/publish', {
+    ...(id ? { id } : {}),
     trigger: $('trigger').value, discount: Number($('discount').value), quantity: Number($('quantity').value),
     minutes: Number($('minutes').value), radius: Number($('radius').value),
-  }, 'Your offer is live.', event.submitter);
+  }, id ? 'Offer relaunched successfully.' : 'Offer launched successfully.', event.submitter);
+});
+$('edit-offer').addEventListener('click', () => {
+  const offer = current?.merchantOffer;
+  if (!offer || busy) return;
+  editingOfferId = offer.id;
+  copyOfferToDraft(offer);
+  updateDraft();
+  $('trigger').focus();
+});
+$('cancel-edit').addEventListener('click', () => {
+  const offer = current?.merchantOffer;
+  if (offer) copyOfferToDraft(offer);
+  editingOfferId = null;
+  updateDraft();
+  $('edit-offer').focus();
+});
+$('delete-offer').addEventListener('click', () => {
+  if (!current?.merchantOffer || busy) return;
+  deletingOfferId = current.merchantOffer.id;
+  $('delete-dialog').returnValue = '';
+  $('delete-dialog').showModal();
+});
+$('delete-dialog').addEventListener('close', () => {
+  const id = deletingOfferId;
+  deletingOfferId = null;
+  if (id && $('delete-dialog').returnValue === 'delete') {
+    action('merchant/delete', { id }, 'Offer deleted successfully.', $('delete-offer'));
+  }
 });
 $('end-offer').addEventListener('click', (event) => action('merchant/end', { id: current.merchantOffer.id }, 'The offer has ended.', event.currentTarget));
 $('reconcile').addEventListener('click', async (event) => {
@@ -502,7 +563,7 @@ document.querySelectorAll('[data-location]').forEach((button) => {
   button.addEventListener('click', () => selectedFixture(button.dataset.location));
 });
 $('claim').addEventListener('click', (event) => action('claims', { id: current.offer.id }, 'Your offer is reserved.', event.currentTarget));
-$('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, '', event.currentTarget));
+$('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, 'Demo checkout complete.', event.currentTarget));
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
 $('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
 $('refresh-points').addEventListener('click', loadPoints);
@@ -512,8 +573,8 @@ $('disconnect-bilt').addEventListener('click', (event) => action('member/disconn
 $('live-checkout').addEventListener('click', (event) => action('checkout/open', { id: current.claim.id }, '', event.currentTarget));
 $('refresh-checkout').addEventListener('click', async (event) => {
   const result = await action('checkout/status', { id: current.claim.id }, '', event.currentTarget);
-  if (result && !result.claim) feedback('The checkout was closed and its reservation released.');
-  else if (result?.claim?.status === 'checkout') feedback('Bilt still shows this checkout as pending.');
+  if (result?.checkoutStatus === 'released') feedback('The checkout was closed and its reservation released.');
+  else if (result?.checkoutStatus === 'checkout') feedback('Bilt still shows this checkout as pending.');
 });
 
 if (parameters.get('bilt') === 'error') feedback('Bilt sign-in did not complete. Try connecting again.', true);
