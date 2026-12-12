@@ -1,6 +1,5 @@
 import { Toast } from '@/components/ui/toast';
 import { dismiss, useToast } from '@/lib/toast';
-import { home } from '@/data/merchants';
 import { cn } from '@/lib/utils';
 import { MerchantView } from '@/views/MerchantView';
 import { CustomerView } from '@/views/CustomerView';
@@ -42,7 +41,6 @@ export function App() {
             </a>
           ))}
         </nav>
-        {view === 'merchant' && <span className="ml-auto hidden text-[13px] text-slate sm:block">{home.merchant}, {home.address}</span>}
       </header>
       <main className="min-h-0 min-w-0 flex-1 lg:overflow-hidden">
         {view === 'merchant' ? <MerchantView /> : <CustomerView />}

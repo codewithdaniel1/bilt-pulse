@@ -1,0 +1,82 @@
+// Client for the Pulse server. Each merchant workspace is addressed with ?merchant=<id>; the
+// views poll /api/state for the workspaces they show and post actions through `act`.
+import { useEffect, useSyncExternalStore } from 'react';
+
+export type ServerOffer = {
+  id: string; merchant: string; name: string; sku: string; trigger: string; discount: number;
+  price: number; original: number; quantity: number; available: number; held?: number; completed?: number;
+  radius: number; expires: number; status: 'live' | 'ended' | 'expired' | 'sold_out';
+};
+export type MenuEntry = { sku: string; name: string; category: string; price: number; cost: number; minimumContribution: number; inventory: number; maxDiscount: number };
+export type MerchantLocation = { id: string; name: string; address: string; neighborhood?: string; lat: number; lng: number; mapUrl?: string; logo?: string; gpsSource?: string };
+export type ServerState = {
+  mode: 'demo' | 'staging'; memberEnabled: boolean; merchantAccess: boolean; merchantNeedsCode: boolean;
+  demoResetVersion: string | null; merchantId: string; merchants: { id: string; name: string }[];
+  merchantLocation: MerchantLocation | null; menu: MenuEntry[];
+  merchantOffers: ServerOffer[];
+  merchantAnalytics: { reserved: number; completed: number; sales: number; liveOffers: number; items: { name: string; orders: number; sales: number }[] } | null;
+  demoCustomers?: { id: number; lat: number; lng: number; distanceMiles: number }[];
+  discovery: { source: 'gps' | 'hq' | 'nearby' | 'far'; radius: number } | null;
+  demoDiscoveryOff: boolean;
+  customerOffers: ServerOffer[];
+  claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean } | null;
+  memberConnected: boolean;
+};
+export type ServerTransaction = { merchant: string; item: string; amount: number; completedAt: number | null };
+
+const query = (merchant?: string) => (merchant ? `?merchant=${encodeURIComponent(merchant)}` : '');
+
+export async function request<T>(path: string, body?: unknown, merchant?: string): Promise<T> {
+  const response = await fetch(`/api/${path}${query(merchant)}`, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Bilt Pulse is not responding. Try again.');
+  return data as T;
+}
+
+// One cache entry per workspace ('' = the server's primary workspace).
+const states = new Map<string, ServerState>();
+let offline = false;
+let version = 0;
+const listeners = new Set<() => void>();
+const emit = () => { version++; listeners.forEach((l) => l()); };
+
+export async function refresh(merchant = '') {
+  try {
+    const data = await request<ServerState>('state', undefined, merchant || undefined);
+    states.set(merchant, data);
+    if (!merchant) states.set(data.merchantId, data);
+    offline = false;
+  } catch {
+    offline = true;
+  }
+  emit();
+}
+
+/** Post an action to a workspace, then refresh it. Returns the server's response. */
+export async function act<T = ServerState & Record<string, unknown>>(path: string, body: unknown, merchant = ''): Promise<T> {
+  const data = await request<T>(path, body, merchant || undefined);
+  if (data && typeof data === 'object' && 'merchantId' in (data as object)) {
+    states.set(merchant, data as unknown as ServerState);
+    states.set((data as unknown as ServerState).merchantId, data as unknown as ServerState);
+    emit();
+  } else {
+    void refresh(merchant);
+  }
+  return data;
+}
+
+/** Subscribe to workspaces and keep them fresh while the tab is visible. */
+export function useServer(merchants: string[], every = 2500) {
+  const key = merchants.join('|');
+  useEffect(() => {
+    const run = () => { if (!document.hidden) merchants.forEach((m) => void refresh(m)); };
+    run();
+    const timer = setInterval(run, every);
+    document.addEventListener('visibilitychange', run);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', run); };
+  }, [key, every]); // eslint-disable-line react-hooks/exhaustive-deps
+  useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => version);
+  return { get: (merchant = '') => states.get(merchant) ?? null, offline };
+}
