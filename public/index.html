@@ -132,6 +132,21 @@
                 </div>
               </article>
             </div>
+            <section class="panel merchant-analytics" id="merchant-analytics" aria-labelledby="analytics-title" hidden>
+              <div class="discovery-heading">
+                <h2 id="analytics-title">Offer analytics</h2>
+                <span class="pill" id="analytics-mode"></span>
+              </div>
+              <dl class="analytics-totals">
+                <div><dt>Live offers</dt><dd id="analytics-live">0</dd></div>
+                <div><dt>Active reservations</dt><dd id="analytics-reserved">0</dd></div>
+                <div><dt>Completed checkouts</dt><dd id="analytics-completed">0</dd></div>
+                <div><dt id="analytics-sales-label">Simulated sales</dt><dd id="analytics-sales">$0.00</dd></div>
+              </dl>
+              <h3 class="analytics-items-title">Top items by checkouts</h3>
+              <p id="analytics-empty">Completed checkouts will appear here.</p>
+              <ol class="analytics-items" id="analytics-items"></ol>
+            </section>
           </div>
           <dialog class="confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">
             <form method="dialog">

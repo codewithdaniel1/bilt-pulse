@@ -176,6 +176,7 @@ export function createPulseServer(config, services = {}) {
   function state(session, selectedOfferId) {
     if (session.location?.updated + locationLifetime <= Date.now()) delete session.location;
     const customer = store.customerView(session.customer, session.location, selectedOfferId);
+    const merchantOffers = session.merchant ? store.merchantOffers() : [];
     return {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
       demoResetVersion: mode === 'demo' ? demoResetVersion : null,
@@ -190,7 +191,11 @@ export function createPulseServer(config, services = {}) {
         sku, name, category, price, cost, minimumContribution, inventory, maxDiscount,
       })) : [],
       merchantOffer: session.merchant ? safeOffer(store.merchantView(), true) : null,
-      merchantOffers: session.merchant ? store.merchantOffers().map((offer) => safeOffer(offer, true)) : [],
+      merchantOffers: merchantOffers.map((offer) => safeOffer(offer, true)),
+      merchantAnalytics: session.merchant ? {
+        ...store.analytics(),
+        liveOffers: merchantOffers.filter((offer) => offer.status === 'live').length,
+      } : null,
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
       discovery: session.location ? { source: session.location.source, radius: session.location.radius } : null,
       offer: safeOffer(customer.offer),

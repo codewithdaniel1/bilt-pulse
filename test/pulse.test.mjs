@@ -174,6 +174,8 @@ test('multiple active offers can be selected and managed independently within st
   assert.deepEqual(store.customerView('buyer', site).offers.map((offer) => offer.id), [second, first]);
   assert.equal(store.customerView('buyer', site, first).offer.id, first);
   const hold = store.reserve(first, 'buyer', site);
+  assert.equal(store.analytics().reserved, 1);
+  assert.equal(store.analytics().sales, 0);
   const revised = store.publish({ ...launch, quantity: 9 }, first);
   assert.equal(store.customerView('buyer', site, second).claim.id, hold.id);
   assert.deepEqual(store.customerView('new-buyer', site).offers.map((offer) => offer.id), [revised, second]);
@@ -181,6 +183,13 @@ test('multiple active offers can be selected and managed independently within st
   assert.deepEqual(store.customerView('new-buyer', site).offers.map((offer) => offer.id), [second]);
   store.completeDemo(hold.id, 'buyer');
   assert.equal(store.customerView('buyer', site, first).claim.status, 'completed');
+  const analytics = store.analytics();
+  assert.equal(analytics.reserved, 0);
+  assert.equal(analytics.completed, 1);
+  assert.equal(analytics.sales, 900);
+  assert.deepEqual(analytics.items.map((row) => ({ ...row })), [
+    { name: product.name, orders: 1, sales: 900 },
+  ]);
 });
 
 test('reset clears demo offers, holds, and transactions and restores inventory without modifying staging', (t) => {
