@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { Footprints, MapPin, Search, Timer, UserRound, X } from 'lucide-react';
 import { Shape, Vector2, DoubleSide } from 'three';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
+import { DistanceSlider } from '@/components/ui/distance-slider';
 import harborLand from '@/data/city/ny-harbor-land.json';
 import { distance, MILE, toScene } from '@/lib/geo';
 import { walkingRoute, walkMinutesFrom } from '@/lib/route';
-import { intensity, type DayType } from '@/lib/traffic';
+import { intensity, streets, type DayType } from '@/lib/traffic';
 import { useNow } from '@/lib/useNow';
 import './styles.css';
 
@@ -43,6 +44,13 @@ const clock = new Intl.DateTimeFormat('en-US', {
 });
 const hourLabel = new Intl.DateTimeFormat('en-US', { hour: 'numeric', timeZone: 'UTC' });
 const radiusLabel = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const offerAreas = [
+  { miles: 0.25, name: 'Nearby', label: '¼ mi' },
+  { miles: 0.5, name: 'Neighborhood', label: '½ mi' },
+  { miles: 1, name: 'Wider area', label: '1 mi' },
+];
+const nearestOfferArea = (miles: number) => offerAreas.reduce((best, area) =>
+  Math.abs(area.miles - miles) < Math.abs(best.miles - miles) ? area : best);
 const mapControl = 'pointer-events-auto rounded-md bg-paper px-3 py-2 text-[13px] font-semibold text-graphite shadow-lift';
 const layerButton = 'flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-semibold text-graphite hover:text-ink aria-pressed:bg-ink aria-pressed:text-paper';
 const pinLabels: Record<string, string> = {
@@ -60,8 +68,10 @@ function markerGroups(state: MapState, centre: [number, number], metres: number,
   const groups = new Map<string, Listing[]>();
   for (const listing of mapped.values()) {
     const { lat, lng } = listing.location;
+    const position = toScene(lat, lng);
+    if (distance(centre, position) > metres) continue;
     // The wide overview groups crowded areas. The local map stacks only shared address pins.
-    const key = wide ? toScene(lat, lng).map((metre) => Math.floor(metre / 750)).join(',')
+    const key = wide ? position.map((metre) => Math.floor(metre / 750)).join(',')
       : `${lat.toFixed(5)},${lng.toFixed(5)}`;
     const neighbors = groups.get(key) ?? [];
     if (listing.id === merchant?.id) neighbors.unshift(listing);
@@ -87,6 +97,20 @@ function HarborGround() {
   );
 }
 
+/** David's walking-time estimate uses the median mapped street point at the edge of the ring. */
+function minutesToEdge(centre: [number, number], radius: number, walkField: Float32Array[]) {
+  const times: number[] = [];
+  streets.forEach(({ points }, index) => {
+    const streetTimes = walkField[index];
+    for (let i = 0; i < points.length; i += 2) {
+      const metres = Math.hypot(points[i] - centre[0], points[i + 1] - centre[1]);
+      if (Math.abs(metres - radius) < 60 && streetTimes[i / 2] < 90) times.push(streetTimes[i / 2]);
+    }
+  });
+  times.sort((a, b) => a - b);
+  return Math.max(1, Math.round(times[Math.floor(times.length / 2)] ?? radius / 80));
+}
+
 function MerchantMap({ state }: { state: MapState }) {
   const [layer, setLayer] = useState<'traffic' | 'walk'>('traffic');
   const [showCustomers, setShowCustomers] = useState(true);
@@ -103,35 +127,52 @@ function MerchantMap({ state }: { state: MapState }) {
   const metres = dragRadius ?? state.radius * MILE;
   const inside = useMemo(() => state.customers.filter(({ distanceMiles }) => distanceMiles * MILE <= metres), [state.customers, metres]);
   const customers = useMemo(() => inside.map(({ lat, lng }) => toScene(lat, lng)), [inside]);
-  const walkTimes = useMemo(() => layer === 'walk' && centre ? walkMinutesFrom(centre, walkLevel) : null, [layer, centre, walkLevel]);
+  const walkField = useMemo(() => centre ? walkMinutesFrom(centre, walkLevel) : null, [centre, walkLevel]);
+  const edgeMinutes = useMemo(() => centre && walkField ? minutesToEdge(centre, metres, walkField) : null, [centre, metres, walkField]);
   if (!centre) return <p className="p-4 text-sm">Merchant location is unavailable.</p>;
 
-  function commitRadius(meters: number) {
-    const selected = [0.25, 0.5, 1].reduce((nearest, radius) =>
-      Math.abs(radius * MILE - meters) < Math.abs(nearest * MILE - meters) ? radius : nearest);
+  const miles = metres / MILE;
+  const nearest = nearestOfferArea(miles);
+
+  function commitRadius(radius: number) {
     setDragRadius(null);
-    window.parent.postMessage({ type: 'pulse:map-radius', radius: selected }, location.origin);
+    window.parent.postMessage({ type: 'pulse:map-radius', radius }, location.origin);
   }
 
   return (
-    <CityMap className="relative h-dvh" ringCenter={centre} radius={metres} radiusLabel={`${radiusLabel.format(metres / MILE)} mi`}
+    <CityMap className="relative h-dvh" ringCenter={centre} radius={metres} maxRadiusMiles={1}
+      radiusLabel={`${radiusLabel.format(miles)} mi · ${edgeMinutes} min walk`}
       onRadiusChange={state.editable ? setDragRadius : undefined}
-      onRadiusCommit={state.editable ? commitRadius : undefined}
-      traffic={layer === 'traffic' ? { day, hour } : null} walkTimes={walkTimes}
+      onRadiusCommit={state.editable ? (meters) => commitRadius(nearestOfferArea(meters / MILE).miles) : undefined}
+      traffic={layer === 'traffic' ? { day, hour } : null} walkTimes={layer === 'walk' ? walkField : null}
       customers={showCustomers ? customers : []} live={state.live}>
-      <div className="pointer-events-none absolute inset-x-3 top-3 z-50 flex flex-wrap items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
-        {state.simulated && <button type="button" aria-pressed={showCustomers} aria-label="Show simulated customers"
-          onClick={() => setShowCustomers((value) => !value)}
-          className={`${mapControl} flex items-center gap-2 text-left`}>
-          <span aria-hidden className={`grid size-6 place-items-center rounded-full ring-1 ${showCustomers ? 'bg-paper text-ink ring-ink' : 'bg-mist text-fog ring-rule'}`}>
-            <UserRound className="size-3.5" strokeWidth={2.5} />
-          </span>
-          <span><strong>{inside.length}</strong> simulated {inside.length === 1 ? 'customer' : 'customers'}<span className="block text-[11px] font-normal text-slate">{showCustomers ? 'Inside the offer radius' : 'Markers hidden'}</span></span>
-        </button>}
-        <div className="pointer-events-auto flex flex-wrap gap-1 rounded-md bg-paper p-1 shadow-lift" role="group" aria-label="Map layers">
-          <button className={layerButton} type="button" aria-pressed={layer === 'walk'} onClick={() => setLayer('walk')}><Timer aria-hidden className="size-4" />Walk times</button>
-          <button className={layerButton} type="button" aria-pressed={layer === 'traffic'} onClick={() => setLayer('traffic')}><Footprints aria-hidden className="size-4" />Busy streets</button>
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-50 grid gap-2 sm:inset-x-4 sm:top-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          {state.simulated && (
+            <button type="button" aria-pressed={showCustomers} aria-label="Show simulated customers"
+              onClick={() => setShowCustomers((value) => !value)}
+              className={`${mapControl} flex items-center gap-2 text-left`}>
+              <span aria-hidden className={`grid size-6 place-items-center rounded-full ring-1 ${showCustomers ? 'bg-paper text-ink ring-ink' : 'bg-mist text-fog ring-rule'}`}>
+                <UserRound className="size-3.5" strokeWidth={2.5} />
+              </span>
+              <span><strong>{inside.length}</strong> simulated {inside.length === 1 ? 'customer' : 'customers'}<span className="block text-[11px] font-normal text-slate">{showCustomers ? 'Inside the offer radius' : 'Markers hidden'}</span></span>
+            </button>
+          )}
+          <div className="pointer-events-auto flex flex-wrap gap-1 rounded-md bg-paper p-1 shadow-lift" role="group" aria-label="Map layers">
+            <button className={layerButton} type="button" aria-pressed={layer === 'walk'} onClick={() => setLayer('walk')}><Timer aria-hidden className="size-4" />Walk times</button>
+            <button className={layerButton} type="button" aria-pressed={layer === 'traffic'} onClick={() => setLayer('traffic')}><Footprints aria-hidden className="size-4" />Busy streets</button>
+          </div>
         </div>
+        {state.editable && (
+          <div className="pointer-events-auto grid w-full max-w-sm grid-cols-3 gap-1 rounded-md bg-paper p-1 shadow-lift" role="group" aria-label="Offer map radius">
+            {offerAreas.map(({ miles, name, label }) => (
+              <button key={miles} type="button" aria-pressed={nearest.miles === miles} onClick={() => commitRadius(miles)}
+                className={`${layerButton} flex-col justify-center gap-0 px-1 py-1`}>
+                <span>{name}</span><span className="font-normal">{label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {layer === 'traffic' && (
         <label className={`${mapControl} absolute inset-x-3 bottom-3 z-50 flex flex-wrap items-center gap-2 sm:inset-x-4 sm:bottom-4`}>
@@ -149,17 +190,22 @@ function CustomerMap({ state }: { state: MapState }) {
   const [showTraffic, setShowTraffic] = useState(true);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [mapRadii, setMapRadii] = useState<Partial<Record<Region, number>>>({});
+  const [dragRadius, setDragRadius] = useState<number | null>(null);
   const now = useNow(60_000);
   const time = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]));
   const day: DayType = time.weekday === 'Sun' || time.weekday === 'Sat' ? 'weekend' : 'weekday';
   const hour = Number(time.hour) + Number(time.minute) / 60;
   const walkLevel = Math.round(intensity(day, hour) * 20) / 20;
   const wide = state.region === 'bilt-hq';
-  const focus = state.area ?? state.customer ?? state.merchant;
+  const maxMiles = wide ? 5 : 1.5;
+  const miles = mapRadii[state.region] ?? (wide ? 5 : state.radius);
+  const focus = (wide ? state.area ?? state.customer : state.customer ?? state.area) ?? state.merchant;
   const centre = useMemo(() => focus && toScene(focus.lat, focus.lng), [focus]);
-  const metres = state.area?.radiusMeters ?? (wide ? 5 * MILE : state.radius * MILE);
-  const groups = useMemo(() => centre ? markerGroups(state, centre, metres, wide) : new Map<string, Listing[]>(),
-    [state, centre, metres, wide]);
+  const metres = dragRadius ?? miles * MILE;
+  const clustered = wide && metres > 1.5 * MILE;
+  const groups = useMemo(() => centre ? markerGroups(state, centre, metres, clustered) : new Map<string, Listing[]>(),
+    [state, centre, metres, clustered]);
   const choices = useMemo(() => [...groups].flatMap(([pin, items]) => items.map((item) => ({ pin, item })))
     .sort((a, b) => a.item.name.localeCompare(b.item.name)), [groups]);
   const matches = choices.filter(({ item }) => `${item.name} ${item.address ?? ''} ${item.cuisine ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
@@ -177,19 +223,26 @@ function CustomerMap({ state }: { state: MapState }) {
     const first = (active && listing) || items[0];
     return {
       id, position: toScene(first.location.lat, first.location.lng),
-      title: wide && items.length > 1 && !active ? String(items.length) + ' merchants' : first.name,
-      detail: !wide && items.length > 1 ? `+${items.length - 1}` : '',
-      logo: wide && items.length > 1 && !active ? undefined : first.logo ?? undefined,
+      title: clustered && items.length > 1 && !active ? String(items.length) + ' merchants' : first.name,
+      detail: !clustered && items.length > 1 ? `+${items.length - 1}` : '',
+      logo: clustered && items.length > 1 && !active ? undefined : first.logo ?? undefined,
       active: active || (!selected && first.id === state.merchant?.id),
     };
-  }), [groups, listing, selected, state.merchant?.id, wide]);
+  }), [groups, listing, selected, state.merchant?.id, clustered]);
 
   if (!centre) return <p className="p-4 text-sm">Loading neighborhood map…</p>;
   const walkingMinutes = walk ? Math.max(1, Math.round(walk.seconds / 60)) : null;
 
+  function setMapRadius(value: number) {
+    setDragRadius(null);
+    setMapRadii((current) => ({ ...current, [state.region]: value }));
+  }
+
   return (
     <CityMap className={`relative h-dvh ${wide ? 'map-overview' : ''}`}
       ringCenter={centre} radius={metres} radiusLabel={`${radiusLabel.format(metres / MILE)} mi`}
+      maxRadiusMiles={maxMiles} onRadiusChange={setDragRadius}
+      onRadiusCommit={(meters) => setMapRadius(Math.round(meters / MILE * 20) / 20)}
       maxZoomOut={wide ? 30_000 : 6500} ground={wide ? <HarborGround /> : undefined}
       you={start} traffic={showTraffic && !wide ? { day, hour } : null}
       markers={markers} route={listing ? walk?.points : undefined}
@@ -203,6 +256,7 @@ function CustomerMap({ state }: { state: MapState }) {
                   if (state.region === region) return;
                   setQuery('');
                   setSelectedId('');
+                  setDragRadius(null);
                   window.parent.postMessage({ type: 'pulse:map-area', region }, location.origin);
                 }}>{label}</button>
             ))}
@@ -214,8 +268,8 @@ function CustomerMap({ state }: { state: MapState }) {
             </button>
           )}
         </div>
-        <div className="flex flex-wrap items-start gap-2">
-          <div className={`${mapControl} grid w-65 max-w-full gap-1 p-2`}>
+        <div className="grid max-w-xl grid-cols-2 items-start gap-2">
+          <div className={`${mapControl} grid min-w-0 gap-1 p-2`}>
             <label className="flex items-center gap-1.5">
               <Search aria-hidden className="size-4 shrink-0" />
               <input type="search" aria-label="Search merchants on the map" placeholder="Search merchants"
@@ -224,11 +278,12 @@ function CustomerMap({ state }: { state: MapState }) {
             <select aria-label="Find a merchant on the map" disabled={!matches.length} value={matches.some(({ item }) => item.id === selectedId) ? selectedId : ''}
               className="w-full rounded-md border border-rule px-2 py-1.5 text-[12px]"
               onChange={(event) => setSelectedId(event.target.value)}>
-              <option value="">{state.loading ? 'Loading merchants…' : matches.length ? 'Find a merchant' : 'No matching merchants'}</option>
+              <option value="">{state.loading ? 'Loading merchants…' : matches.length ? 'Find a merchant' : 'No merchants found'}</option>
               {matches.map(({ item }) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </div>
-          {walkingMinutes !== null && !listing && <p className={mapControl}>{walkingMinutes} min walk from Bilt HQ</p>}
+          <DistanceSlider value={metres / MILE} max={maxMiles} onChange={setMapRadius} className={`${mapControl} min-w-0`} />
+          {walkingMinutes !== null && !listing && <p className={`${mapControl} col-span-2 justify-self-start`}>{walkingMinutes} min walk from Bilt HQ</p>}
         </div>
       </div>
       {wide && !listing && <span className="absolute bottom-2 right-3 text-[10px] text-slate">Made with Natural Earth</span>}
@@ -248,7 +303,7 @@ function CustomerMap({ state }: { state: MapState }) {
           )}
           {walkingMinutes !== null && <p className="mt-1.5 text-[13px]">{walkingMinutes} min walk from Bilt HQ</p>}
           {listingsAtPin && listingsAtPin.length > 1 && (
-            <select aria-label={wide ? 'Merchants near this pin' : 'Merchants at this location'} value={listing.id} onChange={(event) => setSelectedId(event.target.value)}
+            <select aria-label={clustered ? 'Merchants near this pin' : 'Merchants at this location'} value={listing.id} onChange={(event) => setSelectedId(event.target.value)}
               className="mt-2 w-full rounded-md border border-rule px-2 py-1.5 text-[12px]">
               {listingsAtPin.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>

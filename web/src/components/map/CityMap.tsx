@@ -15,6 +15,7 @@ export type MapMarker = { id: string; position: [number, number]; title: string;
 type Props = {
   ringCenter: [number, number];
   radius: number;
+  maxRadiusMiles?: number;
   onRadiusChange?: (metres: number) => void;
   onRadiusCommit?: (metres: number) => void;
   radiusLabel?: string;
@@ -271,8 +272,8 @@ const unitCircle = Array.from({ length: 181 }, (_, i) => {
 });
 
 /** The radius: a hairline white circle with a faint fill and, when editable, a drag handle on its east edge. */
-function RadiusRing({ center, radius, editable, onChange, onCommit, live, controls }: {
-  center: [number, number]; radius: number; editable: boolean; live?: boolean;
+function RadiusRing({ center, radius, maxRadiusMiles, editable, onChange, onCommit, live, controls }: {
+  center: [number, number]; radius: number; maxRadiusMiles: number; editable: boolean; live?: boolean;
   onChange?: (m: number) => void; onCommit?: (m: number) => void; controls: React.RefObject<MapControlsImpl | null>;
 }) {
   const [dragging, setDragging] = useState(false);
@@ -323,7 +324,7 @@ function RadiusRing({ center, radius, editable, onChange, onCommit, live, contro
       const rect = gl.domElement.getBoundingClientRect();
       ray.setFromCamera(new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
       if (!ray.ray.intersectPlane(ground, hitPoint)) return;
-      draft.current = Math.min(MILE, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
+      draft.current = Math.min(MILE * maxRadiusMiles, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; onChange?.(draft.current); });
     };
@@ -547,7 +548,7 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children, ground,
+  ringCenter, radius, maxRadiusMiles = 1.5, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children, ground,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
@@ -583,7 +584,7 @@ export function CityMap({
           {customers && customers.length > 0 && <Customers points={customers} />}
           {people && <People level={level} center={ringCenter} radius={radius} onCount={people.onCount} />}
           <RadiusRing
-            center={ringCenter} radius={radius} editable={Boolean(onRadiusChange)}
+            center={ringCenter} radius={radius} maxRadiusMiles={maxRadiusMiles} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
           />
           {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} />}
