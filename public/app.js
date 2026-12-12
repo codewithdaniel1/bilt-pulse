@@ -114,7 +114,7 @@ function renderNearbyCustomers(customers, radius) {
 }
 
 function updateDraft() {
-  if (!current?.merchantAccess) return;
+  if (view !== 'merchant' || !current?.merchantAccess) return;
   const { merchantOffer } = current;
   const selectedItem = current.menu?.find((item) => item.sku === $('menu-item').value);
   const needsItem = current.menu?.length > 0 && !selectedItem;

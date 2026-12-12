@@ -2,6 +2,7 @@ const directoryUrl = '/api/merchants/chelsea-market';
 const directoryLifetime = 5 * 60_000;
 
 export function mountNeighborhood(view, onRadiusChange) {
+  const merchantView = view === 'merchant';
   const panel = document.getElementById('neighborhood-template').content.firstElementChild.cloneNode(true);
   document.getElementById(`${view}-neighborhood`).append(panel);
   const frame = panel.querySelector('iframe');
@@ -20,10 +21,10 @@ export function mountNeighborhood(view, onRadiusChange) {
       type: 'pulse:map',
       merchant: merchant ? { id: merchant.id, name: merchant.name, address: merchant.address, lat: merchant.lat, lng: merchant.lng, logo: merchant.logo } : null,
       area: directory?.area ?? null,
-      listings: directory?.merchants ?? [],
-      customer: view === 'customer' ? data.demoLocation ?? null : null,
-      customers: view === 'merchant' ? (data.demoCustomers ?? []).map(({ lat, lng }) => ({ lat, lng })) : [],
-      merchantView: view === 'merchant', radius, editable, live,
+      listings: merchantView ? [] : directory?.merchants ?? [],
+      customer: merchantView ? null : data.demoLocation ?? null,
+      customers: merchantView ? (data.demoCustomers ?? []).map(({ lat, lng, distanceMiles }) => ({ lat, lng, distanceMiles })) : [],
+      merchantView, radius, editable, live,
     };
     const signature = JSON.stringify(message);
     if (force || signature !== sent) {
@@ -33,6 +34,15 @@ export function mountNeighborhood(view, onRadiusChange) {
   }
 
   function renderStatus() {
+    if (merchantView) {
+      const { data, radius } = context;
+      const count = data.demoCustomers?.filter((customer) => customer.distanceMiles <= radius).length ?? 0;
+      const next = !data.merchantLocation ? 'Merchant location is unavailable.'
+        : data.mode === 'demo' ? `${count} simulated ${count === 1 ? 'customer' : 'customers'} within ${radius} mi.`
+          : 'Customer locations are unavailable in staging.';
+      if (status.textContent !== next) status.textContent = next;
+      return;
+    }
     const count = directory?.merchants.filter((merchant) => merchant.source === 'bilt_mcp').length ?? 0;
     const next = count ? `${count} Bilt merchant ${count === 1 ? 'listing' : 'listings'} near Chelsea Market.`
       : directory?.biltStatus === 'connect_bilt' ? 'Connect Bilt in the customer view to show live merchant listings.'
@@ -73,8 +83,13 @@ export function mountNeighborhood(view, onRadiusChange) {
 
   function showMap() {
     if (!context || !panel.open) return;
+    if (merchantView) {
+      renderStatus();
+      frame.hidden = !context.data.merchantLocation;
+      if (frame.hidden) return;
+    }
     if (!frame.hasAttribute('src')) frame.src = '/maps/neighborhood/';
-    refresh();
+    if (!merchantView) refresh();
     send();
   }
 
@@ -89,7 +104,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   });
 
   return (data, radius, { editable = false, live = false } = {}) => {
-    context = { data, radius, editable, live };
+    context = { data, radius, editable: merchantView && editable, live };
     showMap();
   };
 }
