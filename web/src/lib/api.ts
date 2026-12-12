@@ -19,6 +19,7 @@ export type ServerState = {
   discovery: { source: 'gps' | 'hq' | 'nearby' | 'far'; radius: number } | null;
   demoDiscoveryOff: boolean;
   customerOffers: ServerOffer[];
+  offer: ServerOffer | null;
   claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean } | null;
   memberConnected: boolean;
 };

@@ -61,7 +61,7 @@ export function CustomerView() {
   const [editingPrefs, setEditingPrefs] = useState(false);
   const [budget, setBudget] = useState<number | null>(prefs?.budget ?? null);
   const [chosenRadius, setChosenRadius] = useState(prefs?.radius ?? 0.5);
-  const [radiusSet, setRadiusSet] = useState(false);
+  const [radiusSet, setRadiusSet] = useState(Boolean(prefs));
   const [autoRadius, setAutoRadius] = useState<number | null>(null);
   const radius = !radiusSet && autoRadius ? Math.max(chosenRadius, autoRadius) : chosenRadius;
   const setRadius = (miles: number) => { setChosenRadius(miles); setRadiusSet(true); setAutoRadius(null); };
@@ -70,13 +70,23 @@ export function CustomerView() {
   const [minDiscount, setMinDiscount] = useState(prefs?.minDiscount ?? 0);
   const applyPrefs = (p: Prefs) => {
     setPrefs(p); setEditingPrefs(false); setPicked(new Set(p.categories)); setMinDiscount(p.minDiscount); setBudget(p.budget);
-    setChosenRadius(p.radius); setRadiusSet(false); setAutoRadius(null);
+    setChosenRadius(p.radius); setRadiusSet(true); setAutoRadius(null);
   };
   const [benefitOnly, setBenefitOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [showTraffic, setShowTraffic] = useState(true);
   const [sort, setSort] = useState<Sort>('best');
   const [selected, setSelected] = useState<string | null>(null);
+  const mapSection = useRef<HTMLElement>(null);
+  const openOffer = (id: string) => {
+    setSelected(id);
+    if (window.innerWidth < 1024) mapSection.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  useEffect(() => {
+    for (const reservation of workspace.reservations) {
+      if (reservation.status === 'reserved' && reservation.expires <= now) cancelReservation(reservation.id);
+    }
+  }, [workspace.reservations, now]);
   const primary = server.get(shopIds[0]);
 
   // Start discovery from Bilt HQ once, and follow the distance filter afterwards.
@@ -93,7 +103,7 @@ export function CustomerView() {
   }, [serverRadius(radius)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (primary) syncMember(primary.memberEnabled, primary.memberConnected); }, [primary?.memberEnabled, primary?.memberConnected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const benefits = member.connected && member.offers ? member.offers : memberBenefits;
+  const benefits = member.connected ? member.offers ?? [] : memberBenefits;
 
   const rows = useMemo<Row[]>(() => {
     const list: Row[] = [];
@@ -101,6 +111,8 @@ export function CustomerView() {
       const state = server.get(id);
       const location = state?.merchantLocation ?? merchantLocations[id];
       const offers = (state?.customerOffers ?? []).filter((o) => o.status === 'live');
+      const heldOffer = state?.claim && state.claim.status !== 'completed' ? state.offer : null;
+      if (heldOffer && !offers.some((o) => o.id === heldOffer.id)) offers.push(heldOffer);
       if (!offers.length) continue;
       const discount = Math.max(...offers.map((o) => o.discount));
       list.push({
@@ -190,7 +202,7 @@ export function CustomerView() {
 
   return (
     <div className="flex flex-col-reverse lg:h-full lg:flex-row">
-      {(!prefs || editingPrefs) && <Onboarding icons={icons} initial={prefs} onDone={applyPrefs} />}
+      {(!prefs || editingPrefs) && <Onboarding icons={icons} initial={prefs} onDone={applyPrefs} onCancel={() => setEditingPrefs(false)} />}
       <aside className="w-full shrink-0 border-rule bg-paper lg:h-full lg:w-[420px] lg:overflow-y-auto lg:border-r">
         <div className="sticky top-0 z-10 space-y-3 border-b border-rule bg-paper px-5 pt-6 pb-4">
           <div className="flex items-end justify-between gap-3">
@@ -263,7 +275,7 @@ export function CustomerView() {
                   <p className="text-[12.5px] text-fog">Held for {Math.max(0, Math.ceil((r.expires - now) / 60000))} min</p>
                   <p className="truncate text-[14px] font-semibold">{r.item}, {r.merchant}</p>
                 </div>
-                <Button size="sm" className="bg-paper text-ink hover:bg-mist" onClick={() => { pay(r.id); notify(`Paid with Bilt. About ${Math.round((r.price / 100) * 3)} points once it posts.`); }}>Pay {money(r.price)}</Button>
+                <Button size="sm" className="bg-paper text-ink hover:bg-mist" onClick={() => { try { pay(r.id); notify('Demo order complete. No payment was taken.'); } catch (error) { notify((error as Error).message, true); } }}>Pay {money(r.price)}</Button>
                 <button type="button" aria-label={`Release ${r.item}`} onClick={() => cancelReservation(r.id)} className="grid size-8 place-items-center rounded-[4px] text-fog hover:bg-white/10 hover:text-paper"><X className="size-4" /></button>
               </div>
             ))}
@@ -276,15 +288,13 @@ export function CustomerView() {
             const left = Math.max(0, Math.ceil((row.expires - now) / 60000));
             return (
               <li key={row.id}>
-                <button type="button" onClick={() => setSelected(row.id === selected ? null : row.id)} aria-pressed={row.id === selected}
+                <button type="button" onClick={() => { if (row.id === selected) setSelected(null); else openOffer(row.id); }} aria-pressed={row.id === selected}
                   className={cn('group flex w-full gap-3.5 px-5 py-4 text-left transition-colors', row.id === selected ? 'bg-mist' : 'hover:bg-mist/60')}>
-                  {hasPhoto(row.id) && <span className="size-[76px] shrink-0 overflow-hidden rounded-lg"><Photo id={row.id} alt={row.headline} className="size-full transition-transform duration-300 ease-out group-hover:scale-110" /></span>}
+                  <span className="size-[76px] shrink-0 overflow-hidden rounded-lg"><OfferThumbnail row={row} /></span>
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="flex items-baseline justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-ink">
-                      {row.server?.logo
-                        ? <span className="size-4 shrink-0 rounded-[3px] bg-cover bg-center" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden />
-                        : <Icon className="size-4 shrink-0 text-slate" strokeWidth={1.75} aria-label={row.category} />}
+                      <Icon className="size-4 shrink-0 text-slate" strokeWidth={1.75} aria-label={row.category} />
                       <span className="truncate">{row.merchant}</span>
                     </span>
                     <span className="shrink-0 text-[13px] text-slate tnum">from <span className="text-[15px] font-semibold text-ink">{money(row.fromPrice)}</span></span>
@@ -312,10 +322,10 @@ export function CustomerView() {
         )}
 
         <BenefitsSection benefits={benefits} />
-        <OrdersSection local={workspace.transactions} />
+        <OrdersSection local={workspace.transactions} revision={server.version} />
       </aside>
 
-      <section className="relative h-[64dvh] min-h-[440px] lg:h-full lg:flex-1" aria-label="Map of nearby offers">
+      <section ref={mapSection} className="relative h-[64dvh] min-h-[440px] lg:h-full lg:flex-1" aria-label="Map of nearby offers">
         <CityMap className="absolute inset-0" ringCenter={you} radius={metres} radiusLabel={milesLabel(radius)} you={you} maxZoomOut={6500}
           paused={!prefs || editingPrefs}
           onRadiusChange={(m) => setRadius(Math.min(1.5, Math.max(0.1, m / MILE)))} onRadiusCommit={(m) => setRadius(Math.round(Math.min(1.5, Math.max(0.1, m / MILE)) * 20) / 20)}
@@ -327,7 +337,7 @@ export function CustomerView() {
               <Footprints className="size-4" />Busy sidewalks
             </button>
           </div>
-          {!active && visible.length > 0 && <OfferCarousel rows={visible} onOpen={setSelected} />}
+          {!active && visible.length > 0 && <OfferCarousel rows={visible} onOpen={openOffer} />}
           <AnimatePresence>
             {active && route && (
               <StorePanel key={active.id} row={active} walk={route} ask={ask} benefits={benefits} onClose={() => setSelected(null)}
@@ -346,6 +356,16 @@ export function CustomerView() {
  */
 const SLIDE_MS = 6000;
 type CarouselRow = Row & { walk: Walk };
+
+function OfferThumbnail({ row }: { row: Pick<Row, 'id' | 'merchant' | 'headline' | 'category' | 'server'> }) {
+  if (hasPhoto(row.id)) return <Photo id={row.id} alt={row.headline} className="size-full transition-transform duration-300 ease-out group-hover:scale-110" />;
+  const Icon = icons[row.category];
+  return (
+    <span role="img" aria-label={row.server?.logo ? `${row.merchant} logo` : row.category} className="grid size-full place-items-center bg-mist p-2">
+      {row.server?.logo ? <span className="size-full bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${row.server.logo})` }} aria-hidden /> : <Icon className="size-7 text-slate" aria-hidden />}
+    </span>
+  );
+}
 
 function OfferCarousel({ rows, onOpen }: { rows: CarouselRow[]; onOpen: (id: string) => void }) {
   const [index, setIndex] = useState(0);
@@ -476,7 +496,7 @@ function ClaimCard({ merchantId, state, now }: { merchantId: string; state: Serv
   );
 }
 
-function OrdersSection({ local }: { local: { id: string; merchant: string; item: string; amount: number; saved: number; points: number; at: number }[] }) {
+function OrdersSection({ local, revision }: { local: { id: string; merchant: string; item: string; amount: number; saved: number; points: number; at: number }[]; revision: number }) {
   const [serverRows, setServerRows] = useState<ServerTransaction[]>([]);
   useEffect(() => {
     let alive = true;
@@ -484,7 +504,7 @@ function OrdersSection({ local }: { local: { id: string; merchant: string; item:
     load();
     const timer = setInterval(load, 8000);
     return () => { alive = false; clearInterval(timer); };
-  }, []);
+  }, [revision]);
   const rows = [
     ...serverRows.map((t, i) => ({ id: `s${i}`, merchant: t.merchant, item: t.item, amount: t.amount, saved: 0, at: t.completedAt ?? Date.now() })),
     ...local.map((t) => ({ id: t.id, merchant: t.merchant, item: t.item, amount: t.amount, saved: t.saved, at: t.at })),
@@ -509,27 +529,29 @@ function OrdersSection({ local }: { local: { id: string; merchant: string; item:
 
 type PanelTab = 'offer' | 'reviews' | 'info';
 
-type Pickup = { item: string; price: number; expires: number; confirm: () => Promise<void>; staging: boolean } | null;
+type Pickup = { item: string; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'demo' | 'payment' | 'checkout' } | null;
 
 /** What the customer is on their way to collect at this place, if anything. */
 function pickupFor(row: Row, state: ServerState | null, reservations: { id: string; offerId: string; item: string; price: number; expires: number; status: string }[]): Pickup {
   if (row.server && state?.claim && state.claim.status !== 'completed') {
     const claim = state.claim;
-    const offer = state.customerOffers.find((o) => row.menu.some((m) => m.offerId === o.id));
+    const offer = state.offer;
     return {
-      item: offer ? cleanName(offer.name) : 'Your item', price: offer?.price ?? row.fromPrice, expires: claim.expires, staging: state.mode !== 'demo',
+      item: offer ? cleanName(offer.name) : 'Your item', price: offer?.price ?? row.fromPrice, expires: claim.expires,
+      phase: state.mode === 'demo' ? 'demo' : claim.status === 'checkout' ? 'checkout' : 'payment',
       confirm: async () => {
         const merchantId = row.server!.merchantId;
-        if (state.mode === 'demo') await act('claims/demo-complete', { id: claim.id }, merchantId);
+        if (state.mode === 'demo') { await act('claims/demo-complete', { id: claim.id }, merchantId); return true; }
         else {
-          const data = await act<{ redirect?: string }>(claim.status === 'checkout' ? 'checkout/status' : 'checkout/open', { id: claim.id }, merchantId);
+          const data = await act<ServerState & { redirect?: string }>(claim.status === 'checkout' ? 'checkout/status' : 'checkout/open', { id: claim.id }, merchantId);
           if (data.redirect) location.assign(data.redirect);
+          return data.claim?.status === 'completed';
         }
       },
     };
   }
-  const held = reservations.find((r) => r.offerId === row.id && r.status === 'reserved');
-  return held ? { item: held.item, price: held.price, expires: held.expires, staging: false, confirm: async () => { pay(held.id); } } : null;
+  const held = reservations.find((r) => r.offerId === row.id && r.status === 'reserved' && r.expires > Date.now());
+  return held ? { item: held.item, price: held.price, expires: held.expires, phase: 'demo', confirm: async () => { pay(held.id); return true; } } : null;
 }
 
 function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[]; onClose: () => void; pickup: Pickup }) {
@@ -540,6 +562,8 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
   const deals = row.menu.filter((m) => m.deal);
   const [tab, setTab] = useState<PanelTab>('offer');
   const [pick, setPick] = useState(deals[0]?.name ?? '');
+  const [reserving, setReserving] = useState(false);
+  const reservePending = useRef(false);
   const chosen = deals.find((m) => m.name === pick) ?? deals[0];
   const soldOut = row.available <= 0;
   const left = Math.max(0, Math.ceil((row.expires - Date.now()) / 60000));
@@ -551,7 +575,7 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
     <motion.aside
       initial={{ opacity: 0, x: 48, scale: 0.94 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 36, scale: 0.96 }} transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.9 }}
       className="absolute inset-x-3 top-3 bottom-3 z-[100] flex origin-right flex-col overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[500px]"
-      role="dialog" aria-label={row.merchant}
+      role="dialog" aria-label={row.merchant} onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}
     >
       {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="h-64 w-full shrink-0" />}
 
@@ -681,19 +705,22 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
         <Button asChild variant="outline" className="h-11 px-4">
           <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Directions</a>
         </Button>
-        <Button className="h-11 text-[14px]" disabled={soldOut || reserved || !chosen}
+        <Button className="h-11 text-[14px]" disabled={soldOut || reserved || !chosen || reserving}
           onClick={() => {
-            if (!chosen) return;
+            if (!chosen || reservePending.current) return;
             if (row.server && chosen.offerId) {
+              reservePending.current = true;
+              setReserving(true);
               act('claims', { id: chosen.offerId }, row.server.merchantId)
                 .then(() => notify(`${chosen.name} reserved at ${row.merchant}. Finish the order from your reservations.`))
-                .catch((error: Error) => notify(error.message, true));
+                .catch((error: Error) => notify(error.message, true))
+                .finally(() => { reservePending.current = false; setReserving(false); });
               return;
             }
             reserve({ offerId: row.id, merchant: row.merchant, item: chosen.name, price: discounted(chosen.price, row.discount), original: chosen.price });
             notify(`${chosen.name} reserved at ${row.merchant}. Pay within 20 minutes.`);
           }}>
-          {reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Reserve for ${money(chosen.sale ?? discounted(chosen.price, row.discount))}` : 'Reserve'}
+          {reserving ? 'Reserving…' : reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Reserve for ${money(chosen.sale ?? discounted(chosen.price, row.discount))}` : 'Reserve'}
         </Button>
       </footer>
     </motion.aside>
@@ -708,11 +735,11 @@ function PickupPanel({ row, walk, pickup, directions, onClose }: { row: Row; wal
     <motion.aside
       initial={{ opacity: 0, x: 48, scale: 0.94 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 36, scale: 0.96 }} transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.9 }}
       className="absolute inset-x-3 bottom-3 z-[100] origin-right overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-auto sm:w-[480px]"
-      role="dialog" aria-label={`Pick up at ${row.merchant}`}
+      role="dialog" aria-label={`Reservation at ${row.merchant}`} onKeyDown={(event) => { if (event.key === 'Escape' && !busy) onClose(); }}
     >
       <div className="flex items-start justify-between gap-3 px-5 pt-5">
         <div>
-          <p className="text-[12.5px] font-medium text-slate">Reserved, held for {left} min</p>
+          <p className="text-[12.5px] font-medium text-slate">{pickup.phase === 'checkout' ? 'Checkout opened, awaiting payment confirmation' : `Reserved, held for ${left} min`}</p>
           {hasPhoto(row.id) && <Photo id={row.id} alt={pickup.item} className="mb-4 h-40 w-full rounded-xl" />}
           <h2 className="mt-1 text-[30px] leading-tight font-bold tracking-[-0.03em]">{pickup.item}</h2>
           <p className="mt-0.5 text-[13.5px] text-graphite">at {row.merchant}, {row.address}</p>
@@ -721,19 +748,23 @@ function PickupPanel({ row, walk, pickup, directions, onClose }: { row: Row; wal
       </div>
       <div className="mx-5 mt-4 grid grid-cols-2 border-y border-rule">
         <div className="py-3 pr-3"><p className="text-[12px] text-slate">Walk</p><p className="text-[28px] font-bold tracking-[-0.03em] text-ink tnum">{mins(walk.seconds)} min</p><p className="text-[12px] text-slate tnum">{formatMiles(walk.metres)}, route on the map</p></div>
-        <div className="border-l border-rule py-3 pl-4"><p className="text-[12px] text-slate">You pay</p><p className="text-[28px] font-bold tracking-[-0.03em] text-ink tnum">{money(pickup.price)}</p><p className="text-[12px] text-slate">with your Bilt Card</p></div>
+        <div className="border-l border-rule py-3 pl-4"><p className="text-[12px] text-slate">Order total</p><p className="text-[28px] font-bold tracking-[-0.03em] text-ink tnum">{money(pickup.price)}</p><p className="text-[12px] text-slate">{pickup.phase === 'demo' ? 'Demo, no payment taken' : 'Bilt staging checkout'}</p></div>
       </div>
-      <p className="px-5 pt-3 text-[13px] text-slate">Follow the dashed line to the shop. Show this screen at the counter, then confirm.</p>
+      <p className="px-5 pt-3 text-[13px] text-slate">{pickup.phase === 'demo' ? 'This is a demo reservation. Complete the demo order to see it in your order history.' : pickup.phase === 'checkout' ? 'Check whether checkout has completed. Your reservation stays here while payment is pending.' : 'Complete checkout before collecting your order.'}</p>
       <div className="grid grid-cols-[auto_1fr] gap-2 p-4">
         <Button asChild variant="outline" className="h-12 px-4"><a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Directions</a></Button>
         <Button className="h-12 text-[15px]" disabled={busy}
           onClick={async () => {
             setBusy(true);
-            try { await pickup.confirm(); if (!pickup.staging) notify(`Order complete at ${row.merchant}. Enjoy.`); onClose(); }
+            try {
+              const completed = await pickup.confirm();
+              if (completed) { notify(`Order complete at ${row.merchant}.`); onClose(); }
+              else if (pickup.phase === 'checkout') notify('Payment is still pending. Check again after completing checkout.');
+            }
             catch (error) { notify((error as Error).message, true); }
             finally { setBusy(false); }
           }}>
-          <Check className="size-4" />{pickup.staging ? 'Pay with Bilt' : 'I’ve picked it up'}
+          <Check className="size-4" />{busy ? 'Checking…' : pickup.phase === 'demo' ? 'Complete demo order' : pickup.phase === 'checkout' ? 'Check payment status' : 'Pay with Bilt'}
         </Button>
       </div>
     </motion.aside>
@@ -783,7 +814,7 @@ function PointsBadge({ fallback }: { fallback: number }) {
   return (
     <div className="text-right">
       <p className="text-[12px] text-slate">Bilt Points</p>
-      <p className="text-[17px] font-semibold text-ink tnum">{value === null ? 'Loading' : value.toLocaleString()}</p>
+      <p className="text-[17px] font-semibold text-ink tnum">{value === null ? member.error ? 'Unavailable' : 'Loading' : value.toLocaleString()}</p>
     </div>
   );
 }
@@ -799,7 +830,8 @@ function BenefitsSection({ benefits }: { benefits: MemberOffer[] }) {
         {member.connected && <button type="button" onClick={() => void loadOffers()} disabled={member.loadingOffers} className="text-[12.5px] font-medium text-slate hover:text-ink disabled:opacity-50">{member.loadingOffers ? 'Checking' : 'Refresh'}</button>}
       </div>
       {dining.length ? <ul className="mt-2 divide-y divide-rule">{dining.slice(0, 5).map((o) => <BenefitItem key={o.title} offer={o} />)}</ul>
-        : <p className="mt-2 text-[13.5px] text-slate">No dining benefits right now.</p>}
+        : <p className="mt-2 text-[13.5px] text-slate">{member.loadingOffers ? 'Checking your Bilt benefits…' : member.error && member.connected ? 'Could not load your benefits. Try Refresh.' : 'No dining benefits right now.'}</p>}
+      {member.error && <p role="alert" className="mt-2 text-[13px] text-ink">{member.error}</p>}
       {other.length > 0 && (
         <details className="mt-1">
           <summary className="cursor-pointer list-none py-1.5 text-[12.5px] font-medium text-slate hover:text-ink">More benefits, {other.length}</summary>
@@ -807,7 +839,7 @@ function BenefitsSection({ benefits }: { benefits: MemberOffer[] }) {
         </details>
       )}
       {member.enabled && !member.connected && <Button variant="outline" className="mt-3" onClick={() => void connect()} disabled={member.busy}>Connect Bilt to see yours</Button>}
-      {member.connected && <button type="button" onClick={() => void disconnect()} className="mt-3 text-[12.5px] text-slate underline decoration-rule underline-offset-4 hover:text-ink">Disconnect Bilt</button>}
+      {member.connected && <button type="button" disabled={member.busy} onClick={() => void disconnect()} className="mt-3 text-[12.5px] text-slate underline decoration-rule underline-offset-4 hover:text-ink">{member.busy ? 'Disconnecting…' : 'Disconnect Bilt'}</button>}
     </section>
   );
 }

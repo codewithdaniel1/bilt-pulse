@@ -174,6 +174,9 @@ export function tick(peopleInRange: number) {
 
 export function reserve(entry: Omit<Reservation, 'id' | 'reservedAt' | 'expires' | 'status'>) {
   const now = Date.now();
+  const existing = state.reservations.find((r) => r.offerId === entry.offerId && r.status === 'reserved');
+  if (existing && existing.expires > now) return;
+  if (existing) cancelReservation(existing.id);
   const reservation: Reservation = { ...entry, id: id(), reservedAt: now, expires: now + 20 * 60_000, status: 'reserved' };
   const next: Partial<Shared> = { reservations: [reservation, ...state.reservations.filter((r) => r.offerId !== entry.offerId)] };
   const rule = state.rules.find((r) => r.id === entry.offerId);
@@ -192,7 +195,11 @@ export function cancelReservation(reservationId: string) {
 }
 export function pay(reservationId: string) {
   const reservation = state.reservations.find((r) => r.id === reservationId);
-  if (!reservation || reservation.status !== 'reserved') return;
+  if (!reservation || reservation.status !== 'reserved') throw new Error('This reservation is no longer available.');
+  if (reservation.expires <= Date.now()) {
+    cancelReservation(reservationId);
+    throw new Error('Your reservation expired. Reserve the item again.');
+  }
   const points = Math.round((reservation.price / 100) * 3);
   const next: Partial<Shared> = {
     reservations: state.reservations.map((r) => (r.id === reservationId ? { ...r, status: 'paid' } : r)),
