@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
-import { MILE, toScene } from '@/lib/geo';
+import { distance, MILE, toScene } from '@/lib/geo';
 import { walkingRoute, walkMinutesFrom } from '@/lib/route';
 import { intensity, type DayType } from '@/lib/traffic';
 import { useNow } from '@/lib/useNow';
@@ -17,10 +17,10 @@ type Listing = Omit<Merchant, keyof Place> & {
 type MapState = {
   type: 'pulse:map';
   merchant: Merchant | null;
-  area: Place | null;
+  area: (Place & { radiusMeters: number }) | null;
   listings: Listing[];
   customer: Place | null;
-  customers: Place[];
+  customers: (Place & { distanceMiles: number })[];
   radius: number;
   merchantView: boolean;
   editable: boolean;
@@ -75,21 +75,33 @@ function Neighborhood() {
     return () => removeEventListener('message', receive);
   }, []);
 
-  const groups = useMemo(() => markerGroups(state?.listings ?? [], state?.merchant ?? null), [state]);
+  const focus = state?.merchantView ? state.merchant : state?.customer ?? state?.area ?? state?.merchant;
+  const centre = useMemo(() => focus && toScene(focus.lat, focus.lng), [focus]);
+  const metres = dragRadius ?? (state && !state.merchantView && !state.customer && state.area
+    ? state.area.radiusMeters : (state?.radius ?? 0.5) * MILE);
+  const groups = useMemo(() => {
+    if (!centre || !state || state.merchantView) return new Map<string, Listing[]>();
+    const nearby = markerGroups(state.listings, state.merchant);
+    for (const [id, [first]] of nearby) {
+      if (distance(centre, toScene(first.location.lat, first.location.lng)) > metres) nearby.delete(id);
+    }
+    return nearby;
+  }, [centre, metres, state]);
   const choices = useMemo(() => [...groups].flatMap(([pin, items]) => items.map((item) => ({ pin, item }))), [groups]);
   const selectedGroup = selectedPin ? groups.get(selectedPin) : undefined;
   const listing = selectedGroup?.find((item) => item.id === selectedListing) ?? selectedGroup?.[0];
-  const focus = state?.merchant ?? state?.area;
-  const destination = listing?.location ?? state?.merchant;
-  const start = state?.customer;
-  const center = useMemo(() => focus && toScene(focus.lat, focus.lng), [focus]);
+  const merchant = state?.merchant;
+  const merchantInRange = merchant && centre && distance(centre, toScene(merchant.lat, merchant.lng)) <= metres;
+  const destination = state?.merchantView ? null : listing?.location ?? (merchantInRange ? merchant : null);
+  const start = state?.merchantView ? null : state?.customer;
   const you = useMemo(() => start && toScene(start.lat, start.lng), [start]);
   const target = useMemo(() => destination && toScene(destination.lat, destination.lng), [destination]);
   const walk = useMemo(() => you && target ? walkingRoute(you, target, walkingLevel) : null, [you, target, walkingLevel]);
-  const walkTimes = useMemo(() => layer === 'walk' && center ? walkMinutesFrom(center, walkingLevel) : null,
-    [layer, center, walkingLevel]);
-  const customers = useMemo(() => state?.customers.slice(0, 256).map(({ lat, lng }) => toScene(lat, lng)) ?? [],
-    [state?.customers]);
+  const walkTimes = useMemo(() => layer === 'walk' && centre ? walkMinutesFrom(centre, walkingLevel) : null,
+    [layer, centre, walkingLevel]);
+  const customers = useMemo(() => state?.merchantView
+    ? state.customers.filter(({ distanceMiles }) => distanceMiles * MILE <= metres).slice(0, 256).map(({ lat, lng }) => toScene(lat, lng))
+    : [], [state, metres]);
   const markers: MapMarker[] = [...groups].map(([id, items]) => {
     const first = items[0];
     return {
@@ -99,8 +111,7 @@ function Neighborhood() {
     };
   });
 
-  if (!center || !state) return <p className="p-4 text-sm">Loading neighborhood map…</p>;
-  const metres = dragRadius ?? state.radius * MILE;
+  if (!centre || !state) return <p className="p-4 text-sm">Loading neighborhood map…</p>;
   const walkingMinutes = walk ? Math.max(1, Math.round(walk.seconds / 60)) : null;
 
   function commitRadius(meters: number) {
@@ -111,11 +122,11 @@ function Neighborhood() {
   }
 
   return (
-    <CityMap className="relative h-dvh" ringCenter={state.merchantView ? center : you ?? center}
+    <CityMap key={`${centre[0]},${centre[1]}`} className="relative h-dvh" ringCenter={centre}
       radius={metres} radiusLabel={`${radiusLabel.format(metres / MILE)} mi`}
       onRadiusChange={state.editable ? setDragRadius : undefined}
       onRadiusCommit={state.editable ? commitRadius : undefined}
-      traffic={layer === 'traffic' ? { day, hour } : null} you={you} route={walk?.points}
+      traffic={layer === 'traffic' ? { day, hour } : null} route={walk?.points}
       walkTimes={walkTimes} customers={customers} markers={markers} live={state.live}
       onSelect={(id) => { setSelectedPin(id); setSelectedListing(null); }}>
       <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-center justify-between gap-2">
