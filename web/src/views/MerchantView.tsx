@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, Footprints, MapPin, Plus, Search, Timer, UserRound } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
@@ -6,12 +6,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
+import { IncomingOrders } from '@/components/IncomingOrders';
+import { hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
 import { merchantLocations } from '@/data/locations';
 import { act, refresh, request, useServer, type MenuEntry, type ServerOffer, type ServerState } from '@/lib/api';
 import { MILE, toScene } from '@/lib/geo';
 import { money } from '@/lib/format';
 import { connect, syncMember, useMember } from '@/lib/member';
-import { walkMinutesFrom } from '@/lib/route';
+import { walkingRoute, walkMinutesFrom } from '@/lib/route';
 import { notify } from '@/lib/toast';
 import { formatHour, hourly, intensity, streets, type DayType } from '@/lib/traffic';
 import { useNow } from '@/lib/useNow';
@@ -66,6 +68,10 @@ export function MerchantView() {
   const state = server.get(merchantId);
   const member = useMember();
   const now = useNow(15_000);
+  const pickupOrders = usePickupOrders();
+  const [focusedPickup, setFocusedPickup] = useState<string | null>(null);
+  const [pickupRoute, setPickupRoute] = useState<[number, number][] | null>(null);
+  const merchantMap = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [mapRadius, setMapRadius] = useState(0.5);
   const [previewHour, setPreviewHour] = useState<number | null>(null);
@@ -115,6 +121,32 @@ export function MerchantView() {
   const customerPoints = useMemo(() => customers.map((c) => onStreet(toScene(c.lat, c.lng))), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
   const inside = customers.filter((c) => c.distanceMiles <= radius).length;
   const busyness = intensity(day, nowHour()) / Math.max(...hourly[day]);
+  const shopOrders = pickupOrders.filter((order) => order.merchantId === (state?.merchantId ?? merchantId));
+  const arrivalLevel = Math.round(intensity(today(), nowHour()) * 20) / 20;
+  const arrivals = useMemo(() => shopOrders.filter((order) => ['reserved', 'paid'].includes(pickupStatus(order)) && hasFreshLocation(order))
+    .map((order) => {
+      const fix = order.location!;
+      const position = toScene(fix.lat, fix.lng);
+      const walk = walkingRoute(position, center, arrivalLevel);
+      return { order, position, walk, minutes: walk.metres < 30 ? 0 : Math.ceil(walk.seconds / 60) };
+    }), [pickupOrders, state?.merchantId, merchantId, center, arrivalLevel, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  const eta = new Map(arrivals.map((arrival) => [arrival.order.id, arrival.minutes]));
+  const focusPickup = (id: string) => {
+    setFocusedPickup(id);
+    const arrival = arrivals.find((arrival) => arrival.order.id === id);
+    setPickupRoute(arrival?.walk.points ?? null);
+    if (arrival && window.innerWidth < 1024) merchantMap.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  useEffect(() => {
+    if (focusedPickup && !shopOrders.some((order) => order.id === focusedPickup && ['reserved', 'paid'].includes(pickupStatus(order)))) {
+      setFocusedPickup(null); setPickupRoute(null);
+    }
+  }, [pickupOrders, focusedPickup, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickupMarkers = arrivals.map(({ order, position, minutes }) => ({
+    id: order.id, position, title: `Pickup #${order.id.slice(-6).toUpperCase()}`,
+    detail: `${order.location?.source === 'demo' ? 'Demo · ' : ''}${minutes === 0 ? 'Arriving' : `${minutes} min`}`,
+    active: focusedPickup === order.id,
+  }));
 
   if (!state) {
     return <div className="grid h-full place-items-center p-8 text-[14px] text-slate">{server.offline ? 'Bilt Pulse is not responding. Start the server with npm start.' : 'Opening your shop'}</div>;
@@ -155,6 +187,7 @@ export function MerchantView() {
                 {!groups.length && <Button size="lg" className="mt-5 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>}
               </section>
 
+              <IncomingOrders orders={shopOrders} selected={focusedPickup} onSelect={focusPickup} eta={eta} now={Date.now()} />
               {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu} />)}
               {groups.length > 0 && <div className="px-6 pb-6"><Button variant="outline" className="h-11 w-full" onClick={startNew}><Plus className="size-4" />Start another discount</Button></div>}
 
@@ -163,7 +196,7 @@ export function MerchantView() {
                   <h2 className="text-[15px] font-semibold">Today’s discount orders</h2>
                   <dl className="mt-3 grid grid-cols-3 gap-4">
                     <Stat label="On hold" value={String(state.merchantAnalytics.reserved)} />
-                    <Stat label="Picked up" value={String(state.merchantAnalytics.completed)} />
+                    <Stat label="Completed" value={String(state.merchantAnalytics.completed)} />
                     <Stat label="Sales" value={money(state.merchantAnalytics.sales)} />
                   </dl>
                   {state.merchantAnalytics.items.length > 0 && (
@@ -209,7 +242,7 @@ export function MerchantView() {
         </AnimatePresence>
       </aside>
 
-      <section className="relative h-[58dvh] min-h-[400px] lg:h-full lg:flex-1" aria-label="Map around your shop">
+      <section ref={merchantMap} className="relative h-[58dvh] min-h-[400px] lg:h-full lg:flex-1" aria-label="Map around your shop">
         <CityMap
           className="absolute inset-0" ringCenter={center} radius={radius * MILE}
           onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
@@ -217,6 +250,7 @@ export function MerchantView() {
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
           traffic={layer === 'traffic' ? { day, hour } : null}
           walkTimes={walkTimes} deadSpots customers={showCustomers ? customerPoints : []}
+          markers={pickupMarkers} onSelect={focusPickup} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
           shopLabel={location_?.name ?? 'Your shop'} live={groups.length > 0}
         >
           <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3">
@@ -224,8 +258,8 @@ export function MerchantView() {
               className="pointer-events-auto flex items-center gap-2 rounded-md bg-paper px-3 py-2 text-[13px] text-graphite shadow-lift tnum hover:text-ink">
               <span className={cn('grid size-6 shrink-0 place-items-center rounded-full ring-2', showCustomers ? 'bg-paper text-ink ring-ink' : 'bg-mist text-fog ring-rule')} aria-hidden><UserRound className="size-3.5" strokeWidth={2.5} /></span>
               <span className="text-left leading-tight">
-                <span className="block"><span className="font-semibold text-ink">{inside}</span> Pulse customers inside the circle</span>
-                <span className="block text-[11.5px] text-slate">Each person icon is a customer with Pulse open nearby. {showCustomers ? 'Tap to hide.' : 'Hidden, tap to show.'}</span>
+                <span className="block"><span className="font-semibold text-ink">{inside}</span> demo customers inside the circle</span>
+                <span className="block text-[11.5px] text-slate">Background demo population. Incoming orders have labeled pickup pins. {showCustomers ? 'Tap to hide.' : 'Hidden, tap to show.'}</span>
               </span>
             </button>
             <div className="pointer-events-auto flex gap-1 rounded-md bg-paper p-1 shadow-lift">
