@@ -94,11 +94,10 @@ function renderMerchant(data) {
   }
   write('stat-status', labels[merchantOffer?.status] ?? 'Ready to launch');
   write('stat-held', merchantOffer?.held ?? 0);
-  const reservationDemo = data.mode === 'demo' && data.memberEnabled;
   const available = merchantOffer?.status === 'live' ? merchantOffer.available : '—';
-  write('stat-completed', reservationDemo ? available : merchantOffer?.completed ?? 0);
-  write('stat-completed-label', reservationDemo ? 'Available' : data.mode === 'demo' ? 'Demo completions' : 'Verified checkouts');
-  write('stat-completed-icon', reservationDemo ? '＋' : '✓');
+  write('stat-available', available);
+  write('stat-completed', merchantOffer?.completed ?? 0);
+  write('stat-completed-label', data.mode === 'demo' ? 'Demo checkouts' : 'Verified test checkouts');
   show('preview-photo', data.mode === 'demo');
   show('reconcile', data.pendingCheckouts > 0);
   updateDraft();
@@ -276,19 +275,19 @@ function renderCustomer(data) {
 
   const done = claim.status === 'completed';
   const pending = claim.status === 'checkout';
-  write('reservation-title', done ? (mode === 'demo' ? 'Demo checkout complete' : 'Staging checkout verified')
+  write('reservation-title', done ? (mode === 'demo' ? 'Demo checkout complete' : 'Bilt test checkout verified')
     : pending ? 'Checkout pending' : 'Offer reserved');
   const hold = `Reserved for ${remaining(claim.expires)} more min.`;
   let info;
-  if (done) info = mode === 'demo' ? 'The merchant dashboard has been updated. No payment was made.'
-    : 'Bilt staging confirmed this checkout. The merchant dashboard has been updated.';
+  if (done) info = mode === 'demo' ? 'The merchant dashboard shows your simulated order. No card was used.'
+    : 'Bilt staging confirmed the test order. The merchant dashboard has been updated.';
   else if (pending) info = claim.ready ? 'Complete hosted checkout, then check its status here.' : 'Reopen checkout to recover the session for this reservation.';
-  else if (mode === 'demo') info = memberEnabled ? `${hold} The merchant dashboard shows your reservation.`
-    : `${hold} Demo checkout simulates completion without a payment.`;
+  else if (mode === 'demo') info = `${hold} Demo checkout uses dummy data. No card entry is needed.`;
   else if (!memberChecked) info = `${hold} Connect Bilt and check member offers to continue.`;
   else info = `${hold} Continue to Bilt’s hosted guest checkout in staging.`;
   write('reservation-detail', info);
-  show('demo-checkout', mode === 'demo' && !memberEnabled && !done);
+  show('demo-checkout', mode === 'demo' && !done);
+  show('staging-test-instructions', mode === 'staging' && !done && memberChecked);
   show('live-checkout', mode === 'staging' && !done && memberChecked);
   show('refresh-checkout', mode === 'staging' && pending);
 }
@@ -302,11 +301,11 @@ function render(data, announce = false) {
     clearCreditLimit();
   }
   current = data;
-  const environment = data.mode === 'staging' ? 'Bilt staging'
+  const environment = data.mode === 'staging' ? 'Bilt staging · Test only'
     : data.memberEnabled ? 'Live Member MCP' : 'Local demo';
   $('environment').lastChild.nodeValue = ` ${environment}`;
   write('workspace-detail', data.mode === 'staging' ? 'Staging workspace'
-    : data.memberEnabled ? 'Reservation demo' : 'Local demo workspace');
+    : data.memberEnabled ? 'Test checkout demo' : 'Local demo workspace');
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
   show(view, true);

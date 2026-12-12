@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
+import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
 import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 
 const demoProduct = {
@@ -231,19 +231,8 @@ export function createPulseServer(config, services = {}) {
     if (checkoutOperations.has(id)) throw new HttpError(409, 'Checkout is already opening. Try again in a moment.');
     checkoutOperations.add(id);
     try {
-      const item = offer.product;
-      const returnUrl = `${origin}/?view=customer&checkout=return`;
-      const payload = store.startCheckout(id, session.customer, {
-        integratorCustomerId: config.checkoutCustomerId || `pulse_${session.customer}`,
-        orderId: id,
-        lineItems: [{
-          integratorSkuId: item.sku, title: item.name, lineItemType: 'PRODUCT', quantity: 1,
-          unitPriceCents: offer.price, amountCents: offer.price, currency: 'USD',
-        }],
-        ...(origin.includes('localhost') ? { redirectOverrides: {
-          paymentSuccess: returnUrl, sessionCancel: returnUrl, sessionExpired: returnUrl,
-        } } : {}),
-      });
+      const request = buildStagingCheckoutRequest({ orderId: id, offer, origin, testCustomerId: config.checkoutCustomerId });
+      const payload = store.startCheckout(id, session.customer, request);
       let result;
       try {
         result = await checkout.open(id, payload);
