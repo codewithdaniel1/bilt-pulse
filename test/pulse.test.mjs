@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkBiltOffers, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
+import { checkBiltOffers, checkBiltPoints, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
 import { openStore } from '../lib/pulse.mjs';
 import { readConfig } from '../server.mjs';
 
@@ -138,6 +138,33 @@ test('the Member MCP client sends its read-only requests to Bilt with redirects 
   const offers = await checkBiltOffers({ member: { access: 'fixture', expires: Date.now() + 60_000 } });
   assert.deepEqual(methods, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
   assert.equal(offers[0].title, 'Dining');
+});
+
+test('Member MCP reads available points from the verified loyalty account tool', async (t) => {
+  const loyalty = { name: 'get_loyalty_user', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } };
+  let availablePoints = 0;
+  t.mock.method(globalThis, 'fetch', async (_input, options) => {
+    if (options.method === 'GET') return new Response(null, { status: 405 });
+    const { id, method, params } = JSON.parse(options.body);
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    let result;
+    if (method === 'initialize') {
+      result = { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } };
+    } else if (method === 'tools/list') {
+      result = { tools: [{ ...loyalty, name: 'get_points_history' }, loyalty] };
+    } else {
+      assert.equal(method, 'tools/call');
+      assert.deepEqual(params, { name: 'get_loyalty_user', arguments: {} });
+      result = { content: [], structuredContent: { data: { availablePoints, tierPoints: 8750 } } };
+    }
+    return Response.json({ jsonrpc: '2.0', id, result });
+  });
+  const session = { member: { access: 'fixture', expires: Date.now() + 60_000 } };
+  assert.equal(await checkBiltPoints(session), 0);
+  availablePoints = -105;
+  assert.equal(await checkBiltPoints(session), -105);
+  availablePoints = undefined;
+  await assert.rejects(checkBiltPoints(session), /readable points balance/);
 });
 
 test('staging checkout sends the same reservation idempotency key and reads status server-side', async () => {
