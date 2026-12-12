@@ -15,6 +15,8 @@ Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street
 
 The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 
+The merchant dashboard shows the café’s GPS coordinates and a link to its map listing. Offer discovery uses the same location from `lib/merchant-locations.mjs`. [11th Street Cafe on Google Maps](https://maps.app.goo.gl/3JCMQdJPCcDHvhZv8)
+
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
 The merchant can choose **Edit offer** and **Relaunch offer** to apply revised terms to new reservations. **End offer** closes discovery for the current launch. **Delete offer** removes it from the merchant’s current view. Existing reservations keep their original terms, and completed orders remain in Transactions.

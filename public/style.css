@@ -129,6 +129,12 @@ p { color: var(--muted); font-size: 14px; line-height: 1.55; }
   display: grid; grid-template-columns: 1.2fr repeat(3, minmax(0, 1fr)); margin-bottom: 22px;
   border: 1px solid var(--line); border-radius: 13px; background: var(--white);
 }
+.merchant-location {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 12px 18px; margin-bottom: 16px; padding: 14px 18px;
+}
+.merchant-location h2 { margin-bottom: 4px; font-size: 16px; }
+.merchant-location .merchant-coordinates { margin-top: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .stat { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 81px; padding: 14px 18px; }
 .stat + .stat { border-left: 1px solid var(--line); }
 .stat span:not(.stat-icon) { display: block; color: var(--muted); font-size: 12px; }
