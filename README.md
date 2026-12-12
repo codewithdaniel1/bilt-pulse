@@ -31,7 +31,7 @@ Use **New offer** while another offer is live. **Active offers** lists the curre
 
 Choose **Reset demo** in the sidebar from any demo view. After confirmation, Pulse clears local offers, reservations, and transactions for every merchant and restores sample inventory and default discovery.
 
-**Use my location** uses foreground browser geolocation. The simulated shop is in New York City. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
+Open **Location** above the customer map to switch between simulated locations, turn discovery off, or use foreground browser geolocation. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
 
 The hackathon app runs on localhost using Node, SQLite, and the frontend in `public/`. SQLite persists offers, reservations, and checkout idempotency keys. Bilt tokens stay in the server session. To run an offline rehearsal, use `npm start`. To use a fresh inventory batch, run `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
 
@@ -39,7 +39,7 @@ The hackathon app runs on localhost using Node, SQLite, and the frontend in `pub
 
 Both views include David’s interactive neighborhood map. The merchant map shows simulated customer markers within the offer radius, plus traffic and walk-time layers. The customer map can switch between Chelsea Market and the five-mile Bilt HQ directory. It shows searchable Bilt merchant pins, groups nearby results in the five-mile view, and can draw a modeled walking route from Bilt HQ in the Chelsea Market view.
 
-Drag the customer map circle or use the distance slider to filter the selected Bilt directory’s pins. Offer eligibility uses the distance set under **Discovery**. On the merchant map, drag the circle or choose a preset while drafting or editing an offer. The radius settles on ¼, ½, or 1 mile and updates the offer form.
+Drag the customer map circle or use the distance slider to filter Bilt pins and set the customer’s offer discovery distance. On the merchant map, drag the circle or choose a preset while drafting or editing an offer. The radius settles on ¼, ½, or 1 mile and updates the offer form.
 
 Run `npm run dev` to open the standalone React and Three.js prototype at http://localhost:5173. `npm run build` outputs the prototype and the shared map to `web/dist/`. `npm start` builds the map before serving the integrated app.
 

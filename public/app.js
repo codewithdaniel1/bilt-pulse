@@ -12,8 +12,12 @@ const remaining = (expires) => Math.max(0, Math.ceil((expires - Date.now()) / 60
 const parameters = new URLSearchParams(location.search);
 const view = parameters.get('view') === 'customer' ? 'customer' : 'merchant';
 const renderNeighborhood = mountNeighborhood(view, (radius) => {
-  $('radius').value = String(radius);
-  updateDraft();
+  if (view === 'merchant') {
+    $('radius').value = String(radius);
+    updateDraft();
+  } else {
+    queueDiscoveryRadius(radius);
+  }
 });
 const labels = { live: 'Live offer', ended: 'Ended', expired: 'Expired', sold_out: 'Sold out' };
 
@@ -22,7 +26,6 @@ let busy = false;
 let revision = 0;
 let watch;
 let generation = 0;
-let lastFix;
 let lastFixSent = 0;
 let bootstrapped = false;
 let editingOfferId = null;
@@ -40,6 +43,9 @@ let renderedBenefits;
 let renderedMerchant;
 let autoVerified = false;
 let stopRequested = false;
+let queuedRadius;
+let savingRadius;
+let radiusSaveTimer;
 let transactionRequest = 0;
 let feedbackTimeout;
 
@@ -519,10 +525,9 @@ function renderCustomerLaunches(launches, selectedId, hasReservation) {
 
 function renderCustomer(data) {
   const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked, customerLaunches = [] } = data;
-  renderNeighborhood(data, discovery?.radius ?? Number($('discovery-radius').value), { live: offer?.status === 'live' });
+  renderNeighborhood(data, customerRadius(), { live: offer?.status === 'live' });
   renderCustomerLaunches(customerLaunches, offer?.id, Boolean(claim && claim.status !== 'completed'));
   $('claim').disabled = false;
-  if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
   const discoveryLabel = { gps: 'Location on', hq: 'Bilt HQ · Simulated', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
   setPill('discovery-status', discoveryLabel ?? 'Off', Boolean(discovery));
   write('use-location', discovery?.source === 'gps' ? 'Refresh location' : 'Use my location');
@@ -670,7 +675,8 @@ function render(data, announce = false) {
       stopWatching();
       customerOfferId = '';
       stopRequested = false;
-      $('discovery-radius').value = '0.5';
+      clearTimeout(radiusSaveTimer);
+      radiusSaveTimer = queuedRadius = savingRadius = undefined;
     }
     renderCustomer(data);
     if (workspaceChanged) renderTransactions([], data.mode);
@@ -711,6 +717,8 @@ async function action(path, body, message = '', button) {
     if (stopRequested) {
       stopRequested = false;
       void action('discovery/stop', {}, 'Discovery is off.', $('stop-location'));
+    } else if (queuedRadius !== undefined && radiusSaveTimer === undefined) {
+      radiusSaveTimer = setTimeout(saveDiscoveryRadius, 0);
     }
   }
 }
@@ -725,7 +733,7 @@ async function poll() {
     render(data, Boolean(current));
     if (view === 'merchant' && !data.merchantAccess && !data.merchantNeedsCode) await action('merchant/access', {});
     if (view === 'customer' && data.mode === 'demo' && !data.discovery && !data.demoDiscoveryOff) {
-      await action('discovery', { source: 'hq', radius: Number($('discovery-radius').value), initialize: true });
+      await action('discovery', { source: 'hq', radius: customerRadius(), initialize: true });
     }
     if (view === 'customer' && parameters.get('checkout') === 'return' && !autoVerified && data.claim?.ready && data.claim?.status === 'checkout') {
       autoVerified = true;
@@ -740,14 +748,38 @@ function stopWatching() {
   generation++;
   if (watch !== undefined) navigator.geolocation.clearWatch(watch);
   watch = undefined;
-  lastFix = undefined;
   lastFixSent = 0;
+}
+
+function customerRadius() {
+  return queuedRadius ?? savingRadius ?? current?.discoveryRadius ?? 0.5;
+}
+
+function queueDiscoveryRadius(radius) {
+  if (radius === customerRadius()) return;
+  queuedRadius = radius;
+  renderCustomer(current);
+  clearTimeout(radiusSaveTimer);
+  radiusSaveTimer = setTimeout(saveDiscoveryRadius, 160);
+}
+
+function saveDiscoveryRadius() {
+  radiusSaveTimer = undefined;
+  if (busy || queuedRadius === undefined) return;
+  const radius = queuedRadius;
+  queuedRadius = undefined;
+  if (radius === current.discoveryRadius) return;
+  savingRadius = radius;
+  void action('discovery/radius', { radius }).then((result) => {
+    savingRadius = undefined;
+    if (!result) renderCustomer(current);
+  });
 }
 
 function sendFix(position) {
   const { latitude, longitude, accuracy } = position.coords;
   return action('discovery', {
-    radius: Number($('discovery-radius').value), source: 'gps',
+    radius: customerRadius(), source: 'gps',
     lat: latitude, lng: longitude, accuracy, timestamp: position.timestamp,
   });
 }
@@ -759,7 +791,6 @@ function startWatching() {
   const run = generation;
   watch = navigator.geolocation.watchPosition(async (position) => {
     if (run !== generation || document.hidden) return;
-    lastFix = position;
     if (Date.now() - lastFixSent < 15_000 || busy) return;
     lastFixSent = Date.now();
     await sendFix(position);
@@ -774,7 +805,7 @@ function startWatching() {
 
 function selectedFixture(source) {
   stopWatching();
-  return action('discovery', { source, radius: Number($('discovery-radius').value) });
+  return action('discovery', { source, radius: customerRadius() });
 }
 
 document.querySelectorAll('[data-view]').forEach((item) => {
@@ -862,25 +893,21 @@ $('reconcile').addEventListener('click', async (event) => {
   const result = await action('merchant/reconcile', {}, '', event.currentTarget);
   if (result) feedback(result.pendingCheckouts ? `${result.pendingCheckouts} checkout(s) still pending.` : 'All checkout statuses are up to date.');
 });
-$('use-location').addEventListener('click', startWatching);
-$('stop-location').addEventListener('click', (event) => {
-  stopWatching();
-  if (busy) {
-    stopRequested = true;
-    event.currentTarget.disabled = true;
-    return;
-  }
-  action('discovery/stop', {}, 'Discovery is off.', event.currentTarget);
-});
-$('discovery-radius').addEventListener('change', () => {
-  if (current?.discovery?.source === 'gps') {
-    if (lastFix) sendFix(lastFix);
-    else startWatching();
-  } else if (current?.discovery?.source) selectedFixture(current.discovery.source);
-});
-document.querySelectorAll('[data-location]').forEach((button) => {
-  button.addEventListener('click', () => selectedFixture(button.dataset.location));
-});
+if (view === 'customer') {
+  $('use-location').addEventListener('click', startWatching);
+  $('stop-location').addEventListener('click', (event) => {
+    stopWatching();
+    if (busy) {
+      stopRequested = true;
+      event.currentTarget.disabled = true;
+      return;
+    }
+    action('discovery/stop', {}, 'Discovery is off.', event.currentTarget);
+  });
+  document.querySelectorAll('[data-location]').forEach((button) => {
+    button.addEventListener('click', () => selectedFixture(button.dataset.location));
+  });
+}
 $('customer-launch-list').addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-offer-id]');
   if (!button || busy) return;
