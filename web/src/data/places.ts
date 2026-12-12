@@ -55,6 +55,30 @@ export function placeDetails(id: string, name: string, category: Category, ratin
     yelp: { rating: Math.max(3.5, Math.round((rating - 0.2) * 2) / 2), count: 60 + (h % 600) },
     highlights: highlightPool[category],
     reviews,
-    ...(id === 'juniper' ? { photo: '/coffee.jpg', itemPhotos: { 'Coffee & croissant': '/coffee.jpg', 'Butter croissant': '/coffee.jpg' } } : {}),
   };
+}
+
+const itemLines = [
+  'The {item} was worth the walk, and it was still warm.',
+  'Grabbed the {item} on the way home. Same as full price, half the guilt.',
+  'Good {item}. Portion was generous for the discount.',
+  'The {item} sold out fast, so reserve it early.',
+  'Honestly the best {item} I have had around here.',
+  'The {item} was fine, nothing special, but a great deal.',
+];
+
+/** Reviews of one discounted item at a place, in the same shape as place reviews. */
+export function itemReviews(placeId: string, item: string, rating: number): { rating: number; count: number; reviews: Review[] } {
+  const h = hash(`${placeId}:${item}`);
+  // "Two morning buns" reads as "morning buns" inside a sentence.
+  const name = item.toLowerCase().replace(/^(two|three|double|a|an|\d+)\s+/, '');
+  const reviews: Review[] = [0, 1, 2].map((i) => ({
+    author: authors[(h + i * 5) % authors.length],
+    rating: Math.min(5, Math.max(3, Math.round(rating) - (i === 2 && h % 3 === 0 ? 1 : 0))),
+    when: ['yesterday', '4 days ago', '2 weeks ago'][i],
+    text: itemLines[(h + i * 2) % itemLines.length].replace('{item}', name),
+    source: i === 1 ? 'Yelp' : 'Google',
+  }));
+  const itemRating = Math.round(Math.min(5, Math.max(3.8, rating - 0.3 + (h % 7) / 10)) * 10) / 10;
+  return { rating: itemRating, count: 12 + (h % 90), reviews };
 }
