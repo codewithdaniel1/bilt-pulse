@@ -49,7 +49,7 @@ export function NumberStepper({
         <span className="flex text-[17px] font-semibold tnum" aria-hidden>
           {digits.map((digit, i) => (
             <span key={`${i}-${digits.length}`} className="relative inline-block h-6 w-[0.62em] overflow-hidden">
-              <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+              <AnimatePresence mode="wait" initial={false} custom={direction}>
                 <motion.span
                   key={digit} custom={direction} variants={roll} initial="enter" animate="center" exit="exit"
                   transition={{ type: 'spring', stiffness: 380, damping: 28 }}

@@ -37,7 +37,7 @@ The hackathon app runs on localhost using Node, SQLite, and the React frontend b
 
 The frontend is React, Vite, Tailwind CSS 4 and Three.js, in `web/`. `npm run build` compiles it into `public/` (`index.html`, `app.js`, `style.css`), the files `server.mjs` serves; the built files are committed so `npm start` works without a build. Run `npm run dev` beside `npm start` for hot reload at http://localhost:5173 (it proxies `/api` to the server).
 
-The map uses building tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`. The UI typeface is Schibsted Grotesk (OFL); it ships at `/fonts/geist.woff2` because that is the font path `server.mjs` serves.
+The map uses building tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`. The UI typeface is Schibsted Grotesk (OFL); it ships at `/fonts/geist.woff2` because that is the font path `server.mjs` serves. Place photos are openly licensed images from Wikimedia Commons (CC0, public domain, CC BY and CC BY-SA), converted to small grayscale WebP files in `web/src/assets/photos/`. Each store panel's Info tab credits its photo, and the full list is in `web/src/data/photo-credits.ts`. They are bundled into `app.js` and drawn on a canvas, because the server's content policy only allows images from its own origin.
 
 ### Working with collaborators
 

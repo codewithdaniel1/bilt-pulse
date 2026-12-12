@@ -12,6 +12,8 @@ import { DiscountFilter } from '@/components/ui/discount-filter';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
 import { placeDetails } from '@/data/places';
+import { photoCredits } from '@/data/photo-credits';
+import { Photo, hasPhoto } from '@/components/ui/photo';
 import { intensity, type DayType } from '@/lib/traffic';
 import { nearbyOffers, type Category } from '@/data/merchants';
 import { biltHq, merchantLocations } from '@/data/locations';
@@ -133,7 +135,7 @@ export function CustomerView() {
   const active = rows.find((row) => row.id === selected) ?? null;
   const route = active ? walks.get(active.id) ?? null : null;
   const markers: MapMarker[] = rows.map((row) => ({
-    id: row.id, position: row.position, title: money(row.fromPrice), detail: row.merchant, logo: row.server?.logo,
+    id: row.id, position: row.position, title: money(row.fromPrice), detail: row.merchant, logo: row.server?.logo, photo: hasPhoto(row.id) ? row.id : undefined,
     active: row.id === selected, muted: !visible.some((v) => v.id === row.id),
   }));
   const toggle = (category: Category) => setPicked((prev) => {
@@ -223,7 +225,9 @@ export function CustomerView() {
             return (
               <li key={row.id}>
                 <button type="button" onClick={() => setSelected(row.id === selected ? null : row.id)} aria-pressed={row.id === selected}
-                  className={cn('flex w-full flex-col gap-1 px-5 py-4 text-left transition-colors', row.id === selected ? 'bg-mist' : 'hover:bg-mist/60')}>
+                  className={cn('flex w-full gap-3.5 px-5 py-4 text-left transition-colors', row.id === selected ? 'bg-mist' : 'hover:bg-mist/60')}>
+                  {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="size-[72px] shrink-0 rounded-md" />}
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="flex items-baseline justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-ink">
                       {row.server?.logo
@@ -239,6 +243,7 @@ export function CustomerView() {
                     {benefitFor(benefits, row.merchant) && <span className="rounded-[4px] px-1.5 py-px text-[11.5px] font-medium text-ink ring-1 ring-ink ring-inset">Bilt benefit</span>}
                     <span className="flex items-center gap-1"><Footprints className="size-3.5" />{mins(row.walk.seconds)} min walk{row.walk.crowdSeconds > 45 ? ', busy' : ''}</span>
                     <span className={cn('flex items-center gap-1', left <= 20 && 'font-medium text-ink')}><Clock className="size-3.5" />{left} min left</span>
+                  </span>
                   </span>
                 </button>
               </li>
@@ -298,13 +303,15 @@ function OfferCarousel({ rows, onOpen }: { rows: (Row & { walk: Walk })[]; onOpe
             onAnimationEnd={() => go(1)} />
         </div>
         <div className="relative overflow-hidden">
-        <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+        <AnimatePresence mode="wait" initial={false} custom={direction}>
           <motion.button
             key={row.id} type="button" custom={direction} onClick={() => onOpen(row.id)}
             initial={{ x: direction * 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: direction * -40, opacity: 0 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.35 }}
-            className="block w-full p-4 text-left"
+            className="block w-full text-left"
           >
+            {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="h-36 w-full" />}
+            <span className="block p-4">
             <span className="flex items-center justify-between gap-3 text-[12px] text-slate">
               <span>Live offer {index % rows.length + 1} of {rows.length}</span>
               <span className="tnum">{left} min left</span>
@@ -318,6 +325,7 @@ function OfferCarousel({ rows, onOpen }: { rows: (Row & { walk: Walk })[]; onOpe
               <span className="text-[20px] font-bold tracking-[-0.02em] text-ink">{row.discount}% off</span>
               <span className="text-slate">from {money(row.fromPrice)}</span>
               <span className="ml-auto text-slate">{mins(row.walk.seconds)} min walk</span>
+            </span>
             </span>
           </motion.button>
         </AnimatePresence>
@@ -439,7 +447,7 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
       className="absolute inset-x-3 top-3 bottom-3 z-[100] flex flex-col overflow-hidden rounded-xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[420px]"
       role="dialog" aria-label={row.merchant}
     >
-      {details?.photo && <div className="h-36 shrink-0 bg-cover bg-center grayscale" style={{ backgroundImage: `url(${details?.photo})` }} role="img" aria-label={`${row.merchant}`} />}
+      {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="h-44 w-full shrink-0" />}
 
       <header className="shrink-0 px-5 pt-5">
         <div className="flex items-start justify-between gap-3">
@@ -481,6 +489,9 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
       </header>
 
       <div className="flex-1 overflow-y-auto px-5 py-3">
+        {photoCredits[row.id] && tab === 'info' && (
+          <p className="mb-3 text-[11.5px] text-slate">Photo: <a href={photoCredits[row.id].page} target="_blank" rel="noopener noreferrer" className="underline decoration-rule underline-offset-2 hover:text-ink">{photoCredits[row.id].title}</a>, {photoCredits[row.id].author}, {photoCredits[row.id].license}</p>
+        )}
         {tab === 'offer' && <WhyThis row={row} walk={walk} ask={ask} benefits={benefits} />}
         {tab === 'offer' && benefit && <BenefitNote offer={benefit} />}
         {tab === 'offer' && (
