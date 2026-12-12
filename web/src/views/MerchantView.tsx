@@ -26,6 +26,13 @@ const RADII = [0.25, 0.5, 1];
 const snap = (miles: number) => RADII.reduce((best, r) => (Math.abs(r - miles) < Math.abs(best - miles) ? r : best), RADII[0]);
 const areas = [{ miles: 0.25, label: 'Nearby', sub: '¼ mile' }, { miles: 0.5, label: 'Neighborhood', sub: '½ mile' }, { miles: 1, label: 'Wider area', sub: '1 mile' }];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** Menu names come straight from the café's site; drop phone numbers and stray dashes for display. */
+export const cleanName = (name: string) => {
+  let out = name;
+  // Remove bracketed text with digits, innermost first, so "( call (646) 692- 4455)" goes entirely.
+  for (let i = 0; i < 4 && /\([^()]*\d[^()]*\)/.test(out); i++) out = out.replace(/\([^()]*\d[^()]*\)/g, '');
+  return out.replace(/\(\s*\)/g, '').replace(/\s*-\s*$/, '').replace(/\s+-\s+/g, ', ').replace(/\s{2,}/g, ' ').trim();
+};
 
 type Scope = { kind: 'store' } | { kind: 'category'; category: string } | { kind: 'items'; skus: string[] };
 type When = { kind: 'now'; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
@@ -40,7 +47,7 @@ const tooDeep = (items: MenuEntry[], discount: number) =>
 const scopeLabel = (menu: MenuEntry[], scope: Scope) => {
   if (scope.kind === 'store') return 'everything';
   if (scope.kind === 'category') return scope.category.toLowerCase();
-  const names = itemsIn(menu, scope).map((i) => i.name);
+  const names = itemsIn(menu, scope).map((i) => cleanName(i.name));
   return names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
 };
 const daysLabel = (days: number[]) => {
@@ -100,7 +107,9 @@ export function MerchantView() {
   const reach = useMemo(() => edgeAndQuiet(center, radius * MILE, level, walkTimes ?? walkMinutesFrom(center, levelKey / 20)), [center, radius, levelKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const customers = state?.demoCustomers ?? [];
-  const customerPoints = useMemo(() => customers.map((c) => toScene(c.lat, c.lng)), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [showCustomers, setShowCustomers] = useState(true);
+  // The server spreads demo customers in rings around the shop, some over the river; show each on the nearest street.
+  const customerPoints = useMemo(() => customers.map((c) => onStreet(toScene(c.lat, c.lng))), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
   const inside = customers.filter((c) => c.distanceMiles <= radius).length;
   const busyness = intensity(day, nowHour()) / Math.max(...hourly[day]);
 
@@ -143,20 +152,21 @@ export function MerchantView() {
                 {!groups.length && <Button size="lg" className="mt-5 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>}
               </section>
 
-              {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} />)}
+              {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu} />)}
               {groups.length > 0 && <div className="px-6 pb-6"><Button variant="outline" className="h-11 w-full" onClick={startNew}><Plus className="size-4" />Start another discount</Button></div>}
 
               {state.merchantAnalytics && (
                 <section className="border-t border-rule px-6 py-5">
-                  <dl className="grid grid-cols-3 gap-4">
-                    <Stat label="Waiting to be picked up" value={String(state.merchantAnalytics.reserved)} />
-                    <Stat label="Orders completed" value={String(state.merchantAnalytics.completed)} />
-                    <Stat label="Sales from discounts" value={money(state.merchantAnalytics.sales)} />
+                  <h2 className="text-[15px] font-semibold">Today’s discount orders</h2>
+                  <dl className="mt-3 grid grid-cols-3 gap-4">
+                    <Stat label="On hold" value={String(state.merchantAnalytics.reserved)} />
+                    <Stat label="Picked up" value={String(state.merchantAnalytics.completed)} />
+                    <Stat label="Sales" value={money(state.merchantAnalytics.sales)} />
                   </dl>
                   {state.merchantAnalytics.items.length > 0 && (
                     <ul className="mt-4 space-y-1 text-[13px]">
                       {state.merchantAnalytics.items.map((i) => (
-                        <li key={i.name} className="flex justify-between"><span className="text-graphite">{i.name}</span><span className="text-slate tnum">{i.orders} sold, {money(i.sales)}</span></li>
+                        <li key={i.name} className="flex justify-between"><span className="text-graphite">{cleanName(i.name)}</span><span className="text-slate tnum">{i.orders} sold, {money(i.sales)}</span></li>
                       ))}
                     </ul>
                   )}
@@ -203,13 +213,15 @@ export function MerchantView() {
           onRadiusCommit={(m) => setRadius(snap(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
           traffic={layer === 'traffic' ? { day, hour } : null}
-          walkTimes={walkTimes} deadSpots customers={customerPoints}
+          walkTimes={walkTimes} deadSpots customers={showCustomers ? customerPoints : []}
           shopLabel={location_?.name ?? 'Your shop'} live={groups.length > 0}
         >
           <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3">
-            <p className="rounded-md bg-paper px-3 py-2 text-[13px] text-graphite shadow-lift tnum">
-              <span className="font-semibold text-ink">{inside}</span> Pulse customers inside the circle{previewHour !== null ? `, ${formatHour(previewHour)}` : ''}
-            </p>
+            <button type="button" aria-pressed={showCustomers} onClick={() => setShowCustomers((v) => !v)}
+              className="pointer-events-auto flex items-center gap-2 rounded-md bg-paper px-3 py-2 text-[13px] text-graphite shadow-lift tnum hover:text-ink">
+              <span className={cn('grid size-3.5 place-items-center rounded-full ring-2', showCustomers ? 'bg-ink ring-ink/20' : 'bg-rule ring-transparent')} aria-hidden />
+              <span><span className="font-semibold text-ink">{inside}</span> Pulse customers inside the circle{showCustomers ? '' : ', hidden'}</span>
+            </button>
             <div className="pointer-events-auto flex gap-1 rounded-md bg-paper p-1 shadow-lift">
               {([['walk', 'Walk times', Timer], ['traffic', 'Busy streets', Footprints]] as const).map(([id, label, Icon]) => (
                 <button key={id} type="button" aria-pressed={layer === id} onClick={() => setLayer(id)}
@@ -234,6 +246,22 @@ export function MerchantView() {
       </section>
     </div>
   );
+}
+
+/** Nearest point on a walkable street (used to place demo customers on land). */
+let streetPoints: Float32Array | null = null;
+function onStreet([x, z]: [number, number]): [number, number] {
+  if (!streetPoints) {
+    const all: number[] = [];
+    for (const s of streets) if (s.weight >= 0.2) for (let i = 0; i < s.points.length; i += 2) all.push(s.points[i], s.points[i + 1]);
+    streetPoints = Float32Array.from(all);
+  }
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i < streetPoints.length; i += 2) {
+    const d = (streetPoints[i] - x) ** 2 + (streetPoints[i + 1] - z) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return [streetPoints[best], streetPoints[best + 1]];
 }
 
 /** Publish one server offer per item in the scope. Returns how many went live. */
@@ -264,7 +292,7 @@ type Group = { key: string; discount: number; radius: number; expires: number; o
 function groupOffers(offers: ServerOffer[]): Group[] {
   const map = new Map<string, Group>();
   for (const o of offers) {
-    const key = `${o.discount}:${o.radius}:${Math.round(o.expires / 60_000)}`;
+    const key = `${o.discount}:${o.radius}:${Math.round(o.expires / 300_000)}`;
     const g = map.get(key) ?? { key, discount: o.discount, radius: o.radius, expires: o.expires, offers: [] };
     g.offers.push(o);
     map.set(key, g);
@@ -295,14 +323,14 @@ function ShopHeader({ state, merchantId, memberEnabled, memberConnected }: { sta
   const checked = loc?.gpsSource === 'Bilt Member MCP';
   return (
     <div className="flex items-start gap-3">
-      {loc?.logo && <span className="size-11 shrink-0 rounded-md bg-cover bg-center ring-1 ring-rule grayscale" style={{ backgroundImage: `url(${loc.logo})` }} aria-hidden />}
+      {loc?.logo && <span className="size-12 shrink-0 rounded-md bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule grayscale contrast-125" style={{ backgroundImage: `url(${loc.logo})` }} aria-hidden />}
       <div className="min-w-0 flex-1">
         {state.merchants.length > 1 ? (
-          <NativeSelect aria-label="Shop" value={state.merchantId} className="h-9 font-semibold"
+          <NativeSelect aria-label="Switch shop" value={state.merchantId} className="h-8 bg-transparent pl-0 text-[18px] font-bold tracking-[-0.02em] ring-0 hover:ring-0 focus-visible:ring-0 focus-visible:outline-2"
             onChange={(e) => { const url = new URL(location.href); url.searchParams.set('merchant', e.target.value); location.assign(url); }}>
             {state.merchants.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </NativeSelect>
-        ) : <p className="text-[15px] font-semibold text-ink">{loc?.name}</p>}
+        ) : <p className="text-[18px] font-bold tracking-[-0.02em] text-ink">{loc?.name}</p>}
         <p className="mt-1 flex items-center gap-1 text-[12.5px] text-slate"><MapPin className="size-3.5" />{loc?.address}</p>
         <p className="mt-0.5 text-[12.5px] text-slate">
           {checked ? 'Location checked with Bilt' : loc?.gpsSource ? `Location from ${loc.gpsSource.toLowerCase()}` : 'Location from your listing'}
@@ -315,16 +343,33 @@ function ShopHeader({ state, merchantId, memberEnabled, memberConnected }: { sta
   );
 }
 
-function LiveCard({ group, now, merchantId }: { group: Group; now: number; merchantId: string }) {
+/** Name a running group the way the merchant chose it: everything, a category, or the items. */
+function groupLabel(group: Group, menu: MenuEntry[]) {
+  const skus = new Set(group.offers.map((o) => o.sku));
+  if (menu.length && menu.every((i) => skus.has(i.sku))) return 'everything';
+  for (const category of new Set(menu.map((i) => i.category))) {
+    const inCategory = menu.filter((i) => i.category === category);
+    if (inCategory.length === skus.size && inCategory.every((i) => skus.has(i.sku))) return category.toLowerCase();
+  }
+  const names = group.offers.map((o) => cleanName(o.name));
+  return names.length <= 2 ? names.join(' and ') : `${names.length} items`;
+}
+
+function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number; merchantId: string; menu: MenuEntry[] }) {
   const left = Math.max(0, Math.ceil((group.expires - now) / 60_000));
   const sold = group.offers.reduce((sum, o) => sum + (o.completed ?? 0), 0);
   const held = group.offers.reduce((sum, o) => sum + (o.held ?? 0), 0);
-  const names = group.offers.map((o) => o.name);
+  const names = group.offers.map((o) => cleanName(o.name));
   return (
     <section className="mx-6 mb-6 rounded-lg bg-ink p-5 text-paper" aria-label="Running discount">
       <p className="flex items-center gap-2 text-[12.5px] font-medium text-fog"><span className="size-1.5 rounded-full bg-paper" />Running now, {milesLabel(group.radius)}</p>
-      <p className="mt-1 text-[20px] leading-snug font-bold tracking-[-0.02em]">{group.discount}% off {names.length <= 2 ? names.join(' and ') : `${names.length} items`}</p>
-      {names.length > 2 && <p className="mt-1 line-clamp-2 text-[12.5px] text-fog">{names.join(', ')}</p>}
+      <p className="mt-1 text-[20px] leading-snug font-bold tracking-[-0.02em]">{group.discount}% off {groupLabel(group, menu)}</p>
+      {names.length > 2 && (
+        <details className="mt-1 text-[12.5px] text-fog">
+          <summary className="cursor-pointer list-none hover:text-paper">{names.length} items on sale, show them</summary>
+          <ul className="mt-1.5 max-h-40 space-y-0.5 overflow-y-auto pr-1">{names.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        </details>
+      )}
       <div className="mt-4 grid grid-cols-3 gap-3">
         <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{left}</p><p className="mt-1 text-[12px] text-fog">min left</p></div>
         <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{held}</p><p className="mt-1 text-[12px] text-fog">on hold</p></div>
@@ -405,7 +450,7 @@ function MenuSection({ menu }: { menu: MenuEntry[] }) {
             <p className="text-[12.5px] font-medium text-slate">{category}</p>
             <ul>
               {menu.filter((i) => i.category === category).map((item) => (
-                <li key={item.sku} className="flex justify-between py-1 text-[13.5px]"><span className="text-ink">{item.name}</span><span className="text-slate tnum">{money(item.price)}</span></li>
+                <li key={item.sku} className="flex justify-between py-1 text-[13.5px]"><span className="text-ink">{cleanName(item.name)}</span><span className="text-slate tnum">{money(item.price)}</span></li>
               ))}
             </ul>
           </div>
@@ -500,14 +545,14 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
               <p className="text-[12.5px] text-slate">Customers see</p>
               <ul className="mt-2 space-y-1.5 text-[14px] tnum">
                 {items.filter((i) => !blocked.includes(i)).slice(0, 5).map((item) => (
-                  <li key={item.sku} className="flex gap-2"><span className="min-w-0 flex-1 truncate text-ink">{item.name}</span><s className="text-slate">{money(item.price)}</s><span className="w-16 text-right font-semibold text-ink">{money(discounted(item.price, draft.discount))}</span></li>
+                  <li key={item.sku} className="flex gap-2"><span className="min-w-0 flex-1 truncate text-ink">{cleanName(item.name)}</span><s className="text-slate">{money(item.price)}</s><span className="w-16 text-right font-semibold text-ink">{money(discounted(item.price, draft.discount))}</span></li>
                 ))}
                 {usable > 5 && <li className="text-[13px] text-slate">and {usable - 5} more</li>}
               </ul>
             </div>
             {blocked.length > 0 && (
               <p className="border-l-2 border-ink pl-3 text-[13.5px] text-ink">
-                {usable ? 'Left out' : 'Can’t go this low'}: <strong>{blocked.map((i) => i.name).join(', ')}</strong>. At {draft.discount}% off {blocked.length === 1 ? 'it' : 'they'} would sell under your minimum. Pick a smaller discount to include {blocked.length === 1 ? 'it' : 'them'}.
+                {usable ? 'Left out' : 'Can’t go this low'}: <strong>{blocked.map((i) => cleanName(i.name)).join(', ')}</strong>. At {draft.discount}% off {blocked.length === 1 ? 'it' : 'they'} would sell under your minimum. Pick a smaller discount to include {blocked.length === 1 ? 'it' : 'them'}.
               </p>
             )}
             <details>
@@ -563,7 +608,7 @@ function ScopeStep({ menu, scope, onScope, onConfirm }: { menu: MenuEntry[]; sco
                   <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-[14px] hover:bg-mist">
                     <input type="checkbox" checked={on} className="size-4 accent-black"
                       onChange={() => onScope({ kind: 'items', skus: on ? scope.skus.filter((x) => x !== item.sku) : [...scope.skus, item.sku] })} />
-                    <span className="min-w-0 flex-1 truncate text-ink">{item.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink">{cleanName(item.name)}</span>
                     <span className="text-slate tnum">{money(item.price)}</span>
                   </label>
                 </li>

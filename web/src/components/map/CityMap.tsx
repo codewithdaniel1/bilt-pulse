@@ -237,8 +237,8 @@ function People({ level, center, radius, onCount }: { level: number; center: [nu
 }
 
 /** Pulse customers: small ink dots with a paper rim, drawn over the city. */
-const customerRim = new CircleGeometry(9, 20).rotateX(-Math.PI / 2);
-const customerDot = new CircleGeometry(6, 20).rotateX(-Math.PI / 2);
+const customerRim = new CircleGeometry(13, 24).rotateX(-Math.PI / 2);
+const customerDot = new CircleGeometry(8.5, 24).rotateX(-Math.PI / 2);
 const rimMaterial = new MeshBasicMaterial({ color: '#ffffff', depthTest: false });
 const dotMaterial = new MeshBasicMaterial({ color: '#000000', depthTest: false });
 function Customers({ points }: { points: [number, number][] }) {
