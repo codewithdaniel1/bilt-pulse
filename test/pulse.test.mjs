@@ -45,7 +45,7 @@ test('the server validates contribution and inventory before publishing', (t) =>
   assert.throws(() => store.publish(launch), /minimum contribution/);
   assert.throws(() => store.publish({ ...launch, quantity: 21 }), /quantity/);
   store.publish({ ...launch, discount: 0 });
-  assert.throws(() => store.publish({ ...launch, discount: 0 }), /current offer/);
+  assert.throws(() => store.publish({ ...launch, discount: 0, quantity: 20 }), /Only 19 items remain/);
 });
 
 test('an active offer requires opted-in, accurate, fresh proximity within both radii', (t) => {
@@ -156,13 +156,31 @@ test('deleting a launch hides it from new customers and keeps existing orders an
   store.deleteOffer(id);
   assert.equal(store.merchantView(), null);
   assert.equal(store.customerView('new', site).offer, null);
-  assert.throws(() => store.reserve(id, 'new', site), /offer has ended/);
+  assert.throws(() => store.reserve(id, 'new', site), /no longer available/);
   assert.throws(() => store.publish(launch, id), /offer changed/i);
   assert.equal(store.customerView('reserved', site).claim.id, reserved.id);
   store.completeDemo(reserved.id, 'reserved');
   assert.equal(store.transactions('past').length, 1);
   assert.equal(store.transactions('reserved').length, 1);
   assert.ok(store.publish(launch));
+});
+
+test('multiple active offers can be selected and managed independently within stock limits', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const first = store.publish({ ...launch, quantity: 10 });
+  const second = store.publish({ ...launch, quantity: 10, discount: 10 });
+  assert.throws(() => store.publish(launch), /Only 0 items remain/);
+  assert.deepEqual(store.customerView('buyer', site).offers.map((offer) => offer.id), [second, first]);
+  assert.equal(store.customerView('buyer', site, first).offer.id, first);
+  const hold = store.reserve(first, 'buyer', site);
+  const revised = store.publish({ ...launch, quantity: 9 }, first);
+  assert.equal(store.customerView('buyer', site, second).claim.id, hold.id);
+  assert.deepEqual(store.customerView('new-buyer', site).offers.map((offer) => offer.id), [revised, second]);
+  store.deleteOffer(revised);
+  assert.deepEqual(store.customerView('new-buyer', site).offers.map((offer) => offer.id), [second]);
+  store.completeDemo(hold.id, 'buyer');
+  assert.equal(store.customerView('buyer', site, first).claim.status, 'completed');
 });
 
 test('reset clears demo offers, holds, and transactions and restores inventory without modifying staging', (t) => {
