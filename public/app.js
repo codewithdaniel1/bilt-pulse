@@ -23,7 +23,7 @@ let deletingOfferId = null;
 let memberOffers = null;
 let points = { phase: 'idle' };
 let pointsGeneration = 0;
-let creditLimit = { phase: 'hidden' };
+let creditLimit = { phase: 'idle' };
 let creditLimitGeneration = 0;
 let renderedBenefits;
 let renderedMerchant;
@@ -216,17 +216,13 @@ async function loadPoints() {
 
 function renderCreditLimit() {
   show('member-card-limit', Boolean(current?.memberEnabled && current.memberConnected));
-  const visible = creditLimit.phase === 'visible';
+  const visible = creditLimit.phase === 'ready';
   const loading = creditLimit.phase === 'loading';
   const amount = visible ? money(creditLimit.cents) : '';
   const status = loading ? 'Loading credit limit…' : creditLimit.phase === 'error' ? creditLimit.message : '';
   show('credit-limit', visible);
   if ($('credit-limit').textContent !== amount) write('credit-limit', amount);
   if ($('card-status').textContent !== status) write('card-status', status);
-  $('show-credit-limit').disabled = loading;
-  $('show-credit-limit').setAttribute('aria-expanded', String(visible));
-  const buttonText = visible ? 'Hide credit limit' : 'Show credit limit';
-  if ($('show-credit-limit').textContent !== buttonText) write('show-credit-limit', buttonText);
 }
 
 function renderTransactions(rows, mode) {
@@ -277,16 +273,11 @@ async function loadTransactions() {
 
 function clearCreditLimit() {
   creditLimitGeneration++;
-  creditLimit = { phase: 'hidden' };
+  creditLimit = { phase: 'idle' };
 }
 
-async function toggleCreditLimit() {
-  if (!current?.memberConnected || creditLimit.phase === 'loading') return;
-  if (creditLimit.phase === 'visible') {
-    clearCreditLimit();
-    renderCreditLimit();
-    return;
-  }
+async function loadCreditLimit() {
+  if (!current?.memberConnected || creditLimit.phase !== 'idle') return;
   const generation = ++creditLimitGeneration;
   creditLimit = { phase: 'loading' };
   renderCreditLimit();
@@ -296,7 +287,7 @@ async function toggleCreditLimit() {
     if (!Number.isSafeInteger(data.creditLimitCents) || data.creditLimitCents < 0) {
       throw new Error('Bilt returned an unreadable credit limit.');
     }
-    creditLimit = { phase: 'visible', cents: data.creditLimitCents };
+    creditLimit = { phase: 'ready', cents: data.creditLimitCents };
   } catch (error) {
     if (generation !== creditLimitGeneration) return;
     creditLimit = { phase: 'error', message: error.message || 'The credit limit is temporarily unavailable.' };
@@ -326,6 +317,7 @@ function renderCustomer(data) {
   renderPoints();
   renderCreditLimit();
   if (memberEnabled && memberConnected && points.phase === 'idle') void loadPoints();
+  if (memberEnabled && memberConnected && creditLimit.phase === 'idle') void loadCreditLimit();
 
   show('empty', !offer);
   show('customer-offer', Boolean(offer));
@@ -567,7 +559,6 @@ $('demo-checkout').addEventListener('click', (event) => action('claims/demo-comp
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
 $('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
 $('refresh-points').addEventListener('click', loadPoints);
-$('show-credit-limit').addEventListener('click', toggleCreditLimit);
 $('retry-transactions').addEventListener('click', loadTransactions);
 $('disconnect-bilt').addEventListener('click', (event) => action('member/disconnect', {}, 'Your Bilt account was disconnected from this browser session.', event.currentTarget));
 $('live-checkout').addEventListener('click', (event) => action('checkout/open', { id: current.claim.id }, '', event.currentTarget));

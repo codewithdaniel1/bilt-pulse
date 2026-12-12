@@ -288,6 +288,40 @@ test('Member MCP reads the total Bilt Card limit and ignores available credit', 
   await assert.rejects(checkBiltCardLimit(session), /usable total credit limit/);
 });
 
+test('points and credit limit share a single refresh when the member token expires', async (t) => {
+  let refreshes = 0;
+  const tools = ['get_loyalty_user', 'get_bilt_card_account_summary'].map((name) => ({
+    name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: true },
+  }));
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname.endsWith('/token')) {
+      refreshes++;
+      return Response.json({ access_token: 'fresh-fixture', refresh_token: 'rotated-fixture', expires_in: 900 });
+    }
+    assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fresh-fixture');
+    if (options.method === 'GET') return new Response(null, { status: 405 });
+    const { id, method, params } = JSON.parse(options.body);
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    let result;
+    if (method === 'initialize') {
+      result = { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } };
+    } else if (method === 'tools/list') {
+      result = { tools };
+    } else {
+      assert.equal(method, 'tools/call');
+      const data = params.name === tools[0].name ? { availablePoints: 120 } : { creditLimit: '$1,000.00' };
+      result = { content: [], structuredContent: { data } };
+    }
+    return Response.json({ jsonrpc: '2.0', id, result });
+  });
+  const session = { member: { access: 'expired-fixture', refresh: 'previous-fixture', expires: 0 } };
+  const values = await Promise.all([checkBiltPoints(session), checkBiltCardLimit(session)]);
+  assert.deepEqual(values, [120, 100_000]);
+  assert.equal(refreshes, 1);
+  assert.equal(session.member.refresh, 'rotated-fixture');
+});
+
 test('staging checkout builds a cart from the approved item and a dummy customer ID', () => {
   const input = {
     orderId: 'sample-order',
