@@ -8,11 +8,36 @@ import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, check
 import { openStore } from '../lib/pulse.mjs';
 import { readConfig } from '../server.mjs';
 
-const { product } = readConfig({});
+const product = {
+  merchant: 'Fixture Cafe', name: 'Coffee & croissant', sku: 'fixture-coffee-croissant',
+  lat: 40.73061, lng: -73.99118, price: 1200, cost: 450, minimumContribution: 200,
+  inventory: 20, maxDiscount: 40,
+};
 const launch = { trigger: 'Extra inventory', discount: 25, quantity: 1, radius: 0.5, minutes: 15 };
 const startTime = 1_800_000_000_000;
 const open = (clock = () => startTime) => openStore(':memory:', product, 'demo', clock);
 const site = { lat: product.lat, lng: product.lng, radius: 0.5, accuracy: 10, updated: startTime };
+
+test('the cafe menu controls prices, selected items and per-item inventory', (t) => {
+  const cafe = readConfig({});
+  assert.equal(cafe.merchantLocation.address, '327 W 11th St, New York, NY 10014');
+  assert.equal(cafe.product.lat, cafe.merchantLocation.lat);
+  assert.equal(cafe.product.lng, cafe.merchantLocation.lng);
+  const coffee = cafe.menu.find((item) => item.name === 'House Coffee - 8oz');
+  assert.equal(cafe.product.merchant, '11th Street Cafe');
+  assert.equal(coffee.price, 390);
+  assert.equal(new Set(cafe.menu.map((item) => item.sku)).size, cafe.menu.length);
+  const store = openStore(':memory:', cafe.product, 'demo', () => startTime, cafe.menu);
+  t.after(() => store.close());
+  assert.throws(() => store.publish({ ...launch, sku: 'unknown' }), /item on the menu/);
+  const first = store.publish(launch);
+  store.reserve(first, 'buyer', { ...site, lat: cafe.product.lat, lng: cafe.product.lng });
+  store.publish({ ...launch, sku: coffee.sku, quantity: coffee.inventory, price: 1 }, first);
+  const offer = store.merchantView();
+  assert.equal(offer.product.sku, coffee.sku);
+  assert.equal(offer.price, 292);
+  assert.equal(offer.available, coffee.inventory);
+});
 
 test('the server validates contribution and inventory before publishing', (t) => {
   const store = openStore(':memory:', { ...product, minimumContribution: 500 }, 'demo');
@@ -20,7 +45,7 @@ test('the server validates contribution and inventory before publishing', (t) =>
   assert.throws(() => store.publish(launch), /minimum contribution/);
   assert.throws(() => store.publish({ ...launch, quantity: 21 }), /quantity/);
   store.publish({ ...launch, discount: 0 });
-  assert.throws(() => store.publish({ ...launch, discount: 0 }), /current offer/);
+  assert.throws(() => store.publish({ ...launch, discount: 0, quantity: 20 }), /Only 19 items remain/);
 });
 
 test('an active offer requires opted-in, accurate, fresh proximity within both radii', (t) => {
@@ -55,6 +80,26 @@ test('one item yields one hold and one completion through retries', (t) => {
   assert.equal(store.merchantView().completed, 1);
 });
 
+test('the same customer can complete two demo purchases on one offer without duplicating retries', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const id = store.publish({ ...launch, quantity: 2 });
+  const first = store.reserve(id, 'buyer', site);
+  store.completeDemo(first.id, 'buyer');
+  assert.equal(store.customerView('buyer', site, id).offers[0].id, id);
+  assert.equal(store.reserve(id, 'buyer', site).id, first.id);
+  assert.throws(() => store.reserve(id, 'buyer', null, first.id), /Enable discovery/);
+  const second = store.reserve(id, 'buyer', site, first.id);
+  assert.notEqual(second.id, first.id);
+  assert.equal(store.reserve(id, 'buyer', site, first.id).id, second.id);
+  store.completeDemo(second.id, 'buyer');
+  assert.equal(store.reserve(id, 'buyer', site, first.id).id, second.id);
+  assert.throws(() => store.reserve(id, 'buyer', site, second.id), /ended/);
+  assert.equal(store.transactions('buyer').length, 2);
+  assert.equal(store.merchantView().completed, 2);
+  assert.equal(store.merchantView().available, 0);
+});
+
 test('transaction history keeps completed orders across offers and isolates customers', (t) => {
   let now = startTime;
   const store = open(() => now);
@@ -78,13 +123,20 @@ test('existing completed orders migrate without inventing completion times', (t)
   const path = join(dir, 'pulse.sqlite');
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const first = openStore(path, product, 'demo', () => startTime);
-  const hold = first.reserve(first.publish(launch), 'buyer', site);
+  const hold = first.reserve(first.publish({ ...launch, quantity: 2 }), 'buyer', site);
   first.completeDemo(hold.id, 'buyer');
   first.close();
 
   const legacy = new DatabaseSync(path);
   legacy.exec(`
-    ALTER TABLE claims DROP COLUMN completed_at;
+    ALTER TABLE claims RENAME TO modern_claims;
+    CREATE TABLE claims (
+      id TEXT PRIMARY KEY, offer_id TEXT NOT NULL REFERENCES offers(id), customer TEXT NOT NULL,
+      expires INTEGER NOT NULL, status TEXT NOT NULL, external_id TEXT UNIQUE, checkout_request TEXT,
+      UNIQUE (offer_id, customer)
+    );
+    INSERT INTO claims SELECT id, offer_id, customer, expires, status, external_id, checkout_request FROM modern_claims;
+    DROP TABLE modern_claims;
     ALTER TABLE offers DROP COLUMN discount;
     ALTER TABLE offers DROP COLUMN deleted_at;
   `);
@@ -96,6 +148,7 @@ test('existing completed orders migrate without inventing completion times', (t)
     ]);
     assert.equal(reopened.merchantView().discount, 25);
     assert.equal(reopened.merchantView().minutes, 15);
+    assert.notEqual(reopened.reserve(hold.offer_id, 'buyer', site, hold.id).id, hold.id);
   } finally {
     reopened.close();
   }
@@ -131,13 +184,40 @@ test('deleting a launch hides it from new customers and keeps existing orders an
   store.deleteOffer(id);
   assert.equal(store.merchantView(), null);
   assert.equal(store.customerView('new', site).offer, null);
-  assert.throws(() => store.reserve(id, 'new', site), /offer has ended/);
+  assert.throws(() => store.reserve(id, 'new', site), /no longer available/);
   assert.throws(() => store.publish(launch, id), /offer changed/i);
   assert.equal(store.customerView('reserved', site).claim.id, reserved.id);
   store.completeDemo(reserved.id, 'reserved');
   assert.equal(store.transactions('past').length, 1);
   assert.equal(store.transactions('reserved').length, 1);
   assert.ok(store.publish(launch));
+});
+
+test('multiple active offers can be selected and managed independently within stock limits', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const first = store.publish({ ...launch, quantity: 10 });
+  const second = store.publish({ ...launch, quantity: 10, discount: 10 });
+  assert.throws(() => store.publish(launch), /Only 0 items remain/);
+  assert.deepEqual(store.customerView('buyer', site).offers.map((offer) => offer.id), [second, first]);
+  assert.equal(store.customerView('buyer', site, first).offer.id, first);
+  const hold = store.reserve(first, 'buyer', site);
+  assert.equal(store.analytics().reserved, 1);
+  assert.equal(store.analytics().sales, 0);
+  const revised = store.publish({ ...launch, quantity: 9 }, first);
+  assert.equal(store.customerView('buyer', site, second).claim.id, hold.id);
+  assert.deepEqual(store.customerView('new-buyer', site).offers.map((offer) => offer.id), [revised, second]);
+  store.deleteOffer(revised);
+  assert.deepEqual(store.customerView('new-buyer', site).offers.map((offer) => offer.id), [second]);
+  store.completeDemo(hold.id, 'buyer');
+  assert.equal(store.customerView('buyer', site, first).claim.status, 'completed');
+  const analytics = store.analytics();
+  assert.equal(analytics.reserved, 0);
+  assert.equal(analytics.completed, 1);
+  assert.equal(analytics.sales, 900);
+  assert.deepEqual(analytics.items.map((row) => ({ ...row })), [
+    { name: product.name, orders: 1, sales: 900 },
+  ]);
 });
 
 test('reset clears demo offers, holds, and transactions and restores inventory without modifying staging', (t) => {

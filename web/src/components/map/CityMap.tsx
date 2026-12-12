@@ -478,4 +478,3 @@ export function CityMap({
     </div>
   );
 }
-

@@ -3,8 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 
-// Builds into public/ with the exact file names server.mjs already serves
-// (/, /app.js, /style.css, /coffee.jpg, /fonts/*): one script, one stylesheet, no extra routes.
+// The map prototype builds independently of the track demo served from public/.
 export default defineConfig({
   root: 'web',
   plugins: [react(), tailwindcss()],
@@ -12,8 +11,7 @@ export default defineConfig({
   json: { stringify: true },
   resolve: { alias: { '@': fileURLToPath(new URL('./web/src', import.meta.url)) } },
   build: {
-    outDir: '../public',
-    emptyOutDir: true,
+    outDir: 'dist',
     modulePreload: false,
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 4000,
@@ -27,9 +25,5 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: {
-      '/api': { target: 'http://localhost:45454', changeOrigin: true, headers: { origin: 'http://localhost:45454' } },
-      '/callback': { target: 'http://localhost:45454', changeOrigin: true },
-    },
   },
 });
