@@ -35,7 +35,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   function renderStatus() {
     const count = directory?.merchants.filter((merchant) => merchant.source === 'bilt_mcp').length ?? 0;
     const next = count ? `${count} Bilt merchant ${count === 1 ? 'listing' : 'listings'} near Chelsea Market.`
-      : directory?.biltStatus === 'connect_bilt' ? 'Connect Bilt in Nearby offers to show live merchant listings.'
+      : directory?.biltStatus === 'connect_bilt' ? 'Connect Bilt in the customer view to show live merchant listings.'
         : directory?.biltStatus === 'disabled' ? 'Showing published merchant locations.'
           : directory ? 'Showing published merchant locations. Live Bilt listings are unavailable.'
             : request?.pending ? 'Loading nearby merchant listings…' : 'Nearby merchant listings are unavailable.';
