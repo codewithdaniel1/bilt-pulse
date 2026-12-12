@@ -33,11 +33,14 @@ const directoryCacheMs = 5 * 60_000;
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/neighborhood.js', ['neighborhood.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/cafe-logo.png', ['cafe-logo.png', 'image/png']],
   ['/catch-nyc-logo.png', ['catch-nyc-logo.png', 'image/png']],
   ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
   ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
+  ['/maps/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
+  ['/maps/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
 ]);
 
 function numberEnv(env, key, min, max, integer = false) {
@@ -280,6 +283,7 @@ export function createPulseServer(config, services = {}) {
       } : {}),
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
       discovery: location ? { source: location.source, radius: location.radius } : null,
+      ...(location?.source === 'hq' ? { demoLocation: biltHq } : {}),
       demoDiscoveryOff: mode === 'demo' && Boolean(session.demoDiscoveryOff),
       offer: safeOffer(customer.offer),
       customerOffers: customer.offers.map((offer) => safeOffer(offer)),
@@ -396,6 +400,22 @@ export function createPulseServer(config, services = {}) {
       return response.end();
     }
     const { store, baseline } = workspace ?? primary;
+    if (request.method === 'GET' && path === '/maps/neighborhood/') {
+      let data;
+      try { data = readFileSync(new URL('./web/dist/neighborhood/index.html', import.meta.url)); }
+      catch { throw new HttpError(503, 'The neighborhood map build is unavailable.'); }
+      response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'");
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return response.end(data);
+    }
+    const mapAsset = /^\/maps\/assets\/([\w-]+\.(js|css))$/.exec(path);
+    if (request.method === 'GET' && mapAsset) {
+      let data;
+      try { data = readFileSync(new URL(`./web/dist/assets/${mapAsset[1]}`, import.meta.url)); }
+      catch { throw new HttpError(404, 'Map asset not found.'); }
+      response.writeHead(200, { 'Content-Type': mapAsset[2] === 'js' ? 'text/javascript' : 'text/css' });
+      return response.end(data);
+    }
     if (request.method === 'GET' && files.has(path)) {
       const [file, type] = files.get(path);
       let data;

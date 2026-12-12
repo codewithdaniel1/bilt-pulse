@@ -6,20 +6,18 @@ import { fileURLToPath } from 'node:url';
 // The map prototype builds independently of the track demo served from public/.
 export default defineConfig({
   root: 'web',
+  base: './',
   plugins: [react(), tailwindcss()],
   // City tiles ship inside app.js; JSON.parse on a string loads far faster than a 2 MB object literal.
   json: { stringify: true },
   resolve: { alias: { '@': fileURLToPath(new URL('./web/src', import.meta.url)) } },
   build: {
     outDir: 'dist',
-    modulePreload: false,
-    assetsInlineLimit: 0,
     chunkSizeWarningLimit: 4000,
     rolldownOptions: {
-      output: {
-        entryFileNames: 'app.js',
-        codeSplitting: false,
-        assetFileNames: (asset) => (asset.names?.[0]?.endsWith('.css') ? 'style.css' : '[name][extname]'),
+      input: {
+        prototype: fileURLToPath(new URL('./web/index.html', import.meta.url)),
+        neighborhood: fileURLToPath(new URL('./web/neighborhood/index.html', import.meta.url)),
       },
     },
   },

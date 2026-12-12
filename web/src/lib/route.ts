@@ -9,9 +9,11 @@ const pace = (weight: number, level: number) => FREE_PACE * (1 - CROWD_SLOWDOWN 
 
 type Graph = { xs: Float64Array; zs: Float64Array; edges: number[][]; costs: number[][]; weights: number[][]; names: string[][] };
 let graph: Graph | null = null;
+let keyIndex: Map<string, number> | null = null;
 
 function build(): Graph {
   const index = new Map<string, number>();
+  keyIndex = index;
   const xs: number[] = [], zs: number[] = [], edges: number[][] = [], costs: number[][] = [], weights: number[][] = [], names: string[][] = [];
   const node = (x: number, z: number) => {
     const key = `${Math.round(x)}:${Math.round(z)}`;
@@ -124,4 +126,34 @@ class MinHeap {
     }
     return top;
   }
+}
+
+/**
+ * Walking minutes from one point to every street point, in the order of `streets` and their
+ * points, at a foot-traffic level. Feeds the walk-time shading on the merchant map.
+ */
+export function walkMinutesFrom(from: [number, number], level: number): Float32Array[] {
+  graph ??= build();
+  const g = graph;
+  const start = nearest(g, from[0], from[1]);
+  const dist = new Float64Array(g.xs.length).fill(Infinity);
+  const heap = new MinHeap();
+  dist[start] = Math.hypot(g.xs[start] - from[0], g.zs[start] - from[1]) / FREE_PACE;
+  heap.push(dist[start], start);
+  while (heap.size) {
+    const [d, u] = heap.pop();
+    if (d > dist[u]) continue;
+    for (let k = 0; k < g.edges[u].length; k++) {
+      const v = g.edges[u][k], nd = d + g.costs[u][k] / pace(g.weights[u][k], level);
+      if (nd < dist[v]) { dist[v] = nd; heap.push(nd, v); }
+    }
+  }
+  return streets.map((street) => {
+    const out = new Float32Array(street.points.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      const node = keyIndex!.get(`${Math.round(street.points[i * 2])}:${Math.round(street.points[i * 2 + 1])}`);
+      out[i] = node === undefined || !Number.isFinite(dist[node]) ? 99 : dist[node] / 60;
+    }
+    return out;
+  });
 }
