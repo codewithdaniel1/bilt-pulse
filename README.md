@@ -15,7 +15,7 @@ Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street
 
 The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 
-Use the sidebar to switch between **11th Street Cafe**, **Kobrick Coffee Co.**, **Catch NYC**, and **Customer**. Each merchant has its own offers, analytics, and demo reset. Customer opens the selected merchant’s nearby offers and keeps the browser’s checkout history across merchants.
+Use the sidebar to switch between **11th Street Cafe**, **Kobrick Coffee Co.**, **Catch NYC**, and **Customer**. Each merchant has its own offers and analytics. Customer opens the selected merchant’s nearby offers and keeps the browser’s checkout history across merchants.
 
 Kobrick Coffee Co. is at 24 Ninth Avenue, near Chelsea Market. Its demo menu samples six items from the café’s online ordering menu. Catch NYC’s demo menu samples three items from its published dinner menu. [Kobrick café](https://www.kobricks.com/Cafe.aspx) · [Kobrick ordering menu](https://order.online/en-US/store/28106611) · [Catch NYC address and menu](https://www.catchrestaurants.com/location/catch-nyc/)
 
@@ -29,7 +29,7 @@ After checkout, **Transactions** shows the recent completed Pulse orders for tha
 
 Use **New offer** while another offer is live. **Active offers** lists the current launches with their prices, remaining quantities, and radii. Choose **Manage** on a launch to edit, relaunch, end, or delete it. The customer’s **Live offers** list shows all active launches from the selected merchant, including offers outside the discovery radius. Customers can reserve eligible nearby offers and hold one reservation at a time per merchant workspace. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
 
-Choose **Reset demo** below the merchant profile to clear local demo offers, reservations, and transactions and restore the sample inventory for another rehearsal.
+Choose **Reset demo** in the sidebar from any demo view. After confirmation, Pulse clears local offers, reservations, and transactions for every merchant and restores sample inventory and default discovery.
 
 **Use my location** uses foreground browser geolocation. The simulated shop is in New York City. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
 
@@ -62,17 +62,17 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 ### Verify Member MCP on its own
 
-Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. The customer view loads your Bilt Points balance from Member MCP and has a **Refresh points** button. Click **Find my Bilt benefits** to see dining benefits from the live `get_offers` result alongside the local offer. Pulse highlights any benefit text that names that merchant. Bilt’s benefit terms apply. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard. The demo needs no card details.
+Run `BILT_MEMBER_ENABLED=1 npm start` and open [Customer](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. Pulse automatically loads your Bilt Points balance and dining benefits from Member MCP. **Refresh points** reloads the balance. Pulse highlights benefit text that names the selected merchant. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard.
 
 If you have a Bilt Card, the total credit limit loads automatically alongside your points. It is displayed in whole dollars in your signed-in customer view and clears when you disconnect.
 
-In the signed-in customer view, **Look up merchant on Bilt** calls the read-only `get_restaurant_by_name` tool for the selected merchant. Live lookups returned no matching listings for 11th Street Cafe and Catch NYC, so both demo workspaces use public GPS pins and published menus. If Bilt returns a matching name and street address with a GPS pin within 150 meters of the public location, Pulse uses that pin for new and relaunched offers during the current server run. The merchant dashboard shows the GPS source.
+The map loads the Chelsea Market merchant directory after sign-in. Demo workspaces use published menus, and the merchant dashboard shows each workspace’s GPS source.
 
 ### Verify Checkout and run the integrated flow
 
 1. Copy `.env.example` to `.env` and enter the sponsor staging credential. Run `npm run check:checkout` to check token issuance and session-read access independently of the catalog. The command uses a fresh order ID for its read and creates no checkout session.
 2. Switch to `PULSE_MODE=staging` and fill in the confirmed merchant, item, coordinates and price. Set a private merchant workspace access code.
-3. Launch the supported item. The customer uses location discovery, reserves the offer, connects their own Bilt account, and checks Bilt member offers before opening hosted guest checkout. The member connection uses the exact localhost OAuth callback, PKCE and the documented read-only `get_offers` tool. The app checks the live tool schema before calling it and shows the returned data to the member.
+3. Launch the supported item. The customer uses location discovery, reserves the offer, and connects their own Bilt account. Once member offers load, the customer can open hosted guest checkout. The member connection uses the exact localhost OAuth callback, PKCE and the documented read-only `get_offers` tool.
 4. Use a Bilt staging test card from the official quick start and dummy contact details on the hosted page, such as `Demo Customer` and `pulse-demo@example.com`. Pulse sends a generated test customer ID or the sponsor’s configured dummy ID. On return, the app checks the hosted session server-side. The merchant can also check pending sessions from the dashboard. Completion counts update when Bilt reports a completed session with a payment reference and matching offer amount. The browser return is a prompt to check status.
 
 The Bilt track calls for live Member MCP and Bilt Checkout. Use the sponsor’s single supported staging merchant and item for the end-to-end guest checkout. The local dummy checkout is a rehearsal path for the same launch, discovery, reservation, and receipt flow.

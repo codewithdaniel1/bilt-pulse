@@ -158,10 +158,16 @@ function safeClaim(claim) {
   return { id: claim.id, status: claim.status, expires: claim.expires, ready: Boolean(claim.external_id) };
 }
 
+function resetDemoWorkspaces(workspaces, index = 0) {
+  const workspace = workspaces[index];
+  if (workspace) workspace.store.resetDemo(() => resetDemoWorkspaces(workspaces, index + 1));
+}
+
 export function createPulseServer(config, services = {}) {
   const { origin, mode, product, memberEnabled = mode === 'staging' } = config;
   const sessions = new Map();
   const checkoutOperations = new Set();
+  let demoResetVersion = randomBytes(12).toString('base64url');
   const directoryReads = new WeakMap();
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
@@ -173,7 +179,6 @@ export function createPulseServer(config, services = {}) {
     return {
       id: location?.id ?? 'staging', product, menu, baseline: location,
       location: location ? { gpsSource: 'Café website', ...location } : null,
-      resetVersion: randomBytes(12).toString('base64url'),
       demoCustomers: mode === 'demo' ? createDemoCustomers(location ?? product) : [],
       store: openStore(database, product, mode, Date.now, menu),
     };
@@ -265,6 +270,29 @@ export function createPulseServer(config, services = {}) {
     return read.value;
   }
 
+  function getMemberBenefits(session) {
+    if (!session.member) throw new HttpError(401, 'Connect your Bilt account to load dining benefits.');
+    const connection = session.memberConnection;
+    const cached = session.benefitRead;
+    if (cached && cached.connection === connection && cached.until > Date.now()) return cached.result;
+    const read = { connection, until: Infinity };
+    read.result = Promise.resolve().then(() => memberOfferCheck(session))
+      .then((offers) => {
+        if (!session.member || connection !== session.memberConnection) {
+          throw new HttpError(401, 'The Bilt account connection changed. Check offers again.');
+        }
+        session.checkedOffers = true;
+        read.until = Date.now() + directoryCacheMs;
+        return offers;
+      })
+      .catch((error) => {
+        read.until = Date.now() + 3000;
+        throw error;
+      });
+    session.benefitRead = read;
+    return read.result;
+  }
+
   function state(session, workspace, selectedOfferId) {
     const { product, menu, store, location: merchantLocation } = workspace;
     const location = customerLocation(session, workspace);
@@ -272,7 +300,7 @@ export function createPulseServer(config, services = {}) {
     const merchantOffers = session.merchant ? store.merchantOffers() : [];
     return {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
-      demoResetVersion: mode === 'demo' ? workspace.resetVersion : null,
+      demoResetVersion: mode === 'demo' ? demoResetVersion : null,
       merchantId: workspace.id, merchants,
       sessionExpiresAt: session.expires,
       merchantLocation,
@@ -481,10 +509,14 @@ export function createPulseServer(config, services = {}) {
       else if (path.endsWith('/end')) store.end(input.id);
       else store.deleteOffer(input.id);
     } else if (path === '/api/merchant/reset-demo' && mode === 'demo') {
-      if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
-      if (input.resetVersion !== workspace.resetVersion) throw new HttpError(409, 'The demo workspace has changed. Try again.');
-      store.resetDemo();
-      workspace.resetVersion = randomBytes(12).toString('base64url');
+      if (config.merchantCode && !session.merchant) throw new HttpError(403, 'Merchant access is required.');
+      if (input.resetVersion !== demoResetVersion) throw new HttpError(409, 'The demo has changed. Try again.');
+      resetDemoWorkspaces([...workspaces.values()]);
+      for (const visitor of sessions.values()) {
+        delete visitor.location;
+        delete visitor.demoDiscoveryOff;
+      }
+      demoResetVersion = randomBytes(12).toString('base64url');
     } else if (path === '/api/discovery') {
       setLocation(session, workspace, input);
     } else if (path === '/api/discovery/stop') {
@@ -500,6 +532,7 @@ export function createPulseServer(config, services = {}) {
     } else if (path === '/api/member/disconnect' && memberEnabled) {
       directoryReads.delete(session);
       delete session.checkedOffers;
+      delete session.benefitRead;
       delete session.member;
       delete session.memberConnection;
       delete session.oauth;
@@ -529,22 +562,7 @@ export function createPulseServer(config, services = {}) {
         delete session.restaurantLookupRunning;
       }
     } else if (path === '/api/member/offers' && memberEnabled) {
-      if (session.memberCheckRunning || (session.lastMemberCheck ?? 0) > Date.now() - 3000) {
-        throw new HttpError(429, 'Wait a moment before checking Bilt offers again.');
-      }
-      session.memberCheckRunning = true;
-      session.lastMemberCheck = Date.now();
-      try {
-        const connection = session.memberConnection;
-        const memberOffers = await memberOfferCheck(session);
-        if (!session.member || connection !== session.memberConnection) {
-          throw new HttpError(401, 'The Bilt account connection changed. Check offers again.');
-        }
-        extra = { memberOffers };
-        session.checkedOffers = true;
-      } finally {
-        delete session.memberCheckRunning;
-      }
+      extra = { memberOffers: await getMemberBenefits(session) };
     } else if (memberEnabled && ['/api/member/points', '/api/member/card-limit'].includes(path)) {
       if (!session.member) throw new HttpError(401, 'Connect your Bilt account to view this information.');
       const isPoints = path === '/api/member/points';

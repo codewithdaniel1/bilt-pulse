@@ -277,6 +277,25 @@ test('reset clears demo offers, holds, and transactions and restores inventory w
   }
 });
 
+test('reset rolls back prepared workspaces if another workspace cannot be cleared', (t) => {
+  const first = open();
+  const second = open();
+  t.after(() => { first.close(); second.close(); });
+  const firstLaunch = first.publish(launch);
+  const secondLaunch = second.publish(launch);
+  const receipt = first.reserve(firstLaunch, 'buyer', site);
+  first.completeDemo(receipt.id, 'buyer');
+  assert.throws(() => first.resetDemo(() => second.resetDemo(() => {
+    throw new Error('Workspace unavailable');
+  })), /Workspace unavailable/);
+  assert.equal(first.transactions('buyer').length, 1);
+  assert.equal(second.merchantView().id, secondLaunch);
+  first.resetDemo(() => second.resetDemo());
+  assert.deepEqual(first.transactions('buyer'), []);
+  assert.equal(first.merchantView(), null);
+  assert.equal(second.merchantView(), null);
+});
+
 test('expired holds release capacity and expired offers reject new claims', (t) => {
   let now = startTime;
   const store = open(() => now);

@@ -183,17 +183,17 @@
               </div>
             </form>
           </dialog>
-          <dialog class="confirm-dialog" id="reset-demo-dialog" aria-labelledby="reset-demo-title">
-            <form method="dialog">
-              <h2 id="reset-demo-title">Reset the demo workspace?</h2>
-              <p>This clears all local demo offers, reservations, and transactions, and restores the sample inventory.</p>
-              <div class="action-row">
-                <button class="button button-light" value="cancel" autofocus>Cancel</button>
-                <button class="button button-danger" value="reset">Reset demo</button>
-              </div>
-            </form>
-          </dialog>
         </section>
+        <dialog class="confirm-dialog" id="reset-demo-dialog" aria-labelledby="reset-demo-title">
+          <form method="dialog">
+            <h2 id="reset-demo-title">Reset all demo workspaces?</h2>
+            <p>This clears offers, reservations, and demo transactions for every merchant and restores the sample inventory.</p>
+            <div class="action-row">
+              <button class="button button-light" value="cancel" autofocus>Cancel</button>
+              <button class="button button-danger" value="reset">Reset demo</button>
+            </div>
+          </form>
+        </dialog>
 
         <section id="customer" aria-labelledby="customer-title" hidden>
           <div class="page-heading">
@@ -229,7 +229,7 @@
                   </div>
                   <div class="customer-actions">
                     <button class="button button-primary" id="claim">Reserve this offer</button>
-                    <a class="button button-quiet" id="offer-benefits" href="#member-panel" hidden>Check Bilt dining benefits</a>
+                    <a class="button button-quiet" id="offer-benefits" href="#member-panel" hidden>View Bilt dining benefits</a>
                     <div class="checkout-box" id="checkout-box" hidden>
                       <strong id="reservation-title">Offer reserved</strong>
                       <p id="reservation-detail"></p>
@@ -262,10 +262,9 @@
                 <p id="member-instructions">Connect your Bilt account to see dining benefits alongside nearby Pulse offers.</p>
                 <div class="action-row">
                   <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
-                  <button class="button button-light" id="check-bilt" hidden>Find my Bilt benefits</button>
-                  <button class="button button-light" id="lookup-bilt-restaurant" hidden>Look up merchant on Bilt</button>
                   <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
                 </div>
+                <p id="member-offer-status" role="status" hidden></p>
                 <div class="member-metric" id="member-points" hidden>
                   <div>
                     <span class="member-metric-label">Bilt Points</span>
