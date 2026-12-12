@@ -15,6 +15,8 @@ Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street
 
 The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 
+Use the workspace switch in the sidebar to open **11th Street Cafe**, **Catch NYC**, or **Customer**. Each merchant has its own offers, analytics, and demo reset. Customer opens the selected merchant’s nearby offers and keeps the browser’s checkout history across both merchants. Catch NYC is in the Meatpacking District near Chelsea Market. Its demo menu uses three items from its published dinner menu. [Catch NYC address and menu](https://www.catchrestaurants.com/location/catch-nyc/) · [Bilt partnership announcement](https://newsroom.biltrewards.com/CatchHospitalityGroup-neighborhoodOS)
+
 The merchant dashboard shows the café’s GPS coordinates and a link to its map listing. Offer discovery uses the same location from `lib/merchant-locations.mjs`. [11th Street Cafe on Google Maps](https://maps.app.goo.gl/3JCMQdJPCcDHvhZv8)
 
 **Nearby customers** counts simulated GPS locations within the selected offer radius using their distance from the café. Expand **View simulated GPS locations** to see each demo customer’s latitude, longitude, and distance. The panel uses synthetic locations only.
@@ -45,7 +47,7 @@ Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:
 
 If you have a Bilt Card, the total credit limit loads automatically alongside your points. The amount is visible in your signed-in customer view and clears when you disconnect.
 
-In the signed-in customer view, **Look up café on Bilt** calls the read-only `get_restaurant_by_name` tool. The live lookup returned zero listings for 11th Street Cafe. Pulse uses the café’s published GPS pin and keeps its [ordering menu](https://www.11thstcafe.com/store/20529) as the source for items and prices. If Bilt returns a matching name and street address with a GPS pin within 150 meters of the published location, Pulse uses that pin for new and relaunched offers during the current server run. The merchant dashboard shows the GPS source.
+In the signed-in customer view, **Look up merchant on Bilt** calls the read-only `get_restaurant_by_name` tool for the selected merchant. Live lookups returned no matching listings for 11th Street Cafe and Catch NYC, so both demo workspaces use public GPS pins and published menus. If Bilt returns a matching name and street address with a GPS pin within 150 meters of the public location, Pulse uses that pin for new and relaunched offers during the current server run. The merchant dashboard shows the GPS source.
 
 ### Verify Checkout and run the integrated flow
 

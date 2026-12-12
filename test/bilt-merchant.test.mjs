@@ -19,6 +19,14 @@ test('Bilt merchant GPS requires a matching café name and street address and a 
   assert.deepEqual(matchBiltRestaurant(response({ ...entry, coordinates: null }, entry), cafe), { coordinates });
 });
 
+test('Catch NYC accepts a known listing alias at the Meatpacking address', () => {
+  const catchNyc = merchantLocations['catch-nyc'];
+  const coordinates = { lat: catchNyc.lat, lng: catchNyc.lng };
+  const listing = { name: 'Catch New York', address: '21 Ninth Avenue, New York, NY 10014', coordinates };
+  assert.deepEqual(matchBiltRestaurant(response(listing), catchNyc), { coordinates });
+  assert.equal(matchBiltRestaurant(response({ ...listing, address: '21 8th Ave' }), catchNyc), null);
+});
+
 test('the restaurant lookup uses the live read-only tool schema and searches for the configured café', async (t) => {
   const tool = {
     name: 'get_restaurant_by_name',
