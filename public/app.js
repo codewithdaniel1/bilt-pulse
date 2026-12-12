@@ -31,6 +31,7 @@ let customerOfferId = '';
 let deletingOfferId = null;
 let resettingDemoVersion = null;
 let memberOffers = null;
+let benefitRead;
 let points = { phase: 'idle' };
 let pointsGeneration = 0;
 let creditLimit = { phase: 'idle' };
@@ -337,6 +338,32 @@ function renderBenefits(merchant = '') {
   show('other-benefits', other.length > 0);
 }
 
+async function loadBenefits() {
+  if (!current?.memberConnected || memberOffers !== null || benefitRead?.next > Date.now()) return;
+  const read = { next: Infinity, message: 'Loading dining benefits…' };
+  benefitRead = read;
+  renderBenefitStatus();
+  try {
+    const data = await api('member/offers', {});
+    if (benefitRead !== read) return;
+    if (!Array.isArray(data.memberOffers)) throw new Error('Bilt returned unreadable dining benefits.');
+    memberOffers = data.memberOffers;
+    current.memberChecked = data.memberChecked;
+    read.message = '';
+  } catch (error) {
+    if (benefitRead !== read) return;
+    read.next = Date.now() + 30_000;
+    read.message = error.message || 'Dining benefits are temporarily unavailable.';
+  }
+  renderCustomer(current);
+}
+
+function renderBenefitStatus() {
+  const message = current?.memberConnected ? benefitRead?.message ?? '' : '';
+  show('member-offer-status', Boolean(message));
+  if ($('member-offer-status').textContent !== message) write('member-offer-status', message);
+}
+
 function renderPoints() {
   show('member-points', Boolean(current?.memberEnabled && current.memberConnected));
   const ready = points.phase === 'ready';
@@ -507,19 +534,17 @@ function renderCustomer(data) {
   show('stop-location', Boolean(discovery));
   show('demo-tools', mode === 'demo');
   show('member-panel', memberEnabled);
-  write('member-instructions', offer
-    ? `Check your Bilt dining benefits before reserving at ${offer.merchant}.`
-    : 'Use your Bilt account to see dining benefits alongside nearby Pulse offers.');
+  write('member-instructions', memberConnected ? 'See benefits from your connected Bilt account.'
+    : 'Connect Bilt to see your dining benefits alongside Pulse offers.');
   show('connect-bilt', !memberConnected);
-  show('check-bilt', memberConnected);
   show('disconnect-bilt', memberConnected);
-  show('lookup-bilt-restaurant', memberConnected && Boolean(data.merchantLocation));
-  write('check-bilt', memberOffers !== null && memberConnected ? 'Refresh my benefits' : 'Find my Bilt benefits');
   setPill('member-status', memberOffers !== null && memberConnected ? 'Live results' : memberConnected ? 'Connected' : 'Disconnected', memberConnected);
   if (!memberConnected) memberOffers = null;
   renderBenefits(offer?.merchant);
+  renderBenefitStatus();
   renderPoints();
   renderCreditLimit();
+  if (memberEnabled && memberConnected) void loadBenefits();
   if (memberEnabled && memberConnected && points.phase === 'idle') void loadPoints();
   if (memberEnabled && memberConnected && creditLimit.phase === 'idle') void loadCreditLimit();
 
@@ -556,7 +581,7 @@ function renderCustomer(data) {
     : 'Bilt staging confirmed the test order. The merchant dashboard has been updated.';
   else if (pending) info = claim.ready ? 'Complete hosted checkout, then check its status here.' : 'Reopen checkout to recover the session for this reservation.';
   else if (mode === 'demo') info = `${hold} Demo checkout uses dummy data. No card entry is needed.`;
-  else if (!memberChecked) info = `${hold} Connect Bilt and check member offers to continue.`;
+  else if (!memberChecked) info = memberConnected ? `${hold} Waiting for Bilt to load member offers.` : `${hold} Connect Bilt to continue.`;
   else info = `${hold} Continue to Bilt’s hosted guest checkout in staging.`;
   write('reservation-detail', info);
   show('demo-checkout', mode === 'demo' && !done);
@@ -639,6 +664,7 @@ function render(data, announce = false) {
     pointsGeneration++;
     points = { phase: 'idle' };
     memberOffers = null;
+    benefitRead = undefined;
     clearCreditLimit();
   }
   current = data;
@@ -649,7 +675,7 @@ function render(data, announce = false) {
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-address]').forEach((element) => { element.textContent = data.merchantLocation?.address ?? ''; });
   show(view, true);
-  show('reset-demo', view === 'merchant' && data.mode === 'demo' && data.merchantAccess);
+  show('reset-demo', data.mode === 'demo');
   if (view === 'merchant') {
     if (resetChanged) {
       $('publish').reset();
@@ -660,6 +686,12 @@ function render(data, announce = false) {
     renderMerchant(data);
   }
   else {
+    if (resetChanged) {
+      stopWatching();
+      customerOfferId = '';
+      stopRequested = false;
+      $('discovery-radius').value = '0.5';
+    }
     renderCustomer(data);
     if (workspaceChanged) renderTransactions([], data.mode);
     const claimChanged = data.claim?.status !== previousClaim?.status || data.claim?.id !== previousClaim?.id;
@@ -835,7 +867,7 @@ $('delete-dialog').addEventListener('close', () => {
   }
 });
 $('reset-demo').addEventListener('click', () => {
-  if (current?.mode !== 'demo' || !current.merchantAccess || busy) return;
+  if (current?.mode !== 'demo' || busy) return;
   resettingDemoVersion = current.demoResetVersion;
   $('reset-demo-dialog').returnValue = '';
   $('reset-demo-dialog').showModal();
@@ -891,16 +923,6 @@ $('buy-again').addEventListener('click', (event) => {
   action('claims', { id: customerOfferId, afterClaimId: current.claim.id }, 'Your offer is reserved again.', event.currentTarget);
 });
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
-$('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
-$('lookup-bilt-restaurant').addEventListener('click', async (event) => {
-  const result = await action('member/restaurant', {}, '', event.currentTarget);
-  if (!result) return;
-  const restaurant = result.biltRestaurant;
-  const name = result.product.merchant;
-  feedback(restaurant?.coordinates ? `Bilt verified ${name} and supplied its GPS pin.`
-    : restaurant ? `Bilt verified the ${name} listing. Pulse is using the published GPS pin.`
-      : `Bilt returned no matching listing for ${name}. Pulse is using the published location.`);
-});
 $('refresh-points').addEventListener('click', loadPoints);
 $('retry-transactions').addEventListener('click', loadTransactions);
 $('disconnect-bilt').addEventListener('click', (event) => action('member/disconnect', {}, 'Your Bilt account was disconnected from this browser session.', event.currentTarget));
