@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, Footprints, MapPin, Plus, Search, Timer, UserRound } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { merchantLocations } from '@/data/locations';
@@ -468,6 +469,11 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
 }) {
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
+  const presets = [10, 15, 20, 25, 30, 40];
+  const [customDiscount, setCustomDiscount] = useState(!presets.includes(draft.discount));
+  const [customValue, setCustomValue] = useState(String(draft.discount));
+  const discountOk = Number.isInteger(draft.discount) && draft.discount >= 1 && draft.discount <= 100
+    && (!customDiscount || (customValue.trim() !== '' && Number(customValue) === draft.discount));
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const items = itemsIn(menu, draft.scope);
   const blocked = tooDeep(items, draft.discount);
@@ -495,8 +501,29 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
           <div className="space-y-6">
             <Field label="How much off?">
               <div className="grid grid-cols-3 gap-2">
-                {[10, 15, 20, 25, 30, 40].map((d) => <Tile key={d} big on={draft.discount === d} onClick={() => set({ discount: d })}>{d}%</Tile>)}
+                {presets.map((d) => <Tile key={d} big on={!customDiscount && draft.discount === d} onClick={() => { setCustomDiscount(false); setCustomValue(String(d)); set({ discount: d }); }}>{d}%</Tile>)}
               </div>
+              <div className="mt-2">
+                <Tile on={customDiscount} onClick={() => { setCustomDiscount(true); setCustomValue(String(draft.discount)); }}>Custom percentage</Tile>
+              </div>
+              {customDiscount && (
+                <div className="mt-3 space-y-1.5">
+                  <label htmlFor="custom-discount" className="text-[13px] font-medium text-ink">Discount percentage</label>
+                  <div className="relative">
+                    <Input id="custom-discount" type="number" inputMode="numeric" min={1} max={100} step={1} autoFocus
+                      value={customValue} aria-invalid={!discountOk} aria-describedby="custom-discount-help"
+                      className="h-12 pr-10 text-[16px]" onFocus={(event) => event.target.select()}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setCustomValue(value);
+                        const discount = Number(value);
+                        if (value.trim() !== '' && Number.isInteger(discount) && discount >= 1 && discount <= 100) set({ discount });
+                      }} />
+                    <span className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[16px] text-slate" aria-hidden>%</span>
+                  </div>
+                  <p id="custom-discount-help" className="text-[12.5px] text-slate">{discountOk ? 'Enter a whole percentage from 1 to 100. Item limits and minimum margins still apply.' : 'Enter a whole percentage from 1 to 100.'}</p>
+                </div>
+              )}
             </Field>
             <Field label="When?">
               <div className="grid grid-cols-2 gap-2">
@@ -567,9 +594,9 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
 
       <div className="sticky bottom-0 border-t border-rule bg-paper p-4">
         {step < 2 ? (
-          <Button size="lg" className="h-12 w-full text-[15px]" disabled={(step === 0 && !items.length) || (step === 1 && !whenOk)} onClick={next}>Next</Button>
+          <Button size="lg" className="h-12 w-full text-[15px]" disabled={(step === 0 && !items.length) || (step === 1 && (!whenOk || !discountOk))} onClick={next}>Next</Button>
         ) : (
-          <Button size="lg" className="h-12 w-full text-[15px]" disabled={busy || !usable || !whenOk}
+          <Button size="lg" className="h-12 w-full text-[15px]" disabled={busy || !usable || !whenOk || !discountOk}
             onClick={async () => { setBusy(true); try { await onSubmit(draft); } catch (error) { notify(error instanceof Error ? error.message : 'Could not start the discount. Try again.', true); } finally { setBusy(false); } }}>
             {busy ? 'Starting' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
           </Button>
