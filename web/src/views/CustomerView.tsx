@@ -86,7 +86,10 @@ export function CustomerView() {
   }, [primary?.mode, Boolean(primary?.discovery)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const wanted = serverRadius(radius);
-    if (primary?.discovery && primary.discovery.radius !== wanted) void act('discovery', { source: primary.discovery.source === 'gps' ? 'hq' : primary.discovery.source, radius: wanted }, shopIds[0]).catch(() => {});
+    if (!primary?.discovery || primary.discovery.radius === wanted) return;
+    const source = primary.discovery.source === 'gps' ? 'hq' : primary.discovery.source;
+    const timer = setTimeout(() => { void act('discovery', { source, radius: wanted }, shopIds[0]).catch(() => {}); }, 150);
+    return () => clearTimeout(timer);
   }, [serverRadius(radius)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (primary) syncMember(primary.memberEnabled, primary.memberConnected); }, [primary?.memberEnabled, primary?.memberConnected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -314,6 +317,7 @@ export function CustomerView() {
 
       <section className="relative h-[64dvh] min-h-[440px] lg:h-full lg:flex-1" aria-label="Map of nearby offers">
         <CityMap className="absolute inset-0" ringCenter={you} radius={metres} radiusLabel={milesLabel(radius)} you={you} maxZoomOut={6500}
+          paused={!prefs || editingPrefs}
           onRadiusChange={(m) => setRadius(Math.min(1.5, Math.max(0.1, m / MILE)))} onRadiusCommit={(m) => setRadius(Math.round(Math.min(1.5, Math.max(0.1, m / MILE)) * 20) / 20)}
           traffic={showTraffic ? { day: dayType(), hour: hourNow() } : null}
           markers={markers} onSelect={(id) => setSelected((cur) => (cur === id ? null : id))} route={route?.points ?? null}>
