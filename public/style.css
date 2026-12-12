@@ -57,6 +57,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .brand-mark i:nth-child(3) { height: 21px; }
 .brand-mark i:nth-child(4) { height: 12px; }
 .sidebar nav { margin-top: 47px; display: grid; gap: 6px; }
+#merchant-nav-links { display: contents; }
 .nav-item {
   display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 9px 10px;
   border: 1px solid transparent; border-radius: 9px; text-decoration: none;
@@ -368,7 +369,7 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
     height: auto; padding: 10px var(--gutter);
   }
   .wordmark { padding: 0; white-space: nowrap; }
-  .sidebar nav { display: flex; justify-content: flex-end; gap: 4px; margin: 0; }
+  .sidebar nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 0; }
   .sidebar-footer { display: contents; }
   .workspace-switcher { grid-column: 1 / -1; }
   .button.sidebar-reset { grid-column: 1 / -1; justify-self: end; width: auto; margin-top: 0; }
@@ -376,6 +377,7 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
   main { padding-top: 28px; }
 }
 @media (max-width: 680px) {
+  .sidebar nav { grid-column: 1 / -1; justify-content: flex-start; }
   :root { --gutter: 16px; }
   .merchant-grid, .customer-grid { grid-template-columns: minmax(0, 1fr); }
   .customer-tools { grid-row: 1; }

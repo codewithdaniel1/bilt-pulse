@@ -545,26 +545,39 @@ function renderWorkspace(data) {
     });
   }
   show('workspace-logo', !customer && Boolean(logo));
-  const navLogo = document.querySelector('.nav-merchant-logo img');
-  navLogo.hidden = !logo;
-  show('nav-merchant-initial', !logo);
-  write('nav-merchant-initial', merchant[0]);
   const merchantId = data.merchants?.length > 1 ? data.merchantId : null;
   const customerUrl = workspaceUrl('customer', merchantId);
-  document.querySelector('[data-view="merchant"]').href = workspaceUrl('merchant', merchantId);
   document.querySelector('[data-view="customer"]').href = customerUrl;
   document.querySelector('.preview-link').href = customerUrl;
   write('customer-subtitle', `Limited-time offers from ${merchant}.`);
   show('workspace-switcher', true);
   const options = $('workspace-options');
   if (options.childElementCount) return;
-  for (const { id, name } of data.merchants) {
+  const navLinks = [];
+  for (const { id, name, logo } of data.merchants) {
     const link = document.createElement('a');
     link.href = workspaceUrl('merchant', data.merchants.length > 1 ? id : null);
     link.textContent = name;
     if (!customer && id === data.merchantId) link.setAttribute('aria-current', 'page');
     options.append(link);
+    const navLink = link.cloneNode(true);
+    navLink.className = 'nav-item';
+    navLink.dataset.view = 'merchant';
+    const icon = document.createElement('span');
+    icon.className = 'nav-merchant-logo';
+    icon.setAttribute('aria-hidden', 'true');
+    if (logo) {
+      const image = document.createElement('img');
+      image.src = logo;
+      image.alt = '';
+      icon.append(image);
+    } else {
+      icon.textContent = name[0];
+    }
+    navLink.prepend(icon);
+    navLinks.push(navLink);
   }
+  $('merchant-nav-links').replaceChildren(...navLinks);
   const link = document.createElement('a');
   link.href = customerUrl;
   link.textContent = 'Customer';

@@ -26,6 +26,15 @@ const catchMenu = priceDemoMenu(catchLocation, [
   { sku: 'catch-roll', name: 'Catch Roll', category: 'Rolls', price: 2600 },
   { sku: 'catch-truffle-sashimi', name: 'Truffle Sashimi', category: 'Signature Cold', price: 3800 },
 ]);
+const kobrickLocation = merchantLocations['kobrick-coffee'];
+const kobrickMenu = priceDemoMenu(kobrickLocation, [
+  { sku: 'kobrick-drip-coffee', name: 'Drip Coffee', category: 'Hot Beverages', price: 580 },
+  { sku: 'kobrick-espresso', name: 'Double Espresso', category: 'Hot Beverages', price: 525 },
+  { sku: 'kobrick-latte', name: 'Latte', category: 'Hot Beverages', price: 800 },
+  { sku: 'kobrick-iced-latte', name: 'Iced Latte', category: 'Cold Beverages', price: 800 },
+  { sku: 'kobrick-cold-brew', name: 'Draft Cold Brew', category: 'Cold Beverages', price: 750 },
+  { sku: 'kobrick-croissant', name: 'Croissant', category: 'Pastries', price: 625 },
+]);
 const sessionAge = 8 * 60 * 60_000;
 const radiusOptions = [0.25, 0.5, 1];
 const biltHq = { lat: 40.7405942, lng: -74.0075211 };
@@ -37,6 +46,7 @@ const files = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/cafe-logo.png', ['cafe-logo.png', 'image/png']],
   ['/catch-nyc-logo.png', ['catch-nyc-logo.png', 'image/png']],
+  ['/kobrick-logo.png', ['kobrick-logo.png', 'image/png']],
   ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
   ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
   ['/maps/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
@@ -172,10 +182,14 @@ export function createPulseServer(config, services = {}) {
   const store = primary.store;
   const workspaces = new Map([[primary.id, primary]]);
   if (mode === 'demo' && primary.id === cafeLocation.id) {
-    const database = config.database === ':memory:' ? ':memory:' : `${config.database}.catch-nyc.sqlite`;
-    workspaces.set(catchLocation.id, openWorkspace(catchLocation, catchMenu[0], catchMenu, database));
+    for (const [location, menu] of [[kobrickLocation, kobrickMenu], [catchLocation, catchMenu]]) {
+      const database = config.database === ':memory:' ? ':memory:' : `${config.database}.${location.id}.sqlite`;
+      workspaces.set(location.id, openWorkspace(location, menu[0], menu, database));
+    }
   }
-  const merchants = [...workspaces.values()].map(({ id, product }) => ({ id, name: product.merchant }));
+  const merchants = [...workspaces.values()].map(({ id, product, location }) => ({
+    id, name: product.merchant, logo: location?.logo ?? null,
+  }));
 
   function sessionFor(request, response, create = true) {
     const key = /(?:^|;\s*)pulse_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
