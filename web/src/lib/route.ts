@@ -2,16 +2,21 @@
 // graph (vertices joined where coordinates meet within a metre), searched with Dijkstra.
 import { streets } from '@/lib/traffic';
 
-type Graph = { xs: Float64Array; zs: Float64Array; edges: number[][]; costs: number[][] };
+/** Walking pace in m/s on an empty sidewalk, and how much a packed one slows it. */
+const FREE_PACE = 1.35;
+const CROWD_SLOWDOWN = 0.38;
+const pace = (weight: number, level: number) => FREE_PACE * (1 - CROWD_SLOWDOWN * weight * weight * level);
+
+type Graph = { xs: Float64Array; zs: Float64Array; edges: number[][]; costs: number[][]; weights: number[][]; names: string[][] };
 let graph: Graph | null = null;
 
 function build(): Graph {
   const index = new Map<string, number>();
-  const xs: number[] = [], zs: number[] = [], edges: number[][] = [], costs: number[][] = [];
+  const xs: number[] = [], zs: number[] = [], edges: number[][] = [], costs: number[][] = [], weights: number[][] = [], names: string[][] = [];
   const node = (x: number, z: number) => {
     const key = `${Math.round(x)}:${Math.round(z)}`;
     let i = index.get(key);
-    if (i === undefined) { i = xs.length; index.set(key, i); xs.push(x); zs.push(z); edges.push([]); costs.push([]); }
+    if (i === undefined) { i = xs.length; index.set(key, i); xs.push(x); zs.push(z); edges.push([]); costs.push([]); weights.push([]); names.push([]); }
     return i;
   };
   for (const street of streets) {
@@ -21,12 +26,12 @@ function build(): Graph {
       const cur = node(p[k], p[k + 1]);
       if (cur === prev) continue;
       const cost = Math.hypot(xs[cur] - xs[prev], zs[cur] - zs[prev]);
-      edges[prev].push(cur); costs[prev].push(cost);
-      edges[cur].push(prev); costs[cur].push(cost);
+      edges[prev].push(cur); costs[prev].push(cost); weights[prev].push(street.weight); names[prev].push(street.name);
+      edges[cur].push(prev); costs[cur].push(cost); weights[cur].push(street.weight); names[cur].push(street.name);
       prev = cur;
     }
   }
-  return { xs: Float64Array.from(xs), zs: Float64Array.from(zs), edges, costs };
+  return { xs: Float64Array.from(xs), zs: Float64Array.from(zs), edges, costs, weights, names };
 }
 
 function nearest(g: Graph, x: number, z: number) {
@@ -39,8 +44,13 @@ function nearest(g: Graph, x: number, z: number) {
   return best;
 }
 
-/** Shortest walk between two scene points; returns the path (scene coords) and its length in metres. */
-export function walkingRoute(from: [number, number], to: [number, number]): { points: [number, number][]; metres: number } {
+export type Walk = { points: [number, number][]; metres: number; seconds: number; crowdSeconds: number; busiest: string | null };
+
+/**
+ * Fastest walk between two scene points at a foot-traffic level (0-1 of the day's peak).
+ * Busy streets are slower, so the route bends around crowds when that saves time.
+ */
+export function walkingRoute(from: [number, number], to: [number, number], level = 0): Walk {
   graph ??= build();
   const g = graph;
   const start = nearest(g, from[0], from[1]), goal = nearest(g, to[0], to[1]);
@@ -54,18 +64,30 @@ export function walkingRoute(from: [number, number], to: [number, number]): { po
     if (u === goal) break;
     if (d > dist[u]) continue;
     for (let k = 0; k < g.edges[u].length; k++) {
-      const v = g.edges[u][k], nd = d + g.costs[u][k];
+      const v = g.edges[u][k], nd = d + g.costs[u][k] / pace(g.weights[u][k], level);
       if (nd < dist[v]) { dist[v] = nd; prev[v] = u; heap.push(nd, v); }
     }
   }
-  if (!Number.isFinite(dist[goal])) return { points: [from, to], metres: Math.hypot(to[0] - from[0], to[1] - from[1]) };
-  const path: [number, number][] = [to];
-  for (let v = goal; v !== -1; v = prev[v]) path.push([g.xs[v], g.zs[v]]);
-  path.push(from);
-  path.reverse();
-  let metres = 0;
-  for (let i = 1; i < path.length; i++) metres += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
-  return { points: path, metres };
+  if (!Number.isFinite(dist[goal])) {
+    const metres = Math.hypot(to[0] - from[0], to[1] - from[1]) * 1.3;
+    return { points: [from, to], metres, seconds: metres / FREE_PACE, crowdSeconds: 0, busiest: null };
+  }
+  const nodes: number[] = [];
+  for (let v = goal; v !== -1; v = prev[v]) nodes.push(v);
+  nodes.reverse();
+  let metres = Math.hypot(g.xs[nodes[0]] - from[0], g.zs[nodes[0]] - from[1]) + Math.hypot(to[0] - g.xs[goal], to[1] - g.zs[goal]);
+  let free = metres / FREE_PACE, seconds = free;
+  const delayByStreet = new Map<string, number>();
+  for (let i = 1; i < nodes.length; i++) {
+    const u = nodes[i - 1], k = g.edges[u].indexOf(nodes[i]);
+    const length = g.costs[u][k];
+    const slow = length / pace(g.weights[u][k], level);
+    metres += length; free += length / FREE_PACE; seconds += slow;
+    delayByStreet.set(g.names[u][k], (delayByStreet.get(g.names[u][k]) ?? 0) + slow - length / FREE_PACE);
+  }
+  const busiest = [...delayByStreet.entries()].sort((a, b) => b[1] - a[1])[0];
+  const points: [number, number][] = [from, ...nodes.map((v) => [g.xs[v], g.zs[v]] as [number, number]), to];
+  return { points, metres, seconds, crowdSeconds: seconds - free, busiest: busiest && busiest[1] > 20 ? busiest[0] : null };
 }
 
 class MinHeap {
