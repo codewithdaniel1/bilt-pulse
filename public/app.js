@@ -319,7 +319,6 @@ function fillBenefits(list, benefits, merchant) {
 }
 
 function renderBenefits(merchant = '') {
-  show('member-results', memberOffers !== null);
   if (renderedBenefits === memberOffers && renderedMerchant === merchant) return;
   renderedBenefits = memberOffers;
   renderedMerchant = merchant;
@@ -330,13 +329,8 @@ function renderBenefits(merchant = '') {
   }));
   const dining = cards.filter((card) => card.dining || card.mentionsMerchant);
   dining.sort((a, b) => Number(b.mentionsMerchant) - Number(a.mentionsMerchant));
-  const other = cards.filter((card) => !card.dining && !card.mentionsMerchant);
-  write('member-summary', dining.length
-    ? 'These dining benefits came from your Bilt account. Review Bilt’s terms before using them with a Pulse offer.'
-    : 'Bilt returned no dining benefits for this view.');
+  show('member-results', dining.length > 0);
   fillBenefits($('dining-benefits'), dining, merchant);
-  fillBenefits($('member-offers'), other, merchant);
-  show('other-benefits', other.length > 0);
 }
 
 async function loadBenefits() {
@@ -539,9 +533,10 @@ function renderCustomer(data) {
     : 'Connect Bilt to see your dining benefits alongside Pulse offers.');
   show('connect-bilt', !memberConnected);
   show('disconnect-bilt', memberConnected);
-  setPill('member-status', memberOffers !== null && memberConnected ? 'Live results' : memberConnected ? 'Connected' : 'Disconnected', memberConnected);
   if (!memberConnected) memberOffers = null;
   renderBenefits(offer?.merchant);
+  const hasDiningBenefits = !$('member-results').hidden;
+  setPill('member-status', memberConnected ? (hasDiningBenefits ? 'Live results' : 'Connected') : 'Disconnected', memberConnected);
   renderBenefitStatus();
   renderPoints();
   renderCreditLimit();
@@ -568,7 +563,7 @@ function renderCustomer(data) {
   if (distance !== null) write('customer-distance', `${(distance / 1609.344).toFixed(2)} mi away`);
   write('customer-time', offer.status === 'live' ? `${remaining(offer.expires)} min left` : labels[offer.status]);
   show('claim', !claim);
-  show('offer-benefits', memberEnabled && !claim);
+  show('offer-benefits', memberEnabled && hasDiningBenefits && !claim);
   show('checkout-box', Boolean(claim));
   if (!claim) return;
 
