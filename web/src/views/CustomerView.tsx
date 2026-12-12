@@ -11,7 +11,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { DiscountFilter } from '@/components/ui/discount-filter';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
-import { placeDetails } from '@/data/places';
+import { itemReviews, placeDetails } from '@/data/places';
 import { photoCredits } from '@/data/photo-credits';
 import { Photo, hasPhoto } from '@/components/ui/photo';
 import { intensity, type DayType } from '@/lib/traffic';
@@ -572,20 +572,40 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
             </ul>
           </fieldset>
         )}
-        {tab === 'reviews' && details && (
-          <ul className="divide-y divide-rule">
-            {details.reviews.map((r) => (
-              <li key={r.author + r.when} className="py-3">
-                <div className="flex items-center gap-2 text-[12.5px]">
-                  <span className="font-medium text-ink">{r.author}</span>
-                  <Stars rating={r.rating} />
-                  <span className="ml-auto text-slate">{r.source}, {r.when}</span>
+        {tab === 'reviews' && details && chosen && (() => {
+          const item = itemReviews(row.id, chosen.name, row.rating);
+          return (
+            <div>
+              {deals.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 pt-1 pb-3" role="tablist" aria-label="Discounted items">
+                  {deals.map((m) => (
+                    <button key={m.name} type="button" role="tab" aria-selected={m.name === chosen.name} onClick={() => setPick(m.name)}
+                      className={cn('rounded-[6px] px-2.5 py-1 text-[12.5px] font-medium ring-1 ring-inset transition-colors', m.name === chosen.name ? 'bg-ink text-paper ring-ink' : 'text-graphite ring-rule hover:ring-fog')}>
+                      {m.name}
+                    </button>
+                  ))}
                 </div>
-                <p className="mt-1 text-[13.5px] leading-relaxed text-graphite">{r.text}</p>
-              </li>
-            ))}
-          </ul>
-        )}
+              )}
+              <div className="flex items-baseline gap-2 pb-1">
+                <span className="text-[22px] font-bold tracking-[-0.02em] text-ink tnum">{item.rating.toFixed(1)}</span>
+                <Stars rating={Math.round(item.rating)} />
+                <span className="text-[12.5px] text-slate tnum">{item.count} reviews of the {chosen.name.toLowerCase()}</span>
+              </div>
+              <ul className="divide-y divide-rule">
+                {item.reviews.map((r) => (
+                  <li key={r.author + r.when} className="py-3">
+                    <div className="flex items-center gap-2 text-[12.5px]">
+                      <span className="font-medium text-ink">{r.author}</span>
+                      <Stars rating={r.rating} />
+                      <span className="ml-auto text-slate">{r.source}, {r.when}</span>
+                    </div>
+                    <p className="mt-1 text-[13.5px] leading-relaxed text-graphite">{r.text}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })()}
         {tab === 'info' && (details ? (
           <div>
             <dl className="divide-y divide-rule text-[13.5px]">
