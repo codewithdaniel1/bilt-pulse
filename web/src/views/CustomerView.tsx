@@ -1,17 +1,20 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Apple, ArrowUpRight, Check, Clock, Coffee, Croissant, Footprints, IceCreamCone, LocateFixed, Navigation, Percent, Search,
-  UtensilsCrossed, Wine, X, type LucideIcon,
+  Apple, ArrowUpRight, Check, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
+  Star, UtensilsCrossed, Wine, X, type LucideIcon,
 } from 'lucide-react';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { DiscountFilter } from '@/components/ui/discount-filter';
+import { placeDetails } from '@/data/places';
+import { intensity, type DayType } from '@/lib/traffic';
 import { benefits, customerHome, home, nearbyOffers, type Category } from '@/data/merchants';
-import { MILE, distance, formatMiles, shop, toScene, walkMinutes } from '@/lib/geo';
+import { MILE, distance, formatMiles, shop, toScene } from '@/lib/geo';
 import { money, time } from '@/lib/format';
-import { walkingRoute } from '@/lib/route';
+import { walkingRoute, type Walk } from '@/lib/route';
 import { cancelReservation, discounted, itemsIn, minutesLeft, pay, reserve, ruleStatus, scopeLabel, useWorkspace } from '@/lib/store';
 import { notify } from '@/lib/toast';
 import { useNow } from '@/lib/useNow';
@@ -26,8 +29,11 @@ type MenuLine = { name: string; price: number; deal: boolean };
 type Row = {
   id: string; merchant: string; headline: string; category: Category; address: string; lat: number; lng: number;
   position: [number, number]; discount: number; fromPrice: number; available: number; quantity: number; expires: number;
-  menu: MenuLine[]; mine?: boolean;
+  menu: MenuLine[]; rating: number; mine?: boolean;
 };
+const dayType = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' : 'weekday');
+const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+const mins = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 
 export function CustomerView() {
   const workspace = useWorkspace();
@@ -36,7 +42,8 @@ export function CustomerView() {
   const [radius, setRadius] = useState(0.5);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Set<Category>>(new Set());
-  const [bigDeals, setBigDeals] = useState(false);
+  const [minDiscount, setMinDiscount] = useState(0);
+  const [showTraffic, setShowTraffic] = useState(true);
   const [sort, setSort] = useState<Sort>('nearest');
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -49,7 +56,7 @@ export function CustomerView() {
         lat: offer.lat, lng: offer.lng, position: toScene(offer.lat, offer.lng), discount: offer.discount,
         fromPrice: Math.min(...deals.map((m) => discounted(m.price, offer.discount))),
         available: Math.max(0, offer.available - (workspace.claimedNearby[offer.id] ?? 0)), quantity: offer.quantity,
-        expires: loadedAt + offer.minutesLeft * 60_000, menu,
+        expires: loadedAt + offer.minutesLeft * 60_000, menu, rating: offer.rating,
       };
     });
     for (const rule of workspace.rules) {
@@ -60,26 +67,35 @@ export function CustomerView() {
         id: rule.id, merchant: home.merchant, headline: `${rule.discount}% off ${scopeLabel(rule.scope).toLowerCase()}`, category: 'Coffee',
         address: home.address, lat: shop.lat, lng: shop.lng, position: [0, 0], discount: rule.discount,
         fromPrice: Math.min(...menu.filter((m) => m.deal).map((m) => discounted(m.price, rule.discount))),
-        available: rule.limit - rule.reserved, quantity: rule.limit, expires: now + minutesLeft(rule, now) * 60_000, menu, mine: true,
+        available: rule.limit - rule.reserved, quantity: rule.limit, expires: now + minutesLeft(rule, now) * 60_000, menu, rating: 4.8, mine: true,
       });
     }
     return list;
   }, [workspace.rules, workspace.claimedNearby, now]);
 
+  const level = intensity(dayType(), hourNow());
+  const levelKey = Math.round(level * 20);
+  const walks = useMemo(() => {
+    const out = new Map<string, Walk>();
+    for (const row of rows) out.set(row.id, walkingRoute(you, row.position, levelKey / 20));
+    return out;
+  }, [rows.map((r) => r.id).join(), levelKey, you]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const metres = radius * MILE;
+  const inRange = useMemo(() => rows.filter((row) => distance(row.position, you) <= metres && row.expires > now), [rows, you, metres, now]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows
-      .map((row) => ({ ...row, distance: distance(row.position, you) }))
-      .filter((row) => row.distance <= metres && row.expires > now)
+      .map((row) => ({ ...row, distance: distance(row.position, you), walk: walks.get(row.id)! }))
+      .filter((row) => row.distance <= metres && row.expires > now && row.walk)
       .filter((row) => !picked.size || picked.has(row.category))
-      .filter((row) => !bigDeals || row.discount >= 30)
+      .filter((row) => row.discount >= minDiscount)
       .filter((row) => !q || `${row.merchant} ${row.headline} ${row.category} ${row.menu.map((m) => m.name).join(' ')}`.toLowerCase().includes(q))
-      .sort((a, b) => sort === 'nearest' ? a.distance - b.distance : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount);
-  }, [rows, you, metres, picked, bigDeals, query, sort, now]);
+      .sort((a, b) => sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount);
+  }, [rows, you, metres, picked, minDiscount, query, sort, now, walks]);
 
   const active = rows.find((row) => row.id === selected) ?? null;
-  const route = useMemo(() => (active ? walkingRoute(you, active.position) : null), [active?.id, you]); // eslint-disable-line react-hooks/exhaustive-deps
+  const route = active ? walks.get(active.id) ?? null : null;
   const markers: MapMarker[] = rows.map((row) => ({
     id: row.id, position: row.position, title: money(row.fromPrice), detail: row.merchant,
     active: row.id === selected, muted: !visible.some((v) => v.id === row.id),
@@ -117,10 +133,8 @@ export function CustomerView() {
               return <Chip key={category} on={picked.has(category)} onClick={() => toggle(category)}><Icon className="size-3.5" />{category}</Chip>;
             })}
           </div>
-          <div className="grid grid-cols-[1fr_auto] gap-2">
-            <Segmented label="Distance" value={radius} onChange={setRadius} options={[0.25, 0.5, 1].map((m) => ({ value: m, label: milesLabel(m) }))} />
-            <Chip on={bigDeals} onClick={() => setBigDeals((v) => !v)} className="h-10 rounded-md"><Percent className="size-3.5" />30+ off</Chip>
-          </div>
+          <Segmented label="Distance" value={radius} onChange={setRadius} options={[0.25, 0.5, 1].map((m) => ({ value: m, label: `Within ${milesLabel(m)}` }))} />
+          <DiscountFilter value={minDiscount} onChange={setMinDiscount} discounts={inRange.filter((r) => !picked.size || picked.has(r.category)).map((r) => r.discount)} />
           <div className="flex items-center justify-between">
             <p className="text-[13px] text-slate" aria-live="polite">{visible.length} {visible.length === 1 ? 'place' : 'places'} within {milesLabel(radius)}</p>
             <Segmented className="w-[236px]" label="Sort" value={sort} onChange={setSort}
@@ -161,7 +175,7 @@ export function CustomerView() {
                   <span className="truncate pl-6 text-[13.5px] text-graphite">{row.headline}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[12.5px] text-slate tnum">
                     <span className="font-semibold text-ink">{row.discount}% off</span>
-                    <span className="flex items-center gap-1"><Footprints className="size-3.5" />{walkMinutes(row.distance)} min, {formatMiles(row.distance)}</span>
+                    <span className="flex items-center gap-1"><Footprints className="size-3.5" />{mins(row.walk.seconds)} min walk{row.walk.crowdSeconds > 45 ? ', busy' : ''}</span>
                     <span className={cn('flex items-center gap-1', left <= 20 && 'font-medium text-ink')}><Clock className="size-3.5" />{left} min left</span>
                   </span>
                 </button>
@@ -173,7 +187,7 @@ export function CustomerView() {
           <div className="px-5 py-12 text-center">
             <p className="text-[15px] font-semibold text-ink">No offers match</p>
             <p className="mx-auto mt-1 max-w-[30ch] text-[13.5px] text-slate">Widen the distance or clear a filter to see more of the neighborhood.</p>
-            <Button variant="outline" className="mt-4" onClick={() => { setPicked(new Set()); setBigDeals(false); setQuery(''); setRadius(1); }}>Show everything nearby</Button>
+            <Button variant="outline" className="mt-4" onClick={() => { setPicked(new Set()); setMinDiscount(0); setQuery(''); setRadius(1); }}>Show everything nearby</Button>
           </div>
         )}
 
@@ -206,13 +220,20 @@ export function CustomerView() {
 
       <section className="relative h-[64dvh] min-h-[440px] lg:h-full lg:flex-1" aria-label="Map of nearby offers">
         <CityMap className="absolute inset-0" ringCenter={you} radius={metres} radiusLabel={milesLabel(radius)} you={you}
+          traffic={showTraffic ? { day: dayType(), hour: hourNow() } : null}
           markers={markers} onSelect={(id) => setSelected((cur) => (cur === id ? null : id))} route={route?.points ?? null}>
-          <div className="pointer-events-none absolute top-4 right-4 rounded-md bg-paper px-3 py-1.5 text-[12.5px] text-graphite shadow-lift tnum">
-            {rows.length} places with live offers near you
+          <div className="pointer-events-none absolute top-4 left-4 flex flex-col items-start gap-2">
+            <div className="pointer-events-auto flex gap-1 rounded-md bg-paper p-1 shadow-lift">
+              <button type="button" aria-pressed={showTraffic} onClick={() => setShowTraffic((v) => !v)}
+                className={cn('flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] font-medium transition-colors', showTraffic ? 'bg-ink text-paper' : 'text-slate hover:text-ink')}>
+                <Footprints className="size-4" />Foot traffic
+              </button>
+            </div>
+            <p className="rounded-md bg-paper/90 px-2 py-1 text-[12px] text-graphite tnum">Sidewalks at {Math.round(level * 100)}% of today’s peak. Walk times include it.</p>
           </div>
           <AnimatePresence>
             {active && route && (
-              <StoreSheet key={active.id} row={active} metres={route.metres} onClose={() => setSelected(null)}
+              <StorePanel key={active.id} row={active} walk={route} onClose={() => setSelected(null)}
                 reserved={workspace.reservations.some((r) => r.offerId === active.id && r.status === 'reserved')} />
             )}
           </AnimatePresence>
@@ -222,65 +243,147 @@ export function CustomerView() {
   );
 }
 
-function StoreSheet({ row, metres, onClose, reserved }: { row: Row; metres: number; onClose: () => void; reserved: boolean }) {
-  const minutes = walkMinutes(metres / 1.3);
+function StorePanel({ row, walk, onClose, reserved }: { row: Row; walk: Walk; onClose: () => void; reserved: boolean }) {
+  const details = useMemo(() => placeDetails(row.mine ? 'juniper' : row.id, row.merchant, row.category, row.rating), [row.id, row.merchant, row.category, row.rating, row.mine]);
   const directions = `https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lng}&travelmode=walking`;
   const deals = row.menu.filter((m) => m.deal);
   const rest = row.menu.filter((m) => !m.deal);
   const soldOut = row.available <= 0;
+  const Icon = icons[row.category];
+  const crowd = mins(walk.crowdSeconds);
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-      className="absolute inset-x-3 bottom-3 flex max-h-[calc(100%-5rem)] flex-col overflow-hidden rounded-md bg-paper shadow-sheet sm:right-auto sm:bottom-5 sm:left-5 sm:w-[380px]"
+    <motion.aside
+      initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 32 }} transition={{ type: 'spring', bounce: 0, duration: 0.45 }}
+      className="absolute inset-x-3 top-3 bottom-3 z-[100] flex flex-col overflow-hidden rounded-xl bg-paper shadow-sheet sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[440px]"
       role="dialog" aria-label={row.merchant}
     >
-      <div className="flex items-start gap-3 border-b border-rule p-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="font-serif text-[26px] leading-none">{row.merchant}</h2>
-          <p className="mt-1.5 text-[13px] text-slate">{row.address}</p>
-        </div>
-        <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-[4px] text-slate hover:bg-mist hover:text-ink"><X className="size-4" /></button>
-      </div>
-      <div className="flex items-center gap-4 border-b border-rule px-4 py-3">
-        <div className="flex-1">
-          <p className="text-[22px] leading-none font-semibold text-ink tnum">{minutes} min walk</p>
-          <p className="mt-1 text-[12.5px] text-slate tnum">{formatMiles(metres)} by the route on the map</p>
-        </div>
-        <Button asChild variant="outline" className="h-9">
-          <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Directions<ArrowUpRight className="size-3.5 text-slate" /></a>
-        </Button>
-      </div>
-      <div className="overflow-y-auto px-4 py-3">
-        <p className="text-[12.5px] font-medium text-ink">{row.discount}% off these, {soldOut ? 'all claimed' : `${row.available} left`}</p>
-        <ul className="mt-1 divide-y divide-rule">
-          {deals.map((m) => (
-            <li key={m.name} className="flex items-center gap-3 py-2.5 text-[13.5px]">
-              <span className="min-w-0 flex-1 truncate text-ink">{m.name}</span>
-              <s className="text-[12.5px] text-slate tnum">{money(m.price)}</s>
-              <span className="w-14 text-right font-semibold text-ink tnum">{money(discounted(m.price, row.discount))}</span>
-              <Button size="sm" className="h-7 px-2.5 text-[12.5px]" disabled={soldOut || reserved}
-                onClick={() => {
-                  reserve({ offerId: row.id, merchant: row.merchant, item: m.name, price: discounted(m.price, row.discount), original: m.price });
-                  notify(`${m.name} reserved at ${row.merchant}. Pay within 20 minutes.`);
-                }}>
-                {reserved ? <Check className="size-3.5" /> : 'Reserve'}
-              </Button>
-            </li>
-          ))}
-        </ul>
-        {rest.length > 0 && (
-          <details className="group mt-2">
-            <summary className="cursor-pointer list-none py-2 text-[12.5px] font-medium text-slate hover:text-ink">Full menu, {rest.length} more items</summary>
-            <ul className="divide-y divide-rule">
-              {rest.map((m) => (
-                <li key={m.name} className="flex justify-between py-2 text-[13px]"><span className="text-graphite">{m.name}</span><span className="text-slate tnum">{money(m.price)}</span></li>
-              ))}
-            </ul>
-          </details>
+      <div className="relative h-44 shrink-0 overflow-hidden bg-mist">
+        {details.photo ? (
+          <div className="absolute inset-0 bg-cover bg-center grayscale" style={{ backgroundImage: `url(${details.photo})` }} role="img" aria-label={`${row.merchant} storefront`} />
+        ) : (
+          <div className="absolute inset-0 grid place-items-center bg-[linear-gradient(160deg,#f4f4f4,#d9d9d9)]" aria-hidden>
+            <Icon className="size-14 text-fog" strokeWidth={1} />
+          </div>
         )}
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute top-3 right-3 grid size-9 place-items-center rounded-md bg-paper/95 text-ink shadow-lift hover:bg-paper"><X className="size-4" /></button>
+        <span className="absolute bottom-3 left-3 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold text-paper">{row.discount}% off, {Math.max(0, Math.ceil((row.expires - Date.now()) / 60000))} min left</span>
       </div>
-    </motion.div>
+
+      <div className="flex-1 overflow-y-auto">
+        <div className="px-5 pt-4">
+          <h2 className="font-serif text-[32px] leading-none">{row.merchant}</h2>
+          <p className="mt-2 text-[13px] text-slate">{row.category}, {'$'.repeat(details.priceLevel)}, {row.address}</p>
+          <div className="mt-3 flex gap-4 text-[13px]">
+            <Rating label="Google" rating={details.google.rating} count={details.google.count} />
+            <Rating label="Yelp" rating={details.yelp.rating} count={details.yelp.count} />
+          </div>
+        </div>
+
+        <div className="mx-5 mt-4 grid grid-cols-[1fr_auto] items-center gap-3 rounded-md bg-mist p-3">
+          <div>
+            <p className="text-[22px] leading-none font-semibold text-ink tnum">{mins(walk.seconds)} min walk</p>
+            <p className="mt-1 text-[12.5px] text-slate tnum">
+              {formatMiles(walk.metres)}{walk.crowdSeconds > 45 ? `, ${crowd} min slower than usual${walk.busiest ? ` on ${walk.busiest}` : ''}` : ', sidewalks are clear'}
+            </p>
+          </div>
+          <Button asChild className="h-9">
+            <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Go</a>
+          </Button>
+        </div>
+
+        <section className="px-5 pt-5" aria-label="Discounted items">
+          <h3 className="text-[14px] font-semibold">On offer now</h3>
+          <p className="text-[12.5px] text-slate">{soldOut ? 'All claimed' : `${row.available} of ${row.quantity} left`}</p>
+          <ul className="mt-2 divide-y divide-rule">
+            {deals.map((m) => (
+              <li key={m.name} className="flex items-center gap-3 py-2.5">
+                <ItemThumb photo={details.itemPhotos?.[m.name]} icon={Icon} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13.5px] font-medium text-ink">{m.name}</p>
+                  <p className="text-[12.5px] tnum"><span className="font-semibold text-ink">{money(discounted(m.price, row.discount))}</span> <s className="text-slate">{money(m.price)}</s></p>
+                </div>
+                <Button size="sm" variant={reserved ? 'outline' : 'default'} className="h-8" disabled={soldOut || reserved}
+                  onClick={() => {
+                    reserve({ offerId: row.id, merchant: row.merchant, item: m.name, price: discounted(m.price, row.discount), original: m.price });
+                    notify(`${m.name} reserved at ${row.merchant}. Pay within 20 minutes.`);
+                  }}>
+                  {reserved ? <><Check className="size-3.5" />Held</> : 'Reserve'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {rest.length > 0 && (
+            <details className="mt-1">
+              <summary className="cursor-pointer list-none py-2 text-[12.5px] font-medium text-slate hover:text-ink">Full menu, {rest.length} more items</summary>
+              <ul className="divide-y divide-rule">
+                {rest.map((m) => (
+                  <li key={m.name} className="flex items-center gap-3 py-2 text-[13px]">
+                    <ItemThumb photo={details.itemPhotos?.[m.name]} icon={Icon} small />
+                    <span className="flex-1 text-graphite">{m.name}</span><span className="text-slate tnum">{money(m.price)}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+
+        <section className="px-5 pt-5" aria-label="About">
+          <ul className="flex flex-wrap gap-1.5">
+            {details.highlights.map((h) => <li key={h} className="rounded-[4px] px-2 py-1 text-[12px] text-graphite ring-1 ring-rule ring-inset">{h}</li>)}
+          </ul>
+          <dl className="mt-3 divide-y divide-rule border-y border-rule text-[13px]">
+            <div className="flex items-center gap-3 py-2.5"><Clock className="size-4 text-slate" /><dt className="sr-only">Hours</dt><dd className="text-graphite">Open today {details.hours}</dd></div>
+            <div className="flex items-center gap-3 py-2.5"><Phone className="size-4 text-slate" /><dt className="sr-only">Phone</dt><dd><a href={`tel:${details.phone.replace(/\D/g, '')}`} className="text-graphite hover:text-ink">{details.phone}</a></dd></div>
+            <div className="flex items-center gap-3 py-2.5"><Globe className="size-4 text-slate" /><dt className="sr-only">Website</dt><dd className="text-graphite">{details.website}</dd></div>
+          </dl>
+        </section>
+
+        <section className="px-5 py-5" aria-label="Reviews">
+          <h3 className="text-[14px] font-semibold">Reviews</h3>
+          <ul className="mt-2 space-y-4">
+            {details.reviews.map((r) => (
+              <li key={r.author + r.when}>
+                <div className="flex items-center gap-2 text-[12.5px]">
+                  <span className="font-medium text-ink">{r.author}</span>
+                  <Stars rating={r.rating} />
+                  <span className="text-slate">{r.when} on {r.source}</span>
+                </div>
+                <p className="mt-1 text-[13.5px] leading-relaxed text-graphite">{r.text}</p>
+              </li>
+            ))}
+          </ul>
+          <a href={directions} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-[12.5px] font-medium text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">
+            Open in Google Maps<ArrowUpRight className="size-3.5" />
+          </a>
+        </section>
+      </div>
+    </motion.aside>
   );
+}
+
+function Rating({ label, rating, count }: { label: string; rating: number; count: number }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <Star className="size-3.5 fill-ink text-ink" />
+      <span className="font-semibold text-ink tnum">{rating.toFixed(1)}</span>
+      <span className="text-slate tnum">{label}, {count.toLocaleString()}</span>
+    </span>
+  );
+}
+
+function Stars({ rating }: { rating: number }) {
+  return (
+    <span className="flex" aria-label={`${rating} out of 5`}>
+      {[1, 2, 3, 4, 5].map((i) => <Star key={i} className={cn('size-3', i <= rating ? 'fill-ink text-ink' : 'text-rule')} />)}
+    </span>
+  );
+}
+
+function ItemThumb({ photo, icon: Icon, small }: { photo?: string; icon: LucideIcon; small?: boolean }) {
+  const size = small ? 'size-9' : 'size-12';
+  return photo
+    ? <div className={cn(size, 'shrink-0 rounded-md bg-cover bg-center grayscale')} style={{ backgroundImage: `url(${photo})` }} aria-hidden />
+    : <div className={cn(size, 'grid shrink-0 place-items-center rounded-md bg-mist')} aria-hidden><Icon className={small ? 'size-4 text-fog' : 'size-5 text-fog'} strokeWidth={1.5} /></div>;
 }
 
 function Chip({ on, onClick, children, className }: { on: boolean; onClick: () => void; children: React.ReactNode; className?: string }) {

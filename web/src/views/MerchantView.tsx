@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
-import { Clock, Footprints, Layers, Radio, Send, Square, Users } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { CalendarClock, Clock, Footprints, Layers, Pause, Play, Plus, Search, Square, Trash2, Users, Zap } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -8,11 +8,15 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { Segmented } from '@/components/ui/segmented';
 import { home } from '@/data/merchants';
+import { menu, menuCategories, MIN_ITEM_MARGIN } from '@/data/menu';
 import { MILE } from '@/lib/geo';
 import { money } from '@/lib/format';
 import { notify } from '@/lib/toast';
 import { bestHours, busiestStreets, formatHour, hourly, intensity, type DayType } from '@/lib/traffic';
-import { endOffer, launch, offerStatus, priceFor, statusLabel, tick, updateLive, useWorkspace, type Trigger } from '@/lib/store';
+import {
+  coversHour, deleteRule, discounted, endRule, hourLabel, itemsIn, minutesLeft, ruleStatus, saveRule, scopeLabel, setPaused,
+  statusLabel, thinMargins, tick, useWorkspace, whenLabel, type DiscountRule, type RuleDraft, type RuleStatus, type Scope,
+} from '@/lib/store';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
 
@@ -21,18 +25,17 @@ const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes
 const today = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' : 'weekday');
 export const milesLabel = (miles: number) => (Math.abs(miles - 0.25) < 0.005 ? '¼ mi' : Math.abs(miles - 0.5) < 0.005 ? '½ mi' : `${Number(miles.toFixed(2))} mi`);
 
+const blankDraft = (): RuleDraft => ({
+  name: '', scope: { kind: 'categories', categories: ['Pastries'] }, discount: 25,
+  when: { kind: 'now', minutes: 45, startedAt: 0 }, radius: 0.5, limit: 15,
+});
+
 export function MerchantView() {
   const workspace = useWorkspace();
   const now = useNow();
-  const offer = workspace.offer;
-  const status = offerStatus(offer, now);
-  const live = status === 'live';
-
-  const [trigger, setTrigger] = useState<Trigger>(offer?.trigger ?? 'Slow foot traffic');
-  const [discount, setDiscount] = useState(offer?.discount ?? 25);
-  const [quantity, setQuantity] = useState(offer?.quantity ?? 8);
-  const [minutes, setMinutes] = useState(offer?.minutes ?? 45);
-  const [radius, setRadius] = useState(offer?.radius ?? 0.5);
+  const [draft, setDraft] = useState<RuleDraft | null>(null);
+  const [editingId, setEditingId] = useState<string | undefined>();
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [day, setDay] = useState<DayType>(today);
   const [hour, setHour] = useState(nowHour);
   const [following, setFollowing] = useState(true);
@@ -46,22 +49,32 @@ export function MerchantView() {
     const timer = setInterval(() => tick(peopleRef.current), 2600);
     return () => clearInterval(timer);
   }, []);
-
   const onCount = useCallback((count: number) => { peopleRef.current = count; setPeople(count); }, []);
-  const price = priceFor(discount);
-  const contribution = price - home.cost;
-  const validMargin = contribution >= home.minimumContribution;
+
+  const rules = workspace.rules;
+  const liveRules = rules.filter((r) => ruleStatus(r, now) === 'live');
+  const focused = rules.find((r) => r.id === focusId) ?? liveRules[0] ?? null;
+  const radius = draft?.radius ?? focused?.radius ?? 0.5;
+  const setRadius = (miles: number) => {
+    if (draft) setDraft({ ...draft, radius: miles });
+    else if (focused) saveRule({ ...focused, radius: Math.round(miles * 100) / 100 }, focused.id);
+  };
   const metres = radius * MILE;
   const streets = useMemo(() => busiestStreets(metres, day, hour), [metres, day, hour]);
   const best = useMemo(() => bestHours(day), [day]);
-  const perHour = Math.round(people * 11.5 / 10) * 10;
+  const perHour = Math.round((people * 11.5) / 10) * 10;
   const members = Math.round(people * 0.11);
-  const dirty = live && offer && (offer.trigger !== trigger || offer.discount !== discount || offer.quantity !== quantity || offer.minutes !== minutes || Math.abs(offer.radius - radius) > 0.001);
+  const reservedNow = liveRules.reduce((sum, r) => sum + r.reserved, 0);
 
-  function submit() {
-    const terms = { trigger, discount, quantity, minutes, radius: Math.round(radius * 100) / 100 };
-    if (live) { updateLive(terms); notify('Live offer updated.'); }
-    else { launch(terms); notify(`Offer launched to ${members.toLocaleString()} Pulse members in range.`); }
+  function startNew() { setEditingId(undefined); setDraft(blankDraft()); }
+  function edit(rule: DiscountRule) { setEditingId(rule.id); setDraft({ name: rule.name, scope: rule.scope, discount: rule.discount, when: rule.when, radius: rule.radius, limit: rule.limit }); }
+  function submit(next: RuleDraft) {
+    const when = next.when.kind === 'now' ? { ...next.when, startedAt: editingId && next.when.startedAt ? next.when.startedAt : Date.now() } : next.when;
+    const name = next.name.trim() || `${next.discount}% off ${scopeLabel(next.scope).toLowerCase()}`;
+    const id = saveRule({ ...next, when, name, radius: Math.round(next.radius * 100) / 100 }, editingId);
+    setFocusId(id);
+    setDraft(null);
+    notify(editingId ? 'Discount updated.' : when.kind === 'now' ? `Discount live for ${members.toLocaleString()} Pulse members in range.` : `Discount scheduled: ${whenLabel(when)}.`);
   }
 
   return (
@@ -70,12 +83,12 @@ export function MerchantView() {
         <CityMap
           className="absolute inset-0"
           ringCenter={[0, 0]} radius={metres}
-          onRadiusChange={(m) => setRadius(m / MILE)}
-          onRadiusCommit={(m) => setRadius(Math.round((m / MILE) * 20) / 20 || 0.1)}
+          onRadiusChange={(m) => (draft ? setDraft({ ...draft, radius: m / MILE }) : setRadius(m / MILE))}
+          onRadiusCommit={(m) => setRadius(Math.max(0.1, Math.round((m / MILE) * 20) / 20))}
           radiusLabel={milesLabel(radius)}
           traffic={showTraffic ? { day, hour } : null}
           people={showPeople ? { day, hour, onCount } : null}
-          shopLabel={home.merchant} live={live}
+          shopLabel={home.merchant} live={liveRules.length > 0}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-4 sm:p-5">
             <div className="pointer-events-auto text-ink">
@@ -83,82 +96,57 @@ export function MerchantView() {
               <p className="font-serif text-[64px] leading-[0.95] tracking-[-0.02em] tnum" aria-live="polite">{people.toLocaleString()}</p>
               <p className="mt-1 text-[13px] text-graphite tnum">{members.toLocaleString()} with Pulse discovery on</p>
             </div>
-            <div className="pointer-events-auto flex gap-1 rounded-md bg-paper p-1 shadow-lift">
-              <LayerToggle on={showTraffic} onToggle={() => setShowTraffic((v) => !v)} icon={<Footprints className="size-4" />} label="Foot traffic" />
-              <LayerToggle on={showPeople} onToggle={() => setShowPeople((v) => !v)} icon={<Layers className="size-4" />} label="People" />
+            <div className="pointer-events-auto flex flex-col items-end gap-2">
+              <div className="flex gap-1 rounded-md bg-paper p-1 shadow-lift">
+                <LayerToggle on={showTraffic} onToggle={() => setShowTraffic((v) => !v)} icon={<Footprints className="size-4" />} label="Foot traffic" />
+                <LayerToggle on={showPeople} onToggle={() => setShowPeople((v) => !v)} icon={<Layers className="size-4" />} label="People" />
+              </div>
+              <p className="hidden text-[12px] text-graphite sm:block">Drag the ring to set the radius</p>
             </div>
           </div>
-          <TimeScrubber day={day} onDay={setDay} hour={hour} following={following} best={best}
+          <TimeScrubber day={day} onDay={setDay} hour={hour} following={following} best={best} rules={rules}
             onHour={(h) => { setFollowing(false); setHour(h); }} onNow={() => { setFollowing(true); setHour(nowHour()); }} />
-          <p className="pointer-events-none absolute top-[68px] right-5 hidden text-[12px] text-graphite sm:block">Drag the ring to set your radius</p>
         </CityMap>
       </section>
 
-      <aside className="w-full shrink-0 border-rule bg-paper lg:h-full lg:w-[400px] lg:overflow-y-auto lg:border-l">
+      <aside className="w-full shrink-0 border-rule bg-paper lg:h-full lg:w-[420px] lg:overflow-y-auto lg:border-l">
         <div className="px-6 pt-6 pb-5">
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="font-serif text-[34px] leading-none tracking-[-0.01em]">{home.merchant}</h1>
-            <StatusPill status={status} />
-          </div>
+          <h1 className="font-serif text-[34px] leading-none tracking-[-0.01em]">{home.merchant}</h1>
           <p className="mt-2 text-[13.5px] text-slate">{home.address}, Union Square</p>
           <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">
-            <Metric label="Reserved" value={offer ? `${offer.reserved}/${offer.quantity}` : '0'} />
-            <Metric label="Redeemed" value={String(workspace.redeemedToday)} />
+            <Metric label="Reserved now" value={String(reservedNow)} />
+            <Metric label="Redeemed today" value={String(workspace.redeemedToday)} />
             <Metric label="Pulse sales" value={money(workspace.revenueToday)} />
           </dl>
         </div>
 
-        <OfferPreview price={price} discount={discount} minutes={live && offer ? Math.max(0, Math.ceil((offer.expires - now) / 60000)) : minutes} live={live} radius={radius} progress={offer && live ? offer.reserved / offer.quantity : 0} />
-
-        <form className="space-y-5 px-6 py-6" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-          <div className="space-y-2">
-            <Label htmlFor="trigger">What’s happening at the shop?</Label>
-            <NativeSelect id="trigger" value={trigger} onChange={(event) => setTrigger(event.target.value as Trigger)}>
-              <option>Slow foot traffic</option><option>Extra inventory</option><option>Open capacity</option>
-            </NativeSelect>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="discount">Discount</Label>
-              <NumberStepper id="discount" label="Discount" value={discount} min={5} max={home.maxDiscount} step={5} unit="%" onChange={setDiscount} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="quantity">Quantity</Label>
-              <NumberStepper id="quantity" label="Quantity" value={quantity} min={Math.max(1, offer && live ? offer.reserved : 1)} max={home.inventory} unit="items" onChange={setQuantity} />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label>How long it runs</Label>
-            <Segmented label="How long it runs" value={minutes} onChange={setMinutes}
-              options={[15, 30, 45, 60, 90].map((m) => ({ value: m, label: `${m}m` }))} />
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-baseline justify-between">
-              <Label>Radius</Label>
-              <span className="text-[13px] font-medium text-ink tnum">{milesLabel(radius)}</span>
-            </div>
-            <Segmented label="Radius preset" value={presets.find((p) => Math.abs(p - radius) < 0.001) ?? -1} onChange={(v) => setRadius(v)}
-              options={presets.map((p) => ({ value: p as number, label: milesLabel(p) }))} />
-            <p className="text-[12.5px] text-slate">Or drag the white ring on the map. About {perHour.toLocaleString()} people pass through it each hour at {formatHour(hour)}.</p>
-          </div>
-
-          <div className={cn('flex items-center justify-between border-y px-0 py-3 text-[13.5px]', validMargin ? 'border-rule text-graphite' : 'border-ink font-medium text-ink')}>
-            <span>{validMargin ? 'You keep per item' : `Below your ${money(home.minimumContribution)} minimum per item`}</span>
-            <strong className="tnum">{money(contribution)}</strong>
-          </div>
-
-          <div className="space-y-2">
-            <Button type="submit" size="lg" className="h-11 w-full text-[14px]" disabled={!validMargin || (live && !dirty)}>
-              {live ? <Radio className="size-4" /> : <Send className="size-4" />}
-              {live ? (dirty ? 'Update live offer' : 'Offer is live') : 'Launch offer'}
-            </Button>
-            {live && (
-              <Button type="button" variant="ghost" className="w-full text-slate hover:text-ink" onClick={() => { endOffer(); notify('Offer ended. Reservations already made are kept.'); }}>
-                <Square className="size-3.5" />End offer now
-              </Button>
-            )}
-          </div>
-        </form>
+        <AnimatePresence mode="wait" initial={false}>
+          {draft ? (
+            <motion.div key="composer" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.2 }}>
+              <Composer draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} editing={Boolean(editingId)} perHour={perHour} hour={hour} />
+            </motion.div>
+          ) : (
+            <motion.div key="rules" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }}>
+              <section className="px-6 pb-6" aria-labelledby="discounts-title">
+                <div className="flex items-center justify-between">
+                  <h2 id="discounts-title" className="text-[15px] font-semibold">Discounts</h2>
+                  <Button size="sm" onClick={startNew}><Plus className="size-4" />New discount</Button>
+                </div>
+                {rules.length ? (
+                  <ul className="mt-3 divide-y divide-rule border-y border-rule">
+                    {rules.map((rule) => (
+                      <RuleRow key={rule.id} rule={rule} now={now} focused={focused?.id === rule.id}
+                        onFocus={() => setFocusId(rule.id)} onEdit={() => edit(rule)} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 border-y border-rule py-6 text-[13.5px] text-slate">No discounts yet. Start one now, or schedule one for your slow hours.</p>
+                )}
+              </section>
+              <MenuSection />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <section className="border-t border-rule px-6 py-6" aria-labelledby="streets-title">
           <h2 id="streets-title" className="text-[14px] font-semibold">Busiest streets in your radius</h2>
@@ -183,19 +171,261 @@ export function MerchantView() {
   );
 }
 
+function RuleRow({ rule, now, focused, onFocus, onEdit }: { rule: DiscountRule; now: number; focused: boolean; onFocus: () => void; onEdit: () => void }) {
+  const status = ruleStatus(rule, now);
+  const items = itemsIn(rule.scope);
+  return (
+    <li className={cn('py-3.5 transition-colors', focused && '-mx-6 bg-mist px-6')}>
+      <div className="flex items-start gap-3">
+        <button type="button" onClick={onFocus} className="min-w-0 flex-1 text-left">
+          <span className="flex items-center gap-2">
+            <span className="truncate text-[14px] font-semibold text-ink">{rule.name}</span>
+            <StatusTag status={status} />
+          </span>
+          <span className="mt-0.5 block text-[13px] text-graphite">{rule.discount}% off {scopeLabel(rule.scope).toLowerCase()}, {items.length} {items.length === 1 ? 'item' : 'items'}</span>
+          <span className="mt-1 flex flex-wrap gap-x-3 text-[12.5px] text-slate tnum">
+            <span className="flex items-center gap-1">{rule.when.kind === 'now' ? <Zap className="size-3.5" /> : <CalendarClock className="size-3.5" />}
+              {status === 'live' ? `${minutesLeft(rule, now)} min left` : whenLabel(rule.when)}</span>
+            <span>{milesLabel(rule.radius)}</span>
+            <span>{rule.reserved}/{rule.limit} claimed</span>
+          </span>
+        </button>
+        <div className="flex shrink-0 gap-0.5">
+          {status !== 'ended' && (
+            <IconButton label={rule.paused ? 'Resume' : 'Pause'} onClick={() => { setPaused(rule.id, !rule.paused); notify(rule.paused ? 'Discount resumed.' : 'Discount paused.'); }}>
+              {rule.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+            </IconButton>
+          )}
+          {status === 'live' && <IconButton label="End now" onClick={() => { endRule(rule.id); notify('Discount ended. Reservations already made are kept.'); }}><Square className="size-3.5" /></IconButton>}
+          {status === 'ended' && <IconButton label="Delete" onClick={() => deleteRule(rule.id)}><Trash2 className="size-3.5" /></IconButton>}
+        </div>
+      </div>
+      {status !== 'ended' && <button type="button" onClick={onEdit} className="mt-2 text-[12.5px] font-medium text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">Edit</button>}
+    </li>
+  );
+}
+
+function Composer({ draft, onChange, onCancel, onSubmit, editing, perHour, hour }: {
+  draft: RuleDraft; onChange: (d: RuleDraft) => void; onCancel: () => void; onSubmit: (d: RuleDraft) => void; editing: boolean; perHour: number; hour: number;
+}) {
+  const [itemQuery, setItemQuery] = useState('');
+  const set = (patch: Partial<RuleDraft>) => onChange({ ...draft, ...patch });
+  const scope = draft.scope;
+  const items = itemsIn(scope);
+  const thin = thinMargins(scope, draft.discount);
+  const when = draft.when;
+  const valid = items.length > 0 && thin.length === 0 && (when.kind === 'now' || (when.days.length > 0 && when.end > when.start));
+  const kinds = [
+    { value: 'store', label: 'Whole store' }, { value: 'categories', label: 'Item types' },
+    { value: 'specials', label: 'Specials' }, { value: 'items', label: 'Items' },
+  ] as const;
+  const setKind = (kind: Scope['kind']) => set({
+    scope: kind === 'categories' ? { kind, categories: ['Pastries'] } : kind === 'items' ? { kind, itemIds: [] } : { kind },
+  });
+  const q = itemQuery.trim().toLowerCase();
+  const sample = items.slice(0, 3);
+
+  return (
+    <form className="space-y-5 px-6 pb-6" onSubmit={(event) => { event.preventDefault(); if (valid) onSubmit(draft); }}>
+      <div className="flex items-center justify-between">
+        <h2 className="text-[15px] font-semibold">{editing ? 'Edit discount' : 'New discount'}</h2>
+        <button type="button" onClick={onCancel} className="text-[13px] font-medium text-slate hover:text-ink">Cancel</button>
+      </div>
+
+      <div className="space-y-2">
+        <Label>Applies to</Label>
+        <Segmented label="Applies to" value={scope.kind} onChange={setKind} options={kinds.map((k) => ({ value: k.value, label: k.label }))} />
+        {scope.kind === 'categories' && (
+          <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Item types">
+            {menuCategories.map((category) => {
+              const on = scope.categories.includes(category);
+              const count = menu.items.filter((i) => i.category === category).length;
+              return (
+                <button key={category} type="button" aria-pressed={on}
+                  onClick={() => set({ scope: { kind: 'categories', categories: on ? scope.categories.filter((c) => c !== category) : [...scope.categories, category] } })}
+                  className={cn('h-8 rounded-[6px] px-3 text-[13px] font-medium ring-1 transition-colors ring-inset', on ? 'bg-ink text-paper ring-ink' : 'text-graphite ring-rule hover:ring-fog')}>
+                  {category} <span className={on ? 'text-fog' : 'text-slate'}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {scope.kind === 'specials' && (
+          <p className="text-[12.5px] text-slate">{items.map((i) => i.name).join(', ')}. New specials join automatically when your menu syncs.</p>
+        )}
+        {scope.kind === 'items' && (
+          <div className="rounded-md ring-1 ring-rule ring-inset">
+            <div className="relative border-b border-rule">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate" />
+              <input value={itemQuery} onChange={(e) => setItemQuery(e.target.value)} placeholder="Find an item" aria-label="Find an item"
+                className="h-9 w-full bg-transparent pr-3 pl-8 text-[13.5px] outline-none placeholder:text-slate" />
+            </div>
+            <ul className="max-h-56 overflow-y-auto py-1">
+              {menu.items.filter((i) => !q || `${i.name} ${i.category}`.toLowerCase().includes(q)).map((item) => {
+                const on = scope.itemIds.includes(item.id);
+                return (
+                  <li key={item.id}>
+                    <label className="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-[13.5px] hover:bg-mist">
+                      <input type="checkbox" checked={on} className="size-4 accent-black"
+                        onChange={() => set({ scope: { kind: 'items', itemIds: on ? scope.itemIds.filter((x) => x !== item.id) : [...scope.itemIds, item.id] } })} />
+                      <span className="min-w-0 flex-1 truncate text-ink">{item.name}{item.special && <span className="ml-1.5 text-[12px] text-slate">Special</span>}</span>
+                      <span className="text-slate tnum">{money(item.price)}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-2">
+          <Label htmlFor="discount">Discount</Label>
+          <NumberStepper id="discount" label="Discount" value={draft.discount} min={5} max={home.maxDiscount} step={5} unit="%" onChange={(discount) => set({ discount })} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="limit">Limit</Label>
+          <NumberStepper id="limit" label="Limit" value={draft.limit} min={1} max={99} unit="orders" onChange={(limit) => set({ limit })} />
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label>When</Label>
+        <Segmented label="When" value={when.kind} onChange={(kind) => set({ when: kind === 'now' ? { kind, minutes: 45, startedAt: 0 } : { kind, days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}
+          options={[{ value: 'now', label: 'Start now' }, { value: 'schedule', label: 'Every week' }]} />
+        {when.kind === 'now' ? (
+          <Segmented label="How long it runs" value={when.minutes} onChange={(minutes) => set({ when: { ...when, minutes } })}
+            options={[15, 30, 45, 60, 90].map((m) => ({ value: m, label: `${m}m` }))} />
+        ) : (
+          <div className="space-y-2 pt-1">
+            <div className="grid grid-cols-7 gap-1" role="group" aria-label="Days">
+              {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((letter, d) => {
+                const on = when.days.includes(d);
+                return (
+                  <button key={d} type="button" aria-pressed={on} aria-label={['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d]}
+                    onClick={() => set({ when: { ...when, days: on ? when.days.filter((x) => x !== d) : [...when.days, d] } })}
+                    className={cn('h-8 rounded-[6px] text-[12.5px] font-medium ring-1 transition-colors ring-inset', on ? 'bg-ink text-paper ring-ink' : 'text-slate ring-rule hover:text-ink')}>
+                    {letter}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <NativeSelect aria-label="Starts" value={when.start} onChange={(e) => set({ when: { ...when, start: Number(e.target.value) } })}>
+                {Array.from({ length: 18 }, (_, i) => i + 6).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+              </NativeSelect>
+              <span className="text-[13px] text-slate">to</span>
+              <NativeSelect aria-label="Ends" value={when.end} onChange={(e) => set({ when: { ...when, end: Number(e.target.value) } })}>
+                {Array.from({ length: 18 }, (_, i) => i + 7).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+              </NativeSelect>
+            </div>
+            {when.end <= when.start && <p className="text-[12.5px] font-medium text-ink">The end time must come after the start.</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-baseline justify-between">
+          <Label>Radius</Label>
+          <span className="text-[13px] font-medium text-ink tnum">{milesLabel(draft.radius)}</span>
+        </div>
+        <Segmented label="Radius preset" value={presets.find((p) => Math.abs(p - draft.radius) < 0.001) ?? -1} onChange={(radius) => set({ radius })}
+          options={presets.map((p) => ({ value: p as number, label: milesLabel(p) }))} />
+        <p className="text-[12.5px] text-slate">Or drag the ring on the map. About {perHour.toLocaleString()} people pass through it each hour at {formatHour(hour)}.</p>
+      </div>
+
+      <div className="rounded-md bg-ink p-3 text-paper">
+        <p className="text-[12.5px] text-fog">Customers will see</p>
+        <p className="mt-0.5 text-[15px] font-semibold">{draft.discount}% off {scopeLabel(scope).toLowerCase()}</p>
+        <ul className="mt-2 space-y-1 text-[13px] tnum">
+          {sample.map((item) => (
+            <li key={item.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{item.name}</span><s className="text-fog">{money(item.price)}</s><span className="w-14 text-right font-semibold">{money(discounted(item.price, draft.discount))}</span></li>
+          ))}
+          {items.length > sample.length && <li className="text-fog">and {items.length - sample.length} more</li>}
+        </ul>
+      </div>
+
+      {thin.length > 0 && (
+        <p className="border-y border-ink py-3 text-[13px] text-ink">
+          <span className="font-semibold">{thin.map((i) => i.name).join(', ')}</span> would keep less than {money(MIN_ITEM_MARGIN)} per sale at {draft.discount}% off. Lower the discount or leave {thin.length === 1 ? 'it' : 'them'} out.
+        </p>
+      )}
+
+      <Button type="submit" size="lg" className="h-11 w-full text-[14px]" disabled={!valid}>
+        {when.kind === 'now' ? <Zap className="size-4" /> : <CalendarClock className="size-4" />}
+        {editing ? 'Save changes' : when.kind === 'now' ? 'Start discount now' : 'Schedule discount'}
+      </Button>
+    </form>
+  );
+}
+
+function MenuSection() {
+  const synced = Math.round((Date.now() - menu.syncedAt) / 3_600_000);
+  return (
+    <section className="border-t border-rule px-6 py-6" aria-labelledby="menu-title">
+      <div className="flex items-baseline justify-between">
+        <h2 id="menu-title" className="text-[14px] font-semibold">Menu</h2>
+        <span className="text-[12.5px] text-slate">{menu.items.length} items</span>
+      </div>
+      <p className="mt-0.5 text-[12.5px] text-slate">Synced from {menu.source} {synced ? `${synced} h ago` : 'just now'}</p>
+      <div className="mt-3">
+        {menuCategories.map((category) => {
+          const items = menu.items.filter((i) => i.category === category);
+          return (
+            <details key={category} className="border-b border-rule last:border-0">
+              <summary className="flex cursor-pointer list-none items-center justify-between py-2.5 text-[13.5px] font-medium text-ink">
+                {category}<span className="text-[12.5px] font-normal text-slate">{items.length}</span>
+              </summary>
+              <ul className="pb-2">
+                {items.map((item) => (
+                  <li key={item.id} className="flex items-center justify-between py-1.5 text-[13px]">
+                    <span className="text-graphite">{item.name}{item.special && <span className="ml-1.5 text-[12px] text-slate">Special</span>}</span>
+                    <span className="text-slate tnum">{money(item.price)}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" title={label} aria-label={label} onClick={onClick}
+      className="grid size-8 place-items-center rounded-[6px] text-slate transition-colors hover:bg-paper hover:text-ink">
+      {children}
+    </button>
+  );
+}
+
+function StatusTag({ status }: { status: RuleStatus }) {
+  return (
+    <span className={cn('inline-flex h-5 shrink-0 items-center gap-1 rounded-[4px] px-1.5 text-[11.5px] font-medium',
+      status === 'live' ? 'bg-ink text-paper' : 'text-slate ring-1 ring-rule ring-inset')}>
+      {status === 'live' && <span className="size-1.5 rounded-full bg-paper" />}
+      {statusLabel[status]}
+    </span>
+  );
+}
+
 function LayerToggle({ on, onToggle, icon, label }: { on: boolean; onToggle: () => void; icon: React.ReactNode; label: string }) {
   return (
     <button type="button" aria-pressed={on} onClick={onToggle}
-      className={cn('flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium transition-colors', on ? 'bg-ink text-paper' : 'text-slate hover:text-ink')}>
+      className={cn('flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] font-medium transition-colors', on ? 'bg-ink text-paper' : 'text-slate hover:text-ink')}>
       {icon}<span className="hidden sm:inline">{label}</span>
     </button>
   );
 }
 
-function TimeScrubber({ day, onDay, hour, onHour, following, onNow, best }: {
-  day: DayType; onDay: (d: DayType) => void; hour: number; onHour: (h: number) => void; following: boolean; onNow: () => void; best: number[];
+function TimeScrubber({ day, onDay, hour, onHour, following, onNow, best, rules }: {
+  day: DayType; onDay: (d: DayType) => void; hour: number; onHour: (h: number) => void; following: boolean; onNow: () => void; best: number[]; rules: DiscountRule[];
 }) {
   const curve = hourly[day];
+  const scheduled = curve.map((_, h) => rules.some((r) => coversHour(r, h, day === 'weekend')));
   return (
     <div className="absolute inset-x-3 bottom-3 rounded-md bg-paper p-3 shadow-sheet sm:inset-x-5 sm:bottom-5 sm:p-4">
       <div className="mb-2.5 flex items-center justify-between gap-3">
@@ -215,7 +445,10 @@ function TimeScrubber({ day, onDay, hour, onHour, following, onNow, best }: {
         </div>
       </div>
       <div className="relative">
-        <div className="flex h-12 items-end gap-[3px]" aria-hidden>
+        <div className="flex h-[3px] gap-[3px]" aria-hidden>
+          {scheduled.map((on, h) => <div key={h} className={cn('flex-1 rounded-full', on ? 'bg-ink' : 'bg-transparent')} />)}
+        </div>
+        <div className="mt-1 flex h-12 items-end gap-[3px]" aria-hidden>
           {curve.map((value, h) => (
             <div key={h} className="relative flex-1">
               <div className={cn('rounded-[2px] transition-colors duration-200', Math.floor(hour) === h ? 'bg-ink' : best.includes(h) ? 'bg-fog' : 'bg-rule')} style={{ height: `${Math.max(6, value * 48)}px` }} />
@@ -231,17 +464,8 @@ function TimeScrubber({ day, onDay, hour, onHour, following, onNow, best }: {
           {['12am', '6am', '12pm', '6pm', '11pm'].map((t) => <span key={t}>{t}</span>)}
         </div>
       </div>
+      {scheduled.some(Boolean) && <p className="mt-1.5 flex items-center gap-1.5 text-[11.5px] text-slate"><span className="h-[3px] w-3 rounded-full bg-ink" />Scheduled discounts</p>}
     </div>
-  );
-}
-
-function StatusPill({ status }: { status: ReturnType<typeof offerStatus> }) {
-  const live = status === 'live';
-  return (
-    <span className={cn('inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-[12px] font-medium', live ? 'bg-ink text-paper' : 'text-slate ring-1 ring-rule ring-inset')}>
-      {live && <span className="size-1.5 rounded-full bg-paper" />}
-      {status === 'draft' ? 'Ready to launch' : statusLabel[status]}
-    </span>
   );
 }
 
@@ -253,28 +477,3 @@ function Metric({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
-
-function OfferPreview({ price, discount, minutes, live, radius, progress }: { price: number; discount: number; minutes: number; live: boolean; radius: number; progress: number }) {
-  return (
-    <div className="mx-6 overflow-hidden rounded-md bg-ink text-paper">
-      <div className="flex gap-4 p-3">
-        <div className="size-[76px] shrink-0 rounded-md bg-[url(/coffee.jpg)] bg-cover bg-center grayscale" role="img" aria-label="Coffee and croissant on a café table" />
-        <div className="min-w-0 flex-1 py-0.5">
-          <p className="text-[12.5px] text-fog">{live ? 'Live now to nearby customers' : 'What customers will see'}</p>
-          <p className="mt-0.5 truncate text-[15px] font-semibold">{home.item}</p>
-          <p className="mt-1 flex items-baseline gap-2 tnum">
-            <span className="font-serif text-[26px] leading-none">{money(price)}</span>
-            <s className="text-[13px] text-fog">{money(home.price)}</s>
-            <span className="ml-auto text-[12px] font-semibold text-paper">{discount}% off</span>
-          </p>
-        </div>
-      </div>
-      <div className="flex items-center gap-4 border-t border-white/10 px-3 py-2 text-[12.5px] text-fog tnum">
-        <span className="flex items-center gap-1.5"><Clock className="size-3.5" />{minutes} min{live ? ' left' : ''}</span>
-        <span>{milesLabel(radius)} radius</span>
-        {live && <span className="ml-auto h-1 w-20 overflow-hidden rounded-full bg-white/15"><motion.span className="block h-full bg-paper" animate={{ width: `${progress * 100}%` }} /></span>}
-      </div>
-    </div>
-  );
-}
-
