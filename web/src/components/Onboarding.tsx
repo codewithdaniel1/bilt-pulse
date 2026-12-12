@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
+import { Dialog } from 'radix-ui';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DistanceSlider } from '@/components/ui/distance-slider';
@@ -8,19 +9,37 @@ import { cn } from '@/lib/utils';
 
 export type Prefs = { categories: Category[]; radius: number; minDiscount: number; budget: number | null };
 const KEY = 'bilt-pulse:customer-prefs:v1';
-export const loadPrefs = (): Prefs | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
-export const savePrefs = (prefs: Prefs) => localStorage.setItem(KEY, JSON.stringify(prefs));
+const defaults: Prefs = { categories: [], radius: 0.5, minDiscount: 0, budget: null };
+function isCategory(value: unknown): value is Category {
+  return value === 'Coffee' || value === 'Bakery' || value === 'Lunch' || value === 'Drinks' || value === 'Dessert' || value === 'Grocery';
+}
+export const loadPrefs = (): Prefs | null => {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (!value || typeof value !== 'object' || !('categories' in value) || !Array.isArray(value.categories) || !value.categories.every(isCategory)
+      || !('radius' in value) || typeof value.radius !== 'number' || !Number.isFinite(value.radius) || value.radius < 0.1 || value.radius > 1.5
+      || !('minDiscount' in value) || typeof value.minDiscount !== 'number' || ![0, 15, 25, 35].includes(value.minDiscount)
+      || !('budget' in value) || (value.budget !== null && (typeof value.budget !== 'number' || ![500, 1000, 1500].includes(value.budget)))) return null;
+    return { categories: value.categories, radius: value.radius, minDiscount: value.minDiscount, budget: value.budget };
+  } catch { return null; }
+};
+export const savePrefs = (prefs: Prefs) => {
+  try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* Preferences still apply for this session when storage is unavailable. */ }
+};
 
 export function Onboarding({ icons, initial, onDone }: { icons: Record<Category, LucideIcon>; initial: Prefs | null; onDone: (p: Prefs) => void }) {
-  const [prefs, setPrefs] = useState<Prefs>(initial ?? { categories: [], radius: 0.5, minDiscount: 0, budget: null });
+  const [prefs, setPrefs] = useState<Prefs>(initial ?? defaults);
   const toggle = (c: Category) => setPrefs((p) => ({ ...p, categories: p.categories.includes(c) ? p.categories.filter((x) => x !== c) : [...p.categories, c] }));
   const finish = (p: Prefs) => { savePrefs(p); onDone(p); };
   return (
-    <div className="fixed inset-0 z-[200] grid place-items-center overflow-y-auto bg-ink/50 p-4">
+    <Dialog.Root open onOpenChange={(open) => { if (!open) finish(initial ?? defaults); }}>
+    <Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-[200] grid place-items-center overflow-y-auto bg-ink/50 p-4">
+      <Dialog.Content asChild aria-describedby="prefs-description" onPointerDownOutside={(event) => event.preventDefault()}>
       <motion.div initial={{ opacity: 0, y: 24, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-        className="w-full max-w-[560px] rounded-2xl bg-paper p-7 shadow-sheet" role="dialog" aria-modal="true" aria-labelledby="prefs-title">
-        <h1 id="prefs-title" className="text-[30px] leading-tight font-bold tracking-[-0.03em]">What are you after?</h1>
-        <p className="mt-1.5 text-[14.5px] text-graphite">Pick what you like and we’ll show those deals first. You can change this any time.</p>
+        className="w-full max-w-[560px] rounded-2xl bg-paper p-7 shadow-sheet">
+        <Dialog.Title asChild><h1 className="text-[30px] leading-tight font-bold tracking-[-0.03em]">What are you after?</h1></Dialog.Title>
+        <Dialog.Description asChild><p id="prefs-description" className="mt-1.5 text-[14.5px] text-graphite">Pick what you like and we’ll show those deals first. You can change this any time.</p></Dialog.Description>
 
         <p className="mt-6 mb-2 text-[14px] font-semibold text-ink">Food you like</p>
         <div className="grid grid-cols-3 gap-2">
@@ -60,10 +79,13 @@ export function Onboarding({ icons, initial, onDone }: { icons: Record<Category,
         </div>
 
         <div className="mt-7 grid grid-cols-[auto_1fr] gap-2">
-          <Button variant="outline" className="h-12 px-5" onClick={() => finish({ categories: [], radius: 0.5, minDiscount: 0, budget: null })}>Skip</Button>
+          <Button variant="outline" className="h-12 px-5" onClick={() => finish(initial ?? defaults)}>{initial ? 'Cancel' : 'Skip'}</Button>
           <Button className="h-12 text-[15px]" onClick={() => finish(prefs)}>Show my deals</Button>
         </div>
       </motion.div>
-    </div>
+      </Dialog.Content>
+    </Dialog.Overlay>
+    </Dialog.Portal>
+    </Dialog.Root>
   );
 }
