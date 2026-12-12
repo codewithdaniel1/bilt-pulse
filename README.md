@@ -19,6 +19,8 @@ The merchant dashboard shows the café’s GPS coordinates and a link to its map
 
 **Nearby customers** is a demo-only count based on the selected offer radius. It uses sample values and does not access customer locations.
 
+**Offer analytics** summarizes live offers, active reservations, completed checkouts, and order subtotals across the workspace. Top items are ranked by completed checkouts. Demo sales are simulated, and staging totals are limited to verified test checkouts.
+
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
 Use **New offer** while another offer is live. **Manage offers** selects the launch to edit, relaunch, end, or delete. Customers can choose among eligible nearby offers and hold one reservation at a time. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.

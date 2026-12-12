@@ -196,7 +196,33 @@ function renderMerchant(data) {
     $('merchant-map-link').href = mapUrl;
   }
   show('reconcile', data.pendingCheckouts > 0);
+  renderMerchantAnalytics(data.merchantAnalytics, data.mode);
   updateDraft();
+}
+
+function renderMerchantAnalytics(analytics, mode) {
+  show('merchant-analytics', Boolean(analytics));
+  if (!analytics) return;
+  write('analytics-mode', mode === 'demo' ? 'Local demo totals' : 'Bilt staging totals');
+  write('analytics-live', analytics.liveOffers);
+  write('analytics-reserved', analytics.reserved);
+  write('analytics-completed', analytics.completed);
+  write('analytics-sales-label', mode === 'demo' ? 'Simulated sales' : 'Verified test sales');
+  write('analytics-sales', money(analytics.sales));
+  show('analytics-empty', analytics.items.length === 0);
+  const list = $('analytics-items');
+  const signature = JSON.stringify(analytics.items);
+  if (list.dataset.items === signature) return;
+  list.dataset.items = signature;
+  list.replaceChildren(...analytics.items.map((item) => {
+    const row = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = item.name;
+    const total = document.createElement('span');
+    total.textContent = `${item.orders} ${item.orders === 1 ? 'checkout' : 'checkouts'} · ${money(item.sales)}`;
+    row.append(name, total);
+    return row;
+  }));
 }
 
 function fillBenefits(list, benefits, merchant) {
