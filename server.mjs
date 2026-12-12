@@ -301,6 +301,7 @@ export function createPulseServer(config, services = {}) {
       demoDiscoveryOff: mode === 'demo' && Boolean(session.demoDiscoveryOff),
       offer: safeOffer(customer.offer),
       customerOffers: customer.offers.map((offer) => safeOffer(offer)),
+      customerLaunches: customer.launches.map(({ offer, availability }) => ({ ...safeOffer(offer), availability })),
       claim: safeClaim(customer.claim),
       distance: customer.distance,
       memberConnected: Boolean(session.member),
