@@ -3,7 +3,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
+import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, lookupBiltRestaurant, startMemberConnect } from './lib/bilt.mjs';
+import { matchBiltRestaurant } from './lib/bilt-merchant.mjs';
 import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
 import { merchantLocations } from './lib/merchant-locations.mjs';
@@ -135,6 +136,7 @@ export function createPulseServer(config, services = {}) {
   const sessions = new Map();
   const checkoutOperations = new Set();
   let demoResetVersion = randomBytes(12).toString('base64url');
+  let merchantLocation = config.merchantLocation ? { ...config.merchantLocation, gpsSource: 'Café website' } : null;
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
@@ -181,7 +183,7 @@ export function createPulseServer(config, services = {}) {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
       demoResetVersion: mode === 'demo' ? demoResetVersion : null,
       sessionExpiresAt: session.expires,
-      merchantLocation: config.merchantLocation ?? null,
+      merchantLocation,
       product: {
         name: product.name, merchant: product.merchant, price: product.price,
         inventory: product.inventory, maxDiscount: product.maxDiscount,
@@ -211,7 +213,8 @@ export function createPulseServer(config, services = {}) {
   function setLocation(session, input) {
     if (!radiusOptions.includes(input.radius)) throw new HttpError(422, 'Pick a discovery distance.');
     if (mode === 'demo' && ['nearby', 'far'].includes(input.source)) {
-      session.location = { lat: product.lat + (input.source === 'nearby' ? 0.0028 : 0.045), lng: product.lng,
+      const location = merchantLocation ?? product;
+      session.location = { lat: location.lat + (input.source === 'nearby' ? 0.0028 : 0.045), lng: location.lng,
         radius: input.radius, source: input.source, accuracy: 0, updated: Date.now() };
       return;
     }
@@ -332,8 +335,8 @@ export function createPulseServer(config, services = {}) {
       session.merchant = true;
     } else if (['/api/merchant/publish', '/api/merchant/relaunch', '/api/merchant/end', '/api/merchant/delete'].includes(path)) {
       if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
-      if (path.endsWith('/publish')) store.publish(input);
-      else if (path.endsWith('/relaunch')) store.publish(input, input.id ?? null);
+      if (path.endsWith('/publish')) store.publish(input, undefined, merchantLocation);
+      else if (path.endsWith('/relaunch')) store.publish(input, input.id ?? null, merchantLocation);
       else if (path.endsWith('/end')) store.end(input.id);
       else store.deleteOffer(input.id);
     } else if (path === '/api/merchant/reset-demo' && mode === 'demo') {
@@ -357,6 +360,25 @@ export function createPulseServer(config, services = {}) {
       delete session.memberConnection;
       delete session.oauth;
       delete session.oauthExchange;
+    } else if (path === '/api/member/restaurant' && memberEnabled && config.merchantLocation) {
+      if (!session.member) throw new HttpError(401, 'Connect Bilt to look up the café.');
+      if (session.restaurantLookupRunning || (session.lastRestaurantLookup ?? 0) > Date.now() - 3000) {
+        throw new HttpError(429, 'Wait a moment before checking the café again.');
+      }
+      session.restaurantLookupRunning = true;
+      session.lastRestaurantLookup = Date.now();
+      const connection = session.memberConnection;
+      try {
+        const payload = await lookupBiltRestaurant(session, config.merchantLocation);
+        if (!session.member || connection !== session.memberConnection) throw new HttpError(401, 'Bilt connection changed. Check again.');
+        const restaurant = matchBiltRestaurant(payload, config.merchantLocation);
+        if (restaurant?.coordinates) {
+          merchantLocation = { ...config.merchantLocation, ...restaurant.coordinates, gpsSource: 'Bilt Member MCP' };
+        }
+        extra = { biltRestaurant: restaurant };
+      } finally {
+        delete session.restaurantLookupRunning;
+      }
     } else if (path === '/api/member/offers' && memberEnabled) {
       if (session.memberCheckRunning || (session.lastMemberCheck ?? 0) > Date.now() - 3000) {
         throw new HttpError(429, 'Wait a moment before checking Bilt offers again.');
