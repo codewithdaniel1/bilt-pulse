@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withBiltMerchantTools } from '../lib/bilt.mjs';
-import { checkChelseaMerchants, chelseaDirectory, chelseaMarket, locateChelseaListings, readChelseaListings } from '../lib/chelsea-merchants.mjs';
+import { biltHq, biltHqArea, checkBiltHqMerchants, checkChelseaMerchants, chelseaDirectory, chelseaMarket, locateDirectoryListings, readDirectoryListings } from '../lib/merchant-directory.mjs';
+import { matchCensusAddress, metroAddress } from '../lib/census-geocoder.mjs';
 import { matchNycAddress } from '../lib/nyc-geosearch.mjs';
-import { HttpError } from '../lib/pulse.mjs';
+import { distanceMeters, HttpError, mile } from '../lib/pulse.mjs';
 
 const makePayload = (...merchants) => ({ success: true, data: { merchants } });
 
@@ -67,7 +68,7 @@ test('directory keeps verified nearby pins, identifies their sources, and drops 
     { name: 'Unresolved', merchant_catalog_id: 'missing', address: { street: 'Unknown Place' } },
   );
   const geocoded = [];
-  const live = await locateChelseaListings(readChelseaListings(payload), async (street) => {
+  const { located: live } = await locateDirectoryListings(readDirectoryListings(payload), chelseaMarket, async (street) => {
     geocoded.push(street);
     return street === '75 Ninth Avenue' ? { lat: chelseaMarket.lat, lng: chelseaMarket.lng, source: 'nyc_geosearch' } : null;
   });
@@ -141,8 +142,8 @@ test('estimated distances avoid far-away address lookups without rejecting a ver
     { merchant_catalog_id: 'local-pin', name: 'Local pin', distance_miles: 3,
       coordinates: { lat: chelseaMarket.lat, lng: chelseaMarket.lng } },
   );
-  const listings = readChelseaListings(payload, { searchCenter: chelseaMarket });
-  const result = await locateChelseaListings(listings, async () => assert.fail('The far-away address should not be geocoded.'));
+  const listings = readDirectoryListings(payload, { searchCenter: chelseaMarket });
+  const { located: result } = await locateDirectoryListings(listings, chelseaMarket, async () => assert.fail('The far-away address should not be geocoded.'));
   assert.deepEqual(result.map((merchant) => merchant.biltMerchantId), ['local-pin']);
 });
 
@@ -155,5 +156,60 @@ test('NYC GeoSearch pin requires a Manhattan point matching the street and house
   assert.equal(matchNycAddress({ features: nearbyWrong }, '75 Ninth Avenue'), null);
   assert.deepEqual(matchNycAddress({ features: [...nearbyWrong, entry('Manhattan', '75')] }, '75 Ninth Avenue'), {
     lat: chelseaMarket.lat, lng: chelseaMarket.lng, source: 'nyc_geosearch',
+  });
+});
+
+test('Bilt HQ searches both sides of the Hudson and filters by the five-mile circle', async () => {
+  const centers = [];
+  const coordinatesAt = (miles) => ({ lat: biltHq.lat + miles * mile / 111_194.9266, lng: biltHq.lng });
+  const data = makePayload(
+    { name: 'Near the edge', merchant_catalog_id: 'inside', coordinates: coordinatesAt(4.99) },
+    { name: 'Just beyond the edge', merchant_catalog_id: 'outside', coordinates: coordinatesAt(5.01) },
+    { name: 'Across the Hudson', merchant_catalog_id: 'hoboken', address: '94 Washington St, Hoboken, NJ 07030' },
+    { name: 'Unknown address', merchant_catalog_id: 'unresolved' },
+  );
+  const result = await checkBiltHqMerchants({}, {
+    withTools: (_session, useTools) => useTools({
+      async search(center, query) {
+        centers.push({ center, query });
+        return data;
+      },
+    }),
+    async locate(address) {
+      assert.deepEqual(address, { street: '94 Washington St', city: 'Hoboken', state: 'NJ', zip: '07030' });
+      return { lat: 40.7373, lng: -74.0303, source: 'us_census_geocoder' };
+    },
+  });
+  assert.equal(result.area.radiusMeters, 5 * mile);
+  assert.deepEqual([result.area.lat, result.area.lng], [biltHq.lat, biltHq.lng]);
+  assert.ok(centers.every(({ center }) => distanceMeters(biltHq, center) <= 5 * mile));
+  assert.ok(centers.some(({ center }) => center.lng < -74.07));
+  assert.ok(centers.some(({ center }) => center.lng > -73.95));
+  assert.equal(centers.filter(({ query }) => query === 'cafes and coffee shops').length, 7);
+  assert.equal(result.biltStatus, 'ok');
+  assert.equal(result.coverage.searchedAreas, 19);
+  assert.equal(result.coverage.searchedQueries, 28);
+  assert.equal(result.coverage.liveListings, 2);
+  assert.equal(result.coverage.unresolvedLocations, 1);
+  const listings = result.merchants.filter(({ source }) => source === 'bilt_mcp');
+  assert.deepEqual(listings.map(({ id }) => id), ['bilt:hoboken', 'bilt:inside']);
+  assert.equal(listings[0].location.source, 'us_census_geocoder');
+});
+
+test('Census fallback requires the merchant street and New York or New Jersey locality to match', () => {
+  const address = metroAddress('94 Washington Street', { city: 'Hoboken', state: 'NJ', zip: '07030' });
+  assert.deepEqual(metroAddress('94 Washington Street', null, '94 Washington Street, Hoboken, NJ, 07030'), address);
+  assert.equal(metroAddress('94 Washington Street', { city: 'Other city', state: 'PA' }), null);
+  const entry = {
+    coordinates: { x: -74.03, y: 40.737 },
+    addressComponents: { state: 'NJ', city: 'HOBOKEN', zip: '07030' },
+    matchedAddress: '94 WASHINGTON ST, HOBOKEN, NJ, 07030',
+  };
+  const response = (...addressMatches) => ({ result: { addressMatches } });
+  const wrongState = { ...entry, addressComponents: { ...entry.addressComponents, state: 'NY' } };
+  const wrongHouse = { ...entry, matchedAddress: '96 WASHINGTON ST, HOBOKEN, NJ, 07030' };
+  assert.equal(matchCensusAddress(response(wrongState, wrongHouse), address), null);
+  assert.deepEqual(matchCensusAddress(response(wrongState, wrongHouse, entry), address), {
+    lat: 40.737, lng: -74.03, source: 'us_census_geocoder',
   });
 });

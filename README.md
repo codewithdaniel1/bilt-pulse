@@ -61,6 +61,14 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 - A listing’s `source` can be `bilt_mcp` or `public`. A map pin’s `location.source` can be `bilt_mcp`, `nyc_geosearch`, `public_map`, or `market_building`. The live Bilt responses supplied addresses without GPS coordinates, so the server resolves public Manhattan addresses with NYC Planning GeoSearch and checks the resulting pins against the radius. Market building pins are approximate. [NYC Planning GeoSearch docs](https://geosearch.planninglabs.nyc/docs/)
 - The endpoint provides merchant discovery data. Priced menus and checkout inventory continue to come from the existing workspace catalog.
 
+### Five-mile Bilt HQ merchant API
+
+Use `GET /api/merchants/bilt-hq` after connecting Bilt. It has the same response shape as the Chelsea Market endpoint and centers the search on 837 Washington Street. Every returned merchant pin is within a five-mile straight-line radius (8,046.72 meters). This directory has its own five-minute cache for each signed-in session. [Bilt HQ announcement](https://newsroom.biltrewards.com/bilt-announces-new-headquarters-in-new-york-citys-meatpacking-district)
+
+Pulse runs 28 searches from 19 points around the circle, including searches across the Hudson. It deduplicates Bilt merchant IDs and sorts the results by distance from HQ. `coverage.liveListings` reports the returned Bilt count, `coverage.unresolvedLocations` counts candidates that could not be pinned, and `coverage.moreAvailable` indicates that a Bilt result page or the directory limit may have left out additional listings. Bilt's ranked search pages set the practical coverage limit.
+
+The wider search uses coordinates supplied by Bilt where available. Manhattan addresses can use NYC GeoSearch. The U.S. Census Geocoder provides estimated street locations for matched New York and New Jersey addresses, marked `location.source: "us_census_geocoder"`. [U.S. Census Geocoding Services](https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html)
+
 ### Verify Member MCP on its own
 
 Run `BILT_MEMBER_ENABLED=1 npm start` and open [Customer](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. Pulse automatically loads your Bilt Points balance and dining benefits from Member MCP. **Refresh points** reloads the balance. Pulse highlights benefit text that names the selected merchant. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard.
