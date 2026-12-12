@@ -4,6 +4,7 @@ const show = (id, visible) => { $(id).hidden = !visible; };
 const moneyFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const money = (cents) => moneyFormat.format(cents / 100);
 const pointFormat = new Intl.NumberFormat('en-US');
+const wholeDollarFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const transactionDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const remaining = (expires) => Math.max(0, Math.ceil((expires - Date.now()) / 60_000));
 const parameters = new URLSearchParams(location.search);
@@ -195,6 +196,7 @@ function renderMerchant(data) {
   const merchantOffer = merchantOfferId === '' ? null
     : merchantOffers.find((offer) => offer.id === merchantOfferId) ?? merchantOffers[0] ?? null;
   data.merchantOffer = merchantOffer;
+  renderLiveOffers(merchantOffers, merchantOffer?.id);
   show('merchant-offer-picker', merchantOffers.length > 0);
   offerOptions('merchant-offer-select', merchantOffers, merchantOffer?.id ?? '', true);
   if (!bootstrapped) {
@@ -223,6 +225,33 @@ function renderMerchant(data) {
   show('reconcile', data.pendingCheckouts > 0);
   renderMerchantAnalytics(data.merchantAnalytics, data.mode);
   updateDraft();
+}
+
+function renderLiveOffers(offers, selectedId) {
+  const live = offers.filter((offer) => offer.status === 'live');
+  show('live-offers-empty', live.length === 0);
+  const list = $('live-offer-list');
+  const signature = JSON.stringify([live, selectedId]);
+  if (list.dataset.offers === signature) return;
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.offerId : null;
+  list.replaceChildren(...live.map((offer) => {
+    const row = document.createElement('li');
+    const name = document.createElement('h3');
+    name.textContent = offer.name;
+    const terms = document.createElement('p');
+    terms.textContent = `${money(offer.price)} · ${offer.available} of ${offer.quantity} available · ${offer.radius} mi radius`;
+    const manage = document.createElement('button');
+    manage.type = 'button';
+    manage.className = 'button button-light';
+    manage.textContent = 'Manage';
+    manage.dataset.offerId = offer.id;
+    manage.setAttribute('aria-label', `Manage ${offer.name}`);
+    manage.setAttribute('aria-pressed', String(offer.id === selectedId));
+    row.append(name, terms, manage);
+    return row;
+  }));
+  list.dataset.offers = signature;
+  if (focused) [...list.querySelectorAll('button')].find((button) => button.dataset.offerId === focused)?.focus();
 }
 
 function renderMerchantAnalytics(analytics, mode) {
@@ -334,7 +363,7 @@ function renderCreditLimit() {
   show('member-card-limit', Boolean(current?.memberEnabled && current.memberConnected));
   const visible = creditLimit.phase === 'ready';
   const loading = creditLimit.phase === 'loading';
-  const amount = visible ? money(creditLimit.cents) : '';
+  const amount = visible ? wholeDollarFormat.format(Math.trunc(creditLimit.cents / 100)) : '';
   const status = loading ? 'Loading credit limit…' : creditLimit.phase === 'error' ? creditLimit.message : '';
   show('credit-limit', visible);
   if ($('credit-limit').textContent !== amount) write('credit-limit', amount);
@@ -419,7 +448,7 @@ function renderCustomer(data) {
   offerOptions('customer-offer-select', choices, offer?.id ?? '');
   $('claim').disabled = false;
   if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
-  const discoveryLabel = { gps: 'Location on', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
+  const discoveryLabel = { gps: 'Location on', hq: 'Bilt HQ · Simulated', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
   setPill('discovery-status', discoveryLabel ?? 'Off', Boolean(discovery));
   write('use-location', discovery?.source === 'gps' ? 'Refresh location' : 'Use my location');
   show('stop-location', Boolean(discovery));
@@ -478,6 +507,7 @@ function renderCustomer(data) {
   else info = `${hold} Continue to Bilt’s hosted guest checkout in staging.`;
   write('reservation-detail', info);
   show('demo-checkout', mode === 'demo' && !done);
+  show('buy-again', mode === 'demo' && done && data.customerOffers.some((item) => item.id === offer.id));
   show('staging-test-instructions', mode === 'staging' && !done && memberChecked);
   show('live-checkout', mode === 'staging' && !done && memberChecked);
   show('refresh-checkout', mode === 'staging' && pending);
@@ -500,7 +530,17 @@ function renderWorkspace(data) {
   write('workspace-detail', customer ? `Viewing ${merchant} offers`
     : data.mode === 'staging' ? 'Staging workspace'
       : data.memberEnabled ? 'Test checkout demo' : 'Local demo workspace');
-  show('workspace-logo', !customer && Boolean(data.merchantLocation?.logo));
+  const logo = data.merchantLocation?.logo;
+  if (logo) {
+    document.querySelectorAll('[data-merchant-logo]').forEach((image) => {
+      if (image.getAttribute('src') !== logo) image.src = logo;
+    });
+  }
+  show('workspace-logo', !customer && Boolean(logo));
+  const navLogo = document.querySelector('.nav-merchant-logo img');
+  navLogo.hidden = !logo;
+  show('nav-merchant-initial', !logo);
+  write('nav-merchant-initial', merchant[0]);
   const merchantId = data.merchants?.length > 1 ? data.merchantId : null;
   const customerUrl = workspaceUrl('customer', merchantId);
   document.querySelector('[data-view="merchant"]').href = workspaceUrl('merchant', merchantId);
@@ -606,6 +646,9 @@ async function poll() {
     if (!current && parameters.get('bilt') === 'connected' && data.memberConnected) feedback('Your Bilt account is connected.');
     render(data, Boolean(current));
     if (view === 'merchant' && !data.merchantAccess && !data.merchantNeedsCode) await action('merchant/access', {});
+    if (view === 'customer' && data.mode === 'demo' && !data.discovery && !data.demoDiscoveryOff) {
+      await action('discovery', { source: 'hq', radius: Number($('discovery-radius').value), initialize: true });
+    }
     if (view === 'customer' && parameters.get('checkout') === 'return' && !autoVerified && data.claim?.ready && data.claim?.status === 'checkout') {
       autoVerified = true;
       await action('checkout/status', { id: data.claim.id });
@@ -669,6 +712,13 @@ $('access').addEventListener('submit', (event) => {
 $('publish').addEventListener('input', updateDraft);
 $('merchant-offer-select').addEventListener('change', () => {
   merchantOfferId = $('merchant-offer-select').value;
+  editingOfferId = null;
+  renderMerchant(current);
+});
+$('live-offer-list').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-offer-id]');
+  if (!button) return;
+  merchantOfferId = button.dataset.offerId;
   editingOfferId = null;
   renderMerchant(current);
 });
@@ -766,6 +816,10 @@ $('claim').addEventListener('click', (event) => {
   action('claims', { id: customerOfferId }, 'Your offer is reserved.', event.currentTarget);
 });
 $('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, 'Demo checkout complete.', event.currentTarget));
+$('buy-again').addEventListener('click', (event) => {
+  customerOfferId = current.offer.id;
+  action('claims', { id: customerOfferId, afterClaimId: current.claim.id }, 'Your offer is reserved again.', event.currentTarget);
+});
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
 $('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
 $('lookup-bilt-restaurant').addEventListener('click', async (event) => {

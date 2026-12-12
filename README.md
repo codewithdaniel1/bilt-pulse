@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Open **Nearby offers** in a second window and choose **Nearby** under simulated locations. Launch the offer, reserve it and complete the demo checkout. The merchant dashboard updates automatically.
+Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Open **Nearby offers** in a second window. The customer starts at a simulated location at Bilt HQ, 837 Washington Street. Launch the offer, reserve it and complete the demo checkout. Choose **Buy again** while the offer is live, in range, and has stock. Each purchase has its own receipt. [Bilt HQ announcement](https://esd.ny.gov/esd-media-center/press-releases/governor-hochul-announces-fintech-leader-bilt-expand-new-manhattan)
 
 The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 
@@ -25,7 +25,7 @@ The merchant dashboard shows the café’s GPS coordinates and a link to its map
 
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
-Use **New offer** while another offer is live. **Manage offers** selects the launch to edit, relaunch, end, or delete. Customers can choose among eligible nearby offers and hold one reservation at a time. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
+Use **New offer** while another offer is live. **Active offers** lists the current launches with their prices, remaining quantities, and radii. Choose **Manage** on a launch to edit, relaunch, end, or delete it. Customers can choose among eligible nearby offers and hold one reservation at a time per merchant workspace. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
 
 Choose **Reset demo** below the merchant profile to clear local demo offers, reservations, and transactions and restore the sample inventory for another rehearsal.
 
@@ -45,7 +45,7 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. The customer view loads your Bilt Points balance from Member MCP and has a **Refresh points** button. Click **Find my Bilt benefits** to see dining benefits from the live `get_offers` result alongside the local offer. Pulse highlights any benefit text that names that merchant. Bilt’s benefit terms apply. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard. The demo needs no card details.
 
-If you have a Bilt Card, the total credit limit loads automatically alongside your points. The amount is visible in your signed-in customer view and clears when you disconnect.
+If you have a Bilt Card, the total credit limit loads automatically alongside your points. It is displayed in whole dollars in your signed-in customer view and clears when you disconnect.
 
 In the signed-in customer view, **Look up merchant on Bilt** calls the read-only `get_restaurant_by_name` tool for the selected merchant. Live lookups returned no matching listings for 11th Street Cafe and Catch NYC, so both demo workspaces use public GPS pins and published menus. If Bilt returns a matching name and street address with a GPS pin within 150 meters of the public location, Pulse uses that pin for new and relaunched offers during the current server run. The merchant dashboard shows the GPS source.
 

@@ -66,7 +66,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .nav-item[aria-current="page"] { background: #27354c; border-color: #3a4a63; color: #f5f8ff; }
 .nav-item[aria-current="page"] .nav-icon { color: #abc7ff; }
 .nav-icon { display: grid; flex: 0 0 18px; height: 20px; place-items: center; font-size: 19px; line-height: 1; }
-.store-icon { font-size: 17px; }
+.nav-merchant-logo {
+  display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center;
+  border-radius: 50%; background: #fbf5e8; color: var(--night); overflow: hidden;
+}
+.nav-merchant-logo img { width: 21px; height: 21px; object-fit: contain; }
 .sidebar-footer { margin-top: auto; }
 .sidebar-bottom {
   display: flex; align-items: center; gap: 10px; min-width: 0;
@@ -159,6 +163,13 @@ p { color: var(--muted); font-size: 14px; line-height: 1.55; }
 .offer-picker { display: flex; align-items: end; gap: 12px; padding: 14px; }
 .offer-picker > div { flex: 1; min-width: 0; }
 #merchant-offer-picker { margin-bottom: 16px; }
+.merchant-live-offers { margin-bottom: 16px; padding: 14px 18px; }
+.merchant-live-offers h2 { margin-bottom: 6px; }
+#live-offer-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+#live-offer-list li { padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+#live-offer-list h3 { font-size: 16px; }
+#live-offer-list p { margin: 3px 0 9px; font-size: 13px; }
+#live-offer-list button { min-height: 34px; }
 .merchant-analytics { margin-top: 19px; padding: 18px; }
 .analytics-totals {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
