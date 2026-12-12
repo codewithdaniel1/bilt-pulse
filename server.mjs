@@ -18,6 +18,8 @@ const files = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/coffee.jpg', ['coffee.jpg', 'image/jpeg']],
+  ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
+  ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
 ]);
 
 function numberEnv(env, key, min, max, integer = false) {

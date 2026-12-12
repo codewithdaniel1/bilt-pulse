@@ -89,8 +89,11 @@ function renderMerchant(data) {
   }
   write('stat-status', labels[merchantOffer?.status] ?? 'Ready to launch');
   write('stat-held', merchantOffer?.held ?? 0);
-  write('stat-completed', merchantOffer?.completed ?? 0);
-  write('stat-completed-label', data.mode === 'demo' ? 'Demo completions' : 'Verified checkouts');
+  const reservationDemo = data.mode === 'demo' && data.memberEnabled;
+  const available = merchantOffer?.status === 'live' ? merchantOffer.available : '—';
+  write('stat-completed', reservationDemo ? available : merchantOffer?.completed ?? 0);
+  write('stat-completed-label', reservationDemo ? 'Available' : data.mode === 'demo' ? 'Demo completions' : 'Verified checkouts');
+  write('stat-completed-icon', reservationDemo ? '＋' : '✓');
   show('preview-photo', data.mode === 'demo');
   show('reconcile', data.pendingCheckouts > 0);
   updateDraft();
