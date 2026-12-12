@@ -15,6 +15,8 @@ Open [Bilt Pulse](http://localhost:45454). The default **Local demo** uses Junip
 
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
+The merchant can choose **Edit offer** and **Relaunch offer** to apply revised terms to new reservations. **End offer** closes discovery for the current launch. **Delete offer** removes it from the merchant’s current view. Existing reservations keep their original terms, and completed orders remain in Transactions.
+
 **Use my location** uses foreground browser geolocation. The simulated shop is in New York City. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
 
 The app runs on localhost using Node, SQLite and a plain HTML/CSS/JavaScript frontend. The SQLite file persists offers and reservations, including checkout idempotency keys. Merchant access and Bilt tokens live in the local server session. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.

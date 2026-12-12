@@ -314,10 +314,12 @@ export function createPulseServer(config, services = {}) {
       session.lastAccessAttempt = Date.now();
       if (config.merchantCode && !sameCode(config.merchantCode, input.code)) throw new HttpError(403, 'The merchant access code is incorrect.');
       session.merchant = true;
-    } else if (path === '/api/merchant/publish' || path === '/api/merchant/end') {
+    } else if (['/api/merchant/publish', '/api/merchant/relaunch', '/api/merchant/end', '/api/merchant/delete'].includes(path)) {
       if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
       if (path.endsWith('/publish')) store.publish(input);
-      else store.end(input.id);
+      else if (path.endsWith('/relaunch')) store.publish(input, input.id ?? null);
+      else if (path.endsWith('/end')) store.end(input.id);
+      else store.deleteOffer(input.id);
     } else if (path === '/api/discovery') {
       setLocation(session, input);
     } else if (path === '/api/discovery/stop') {
@@ -378,6 +380,7 @@ export function createPulseServer(config, services = {}) {
       session.lastCheckoutRead = Date.now();
       const { claim, offer } = store.readClaim(input.id, session.customer);
       await updateCheckout(claim, offer);
+      extra = { checkoutStatus: store.readClaim(input.id, session.customer).claim.status };
     } else if (path === '/api/merchant/reconcile' && checkout) {
       if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
       if ((session.lastCheckoutRead ?? 0) > Date.now() - 2500) throw new HttpError(429, 'Wait a moment before checking again.');

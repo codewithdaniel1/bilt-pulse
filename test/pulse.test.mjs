@@ -83,16 +83,61 @@ test('existing completed orders migrate without inventing completion times', (t)
   first.close();
 
   const legacy = new DatabaseSync(path);
-  legacy.exec('ALTER TABLE claims DROP COLUMN completed_at');
+  legacy.exec(`
+    ALTER TABLE claims DROP COLUMN completed_at;
+    ALTER TABLE offers DROP COLUMN discount;
+    ALTER TABLE offers DROP COLUMN deleted_at;
+  `);
   legacy.close();
   const reopened = openStore(path, product, 'demo', () => startTime);
   try {
     assert.deepEqual(reopened.transactions('buyer').map((row) => ({ ...row })), [
       { merchant: product.merchant, item: product.name, amount: 900, completedAt: null },
     ]);
+    assert.equal(reopened.merchantView().discount, 25);
+    assert.equal(reopened.merchantView().minutes, 15);
   } finally {
     reopened.close();
   }
+});
+
+test('relaunch preserves the original price for reservations and allocates remaining inventory', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const first = store.publish(launch);
+  const oldClaim = store.reserve(first, 'first-buyer', site);
+  assert.throws(() => store.publish({ ...launch, quantity: 20 }, first), /Only 19 items remain/);
+  assert.equal(store.merchantView().id, first);
+  const changed = store.publish({ ...launch, discount: 10, minutes: 30 }, first);
+  assert.notEqual(changed, first);
+  assert.equal(store.merchantView().discount, 10);
+  assert.equal(store.merchantView().minutes, 30);
+  assert.throws(() => store.publish(launch, first), /offer changed/i);
+  assert.throws(() => store.reserve(first, 'another-buyer', site), /no longer available/);
+  assert.throws(() => store.reserve(changed, 'first-buyer', site), /existing reservation/);
+  assert.equal(store.customerView('first-buyer', site).offer.price, 900);
+  assert.equal(store.customerView('another-buyer', site).offer.price, 1080);
+  store.completeDemo(oldClaim.id, 'first-buyer');
+  assert.equal(store.transactions('first-buyer')[0].amount, 900);
+});
+
+test('deleting a launch hides it from new customers and keeps existing orders and reservations', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const id = store.publish({ ...launch, quantity: 3 });
+  const past = store.reserve(id, 'past', site);
+  const reserved = store.reserve(id, 'reserved', site);
+  store.completeDemo(past.id, 'past');
+  store.deleteOffer(id);
+  assert.equal(store.merchantView(), null);
+  assert.equal(store.customerView('new', site).offer, null);
+  assert.throws(() => store.reserve(id, 'new', site), /offer has ended/);
+  assert.throws(() => store.publish(launch, id), /offer changed/i);
+  assert.equal(store.customerView('reserved', site).claim.id, reserved.id);
+  store.completeDemo(reserved.id, 'reserved');
+  assert.equal(store.transactions('past').length, 1);
+  assert.equal(store.transactions('reserved').length, 1);
+  assert.ok(store.publish(launch));
 });
 
 test('expired holds release capacity and expired offers reject new claims', (t) => {
@@ -130,10 +175,14 @@ test('a pending stage checkout survives restart and applies completion once', (t
     assert.equal(store.merchantView().held, 1);
     assert.deepEqual(store.transactions('buyer'), []);
     assert.deepEqual(store.startCheckout(hold.id, 'buyer', { orderId: 'new' }), cart);
+    const replacement = store.publish({ ...launch, discount: 10 }, id);
+    assert.equal(store.pendingCheckouts()[0].offer.id, id);
+    store.deleteOffer(replacement);
+    assert.equal(store.pendingCheckouts()[0].claim.id, hold.id);
     store.attachCheckout(hold.id, 'session-a');
     store.finishCheckout(hold.id, 'session-a', 'completed');
     store.finishCheckout(hold.id, 'session-a', 'completed');
-    assert.equal(store.merchantView().completed, 1);
+    assert.equal(store.readClaim(hold.id, 'buyer').offer.completed, 1);
     assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
       { merchant: product.merchant, item: product.name, amount: 900, completedAt: now },
     ]);

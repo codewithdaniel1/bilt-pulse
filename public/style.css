@@ -115,6 +115,8 @@ p { color: var(--muted); font-size: 14px; line-height: 1.55; }
 .button-light:hover:enabled, a.button-light:hover { background: var(--soft); border-color: #a8bbdc; }
 .button-quiet { background: transparent; color: #2e4b77; }
 .button-quiet:hover:enabled, a.button-quiet:hover { background: var(--soft); color: var(--navy); }
+.button-danger { background: #a23f38; color: var(--white); }
+.button-danger:hover:enabled { background: #873129; }
 .preview-link { white-space: nowrap; }
 
 .stats {
@@ -160,6 +162,7 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
 .margin-line.invalid strong { color: inherit; }
 .publish-button { width: 100%; min-height: 45px; justify-content: space-between; }
 .field-note { margin-top: 9px; font-size: 12px; }
+.cancel-edit { margin-top: 6px; }
 
 .preview-panel, .customer-offer { overflow: hidden; border-color: var(--navy); background: var(--navy); color: var(--white); }
 .preview-heading, .discovery-heading, .customer-offer-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -193,6 +196,15 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
 }
 .preview-panel .button-quiet, .customer-offer .button-quiet { color: #e6efff; }
 .preview-panel .button-quiet:hover:enabled, .customer-offer a.button-quiet:hover { background: #2d3d58; color: var(--white); }
+.offer-actions { margin-top: 12px; }
+.preview-panel .delete-offer { color: #ffd9d5; }
+.delete-dialog {
+  width: min(410px, calc(100% - 36px)); padding: 23px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--white); color: var(--ink);
+}
+.delete-dialog::backdrop { background: rgba(16, 23, 36, .62); }
+.delete-dialog p { margin: 8px 0 18px; }
+.delete-dialog .action-row { justify-content: flex-end; }
 .reconcile-button { margin-top: 10px; }
 
 .customer-tools { display: grid; gap: 16px; }
@@ -264,6 +276,11 @@ input:disabled { background: #ecf0f5; color: var(--muted); }
 .feedback {
   margin-bottom: 15px; padding: 10px 13px; border: 1px solid #c9d9f3; border-radius: 8px;
   background: #e7effd; color: #28436d; font-size: 13px;
+}
+.feedback.merchant-feedback {
+  position: fixed; z-index: 3; inset: auto var(--gutter) 16px auto;
+  max-width: min(370px, calc(100vw - 2 * var(--gutter))); margin: 0;
+  box-shadow: 0 6px 20px #162b4d24;
 }
 .feedback[data-error="true"] { border-color: #f1d8cd; background: #fff0eb; color: #783f31; }
 
