@@ -55,6 +55,14 @@
           </form>
 
           <div id="merchant-content" hidden>
+            <section class="panel merchant-location" id="merchant-location" aria-labelledby="location-title" hidden>
+              <div>
+                <h2 id="location-title">Merchant location</h2>
+                <p data-merchant-address></p>
+                <p id="merchant-coordinates" class="merchant-coordinates"></p>
+              </div>
+              <a class="button button-light" id="merchant-map-link" target="_blank" rel="noopener noreferrer">Open in Maps <span aria-hidden="true">↗</span></a>
+            </section>
             <div class="stats" aria-label="Current offer activity">
               <article class="stat"><span class="stat-icon stat-signal" aria-hidden="true">◉</span><div><span>Offer status</span><strong id="stat-status">Ready to launch</strong></div></article>
               <article class="stat"><span class="stat-icon" aria-hidden="true">◷</span><div><span>Reserved</span><strong id="stat-held">0</strong></div></article>
@@ -89,7 +97,7 @@
 
               <article class="panel preview-panel" aria-labelledby="preview-title">
                 <div class="preview-heading"><h2 id="preview-title">Offer preview</h2><span class="pill" id="preview-status">Draft</span></div>
-                <div class="product-photo cafe-brand" id="preview-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span>327 W 11th St · West Village</span></div>
+                <div class="product-photo cafe-brand" id="preview-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span data-merchant-address></span></div>
                 <div class="preview-content">
                   <p class="merchant-caption" data-merchant>11th Street Cafe</p>
                   <h3 id="preview-name"></h3>
@@ -147,7 +155,7 @@
               </section>
 
               <article class="panel customer-offer" id="customer-offer" hidden>
-                <div class="product-photo customer-photo cafe-brand" id="customer-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span>327 W 11th St · West Village</span></div>
+                <div class="product-photo customer-photo cafe-brand" id="customer-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span data-merchant-address></span></div>
                 <div class="customer-offer-content">
                   <div class="customer-offer-heading">
                     <p class="merchant-caption" id="customer-merchant"></p>

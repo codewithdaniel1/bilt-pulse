@@ -20,6 +20,9 @@ const site = { lat: product.lat, lng: product.lng, radius: 0.5, accuracy: 10, up
 
 test('the cafe menu controls prices, selected items and per-item inventory', (t) => {
   const cafe = readConfig({});
+  assert.equal(cafe.merchantLocation.address, '327 W 11th St, New York, NY 10014');
+  assert.equal(cafe.product.lat, cafe.merchantLocation.lat);
+  assert.equal(cafe.product.lng, cafe.merchantLocation.lng);
   const coffee = cafe.menu.find((item) => item.name === 'House Coffee - 8oz');
   assert.equal(cafe.product.merchant, '11th Street Cafe');
   assert.equal(coffee.price, 390);

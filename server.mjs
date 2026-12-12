@@ -6,9 +6,11 @@ import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
 import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
+import { merchantLocations } from './lib/merchant-locations.mjs';
 
+const cafeLocation = merchantLocations['11th-street-cafe'];
 const demoMenu = cafeItems.map((item) => ({
-  ...item, merchant: '11th Street Cafe', lat: 40.7357905, lng: -74.0075879,
+  ...item, merchant: cafeLocation.name, lat: cafeLocation.lat, lng: cafeLocation.lng,
   cost: Math.round(item.price * 0.4), minimumContribution: Math.round(item.price * 0.15),
   inventory: 20, maxDiscount: 40,
 }));
@@ -47,7 +49,7 @@ export function readConfig(env) {
     mode, origin, database: env.PULSE_DB_PATH ?? (mode === 'demo' ? 'data/11th-street-cafe.sqlite' : 'data/pulse.sqlite'),
     memberEnabled: mode === 'staging' || env.BILT_MEMBER_ENABLED === '1',
   };
-  if (mode === 'demo') return { ...common, product: demoMenu[0], menu: demoMenu, merchantCode: null };
+  if (mode === 'demo') return { ...common, product: demoMenu[0], menu: demoMenu, merchantLocation: cafeLocation, merchantCode: null };
   const config = {
     ...common,
     merchantCode: requireEnv(env, 'MERCHANT_ACCESS_CODE'),
@@ -178,6 +180,7 @@ export function createPulseServer(config, services = {}) {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
       demoResetVersion: mode === 'demo' ? demoResetVersion : null,
       sessionExpiresAt: session.expires,
+      merchantLocation: config.merchantLocation ?? null,
       product: {
         name: product.name, merchant: product.merchant, price: product.price,
         inventory: product.inventory, maxDiscount: product.maxDiscount,

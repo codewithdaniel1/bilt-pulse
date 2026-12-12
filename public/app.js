@@ -159,6 +159,12 @@ function renderMerchant(data) {
   write('stat-completed', merchantOffer?.completed ?? 0);
   write('stat-completed-label', data.mode === 'demo' ? 'Demo checkouts' : 'Verified test checkouts');
   show('preview-photo', data.mode === 'demo');
+  show('merchant-location', Boolean(data.merchantLocation));
+  if (data.merchantLocation) {
+    const { lat, lng, mapUrl } = data.merchantLocation;
+    write('merchant-coordinates', `Latitude ${lat} · Longitude ${lng}`);
+    $('merchant-map-link').href = mapUrl;
+  }
   show('reconcile', data.pendingCheckouts > 0);
   updateDraft();
 }
@@ -410,6 +416,7 @@ function render(data, announce = false) {
     : data.memberEnabled ? 'Test checkout demo' : 'Local demo workspace');
   show('workspace-logo', data.mode === 'demo');
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
+  document.querySelectorAll('[data-merchant-address]').forEach((element) => { element.textContent = data.merchantLocation?.address ?? ''; });
   document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
   show(view, true);
   show('reset-demo', view === 'merchant' && data.mode === 'demo' && data.merchantAccess);
