@@ -306,8 +306,8 @@ function OfferCarousel({ rows, onOpen }: { rows: CarouselRow[]; onOpen: (id: str
     setIndex((i) => i + (dir < 0 ? 1 : -1));
   };
   return (
-    <div className="absolute top-4 right-4 left-4 z-30 sm:left-auto sm:w-[420px]" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-      <div className="relative h-[420px]">
+    <div className="absolute top-4 right-4 left-4 z-30 sm:left-auto sm:w-[500px]" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      <div className="relative h-[540px] max-h-[calc(100dvh-10rem)]">
         {n > 1 && (
           <div className="absolute inset-0 translate-y-3 scale-[0.95] overflow-hidden rounded-2xl bg-paper opacity-80 shadow-lift ring-1 ring-rule" aria-hidden>
             <CardFace row={next} />
@@ -370,9 +370,9 @@ function CardFace({ row, position, total }: { row: CarouselRow; position?: numbe
   const left = Math.max(0, Math.ceil((row.expires - Date.now()) / 60000));
   return (
     <div className="pointer-events-none flex h-full flex-col">
-      {hasPhoto(row.id) ? <Photo id={row.id} alt={row.headline} className="h-56 w-full shrink-0" />
-        : <div className="grid h-56 shrink-0 place-items-center bg-mist">{row.server?.logo && <span className="size-24 rounded-xl bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${row.server.logo})` }} />}</div>}
-      <div className="flex flex-1 flex-col p-5">
+      {hasPhoto(row.id) ? <Photo id={row.id} alt={row.headline} className="h-[300px] w-full shrink-0" />
+        : <div className="grid h-[300px] shrink-0 place-items-center bg-mist">{row.server?.logo && <span className="size-24 rounded-xl bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${row.server.logo})` }} />}</div>}
+      <div className="flex flex-1 flex-col p-6">
         <div className="flex items-center justify-between text-[12px] text-slate">
           {total !== undefined && position !== undefined ? (
             <span className="flex items-center gap-1">
@@ -381,12 +381,12 @@ function CardFace({ row, position, total }: { row: CarouselRow; position?: numbe
           ) : <span />}
           <span className="tnum">{left} min left</span>
         </div>
-        <p className="mt-2 truncate text-[24px] font-bold tracking-[-0.03em] text-ink">{row.merchant}</p>
-        <p className="truncate text-[15px] text-graphite">{row.headline}</p>
+        <p className="mt-3 truncate text-[30px] leading-tight font-bold tracking-[-0.03em] text-ink">{row.merchant}</p>
+        <p className="mt-0.5 truncate text-[16px] text-graphite">{row.headline}</p>
         <div className="mt-auto flex items-baseline gap-3 text-[13px] tnum">
-          <span className="text-[30px] leading-none font-bold tracking-[-0.03em] text-ink">{row.discount}% off</span>
-          <span className="text-slate">from {money(row.fromPrice)}</span>
-          <span className="ml-auto text-slate">{mins(row.walk.seconds)} min walk</span>
+          <span className="text-[40px] leading-none font-bold tracking-[-0.035em] text-ink">{row.discount}% off</span>
+          <span className="text-[14px] text-slate">from {money(row.fromPrice)}</span>
+          <span className="ml-auto text-[14px] text-slate">{mins(row.walk.seconds)} min walk</span>
         </div>
       </div>
     </div>
