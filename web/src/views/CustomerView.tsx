@@ -24,7 +24,7 @@ import { cancelReservation, discounted, pay, reserve, useWorkspace } from '@/lib
 import { notify } from '@/lib/toast';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
-import { milesLabel } from '@/views/MerchantView';
+import { cleanName, milesLabel } from '@/views/MerchantView';
 
 const icons: Record<Category, LucideIcon> = { Coffee, Bakery: Croissant, Lunch: UtensilsCrossed, Drinks: Wine, Dessert: IceCreamCone, Grocery: Apple };
 const categories = Object.keys(icons) as Category[];
@@ -83,12 +83,12 @@ export function CustomerView() {
       if (!offers.length) continue;
       const discount = Math.max(...offers.map((o) => o.discount));
       list.push({
-        id: `server:${id}`, merchant: location.name, headline: offers.length === 1 ? offers[0].name : `${offers.length} items on offer`,
+        id: `server:${id}`, merchant: location.name, headline: offers.length === 1 ? cleanName(offers[0].name) : `${offers.length} items on offer`,
         category: shopCategory[id] ?? 'Lunch', address: location.address, lat: location.lat, lng: location.lng, position: toScene(location.lat, location.lng),
         discount, fromPrice: Math.min(...offers.map((o) => o.price)),
         available: offers.reduce((sum, o) => sum + o.available, 0), quantity: offers.reduce((sum, o) => sum + o.quantity, 0),
         expires: Math.max(...offers.map((o) => o.expires)),
-        menu: offers.map((o) => ({ name: o.name, price: o.original, deal: true, offerId: o.id, sale: o.price })), rating: 0,
+        menu: offers.map((o) => ({ name: cleanName(o.name), price: o.original, deal: true, offerId: o.id, sale: o.price })), rating: 0,
         server: { merchantId: id, logo: location.logo, mapUrl: location.mapUrl, gpsSource: location.gpsSource },
       });
     }
@@ -403,7 +403,7 @@ function pickupFor(row: Row, state: ServerState | null, reservations: { id: stri
     const claim = state.claim;
     const offer = state.customerOffers.find((o) => row.menu.some((m) => m.offerId === o.id));
     return {
-      item: offer?.name ?? 'Your item', price: offer?.price ?? row.fromPrice, expires: claim.expires, staging: state.mode !== 'demo',
+      item: offer ? cleanName(offer.name) : 'Your item', price: offer?.price ?? row.fromPrice, expires: claim.expires, staging: state.mode !== 'demo',
       confirm: async () => {
         const merchantId = row.server!.merchantId;
         if (state.mode === 'demo') await act('claims/demo-complete', { id: claim.id }, merchantId);
