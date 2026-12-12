@@ -107,6 +107,13 @@ test('Bilt member auth binds the exact callback with PKCE and state', () => {
   assert.notEqual(start.searchParams.get('code_challenge'), session.oauth.verifier);
 });
 
+test('live Member MCP can be checked independently of the staging Checkout configuration', () => {
+  assert.equal(readConfig({}).memberEnabled, false);
+  const config = readConfig({ BILT_MEMBER_ENABLED: '1' });
+  assert.equal(config.mode, 'demo');
+  assert.equal(config.memberEnabled, true);
+});
+
 test('staging checkout sends the same reservation idempotency key and reads status server-side', async () => {
   const seen = [];
   const id = '32ec6e10-1048-4a52-8a1a-f99f4749399f';
@@ -125,4 +132,24 @@ test('staging checkout sends the same reservation idempotency key and reads stat
   assert.equal((await client.status(id)).status, 'COMPLETED');
   assert.match(seen[2].url, /staging\.partnerapi\.biltrewards\.com\/partner\/checkout/);
   assert.equal(seen.length, 3);
+});
+
+test('the staging diagnostic reads an order without opening a session', async () => {
+  const methods = [];
+  const client = createCheckoutClient({ clientId: 'fixture', secret: 'fixture' }, async (url, request) => {
+    methods.push(request.method ?? 'GET');
+    if (url.endsWith('/token')) return Response.json({ access_token: 'fixture', expires_in: 300 });
+    assert.equal(new URL(url).searchParams.get('orderId'), 'probe');
+    return Response.json({ data: { orderId: 'probe', sessions: [] } });
+  });
+  assert.deepEqual(await client.forOrder('probe'), []);
+  assert.deepEqual(methods, ['POST', 'GET']);
+});
+
+test('Checkout authentication errors retain the provider code and omit the response description', async () => {
+  const client = createCheckoutClient({ clientId: 'fixture', secret: 'fixture' }, async () =>
+    Response.json({ error: 'unauthorized_client', error_description: 'private detail' }, { status: 401 }));
+  await assert.rejects(client.forOrder('probe'), {
+    message: 'Bilt Checkout staging OAuth returned HTTP 401 (unauthorized_client).',
+  });
 });

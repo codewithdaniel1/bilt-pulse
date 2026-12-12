@@ -6,7 +6,8 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "check:checkout": "node --env-file-if-exists=.env scripts/check-checkout.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.30.0"

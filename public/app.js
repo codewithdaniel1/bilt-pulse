@@ -95,14 +95,17 @@ function renderMerchant(data) {
 }
 
 function renderCustomer(data) {
-  const { discovery, offer, claim, distance, mode, memberConnected, memberChecked } = data;
+  const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked } = data;
   if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
   const discoveryLabel = { gps: 'Location on', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
   setPill('discovery-status', discoveryLabel ?? 'Off', Boolean(discovery));
   write('use-location', discovery?.source === 'gps' ? 'Refresh location' : 'Use my location');
   show('stop-location', Boolean(discovery));
   show('demo-tools', mode === 'demo');
-  show('member-panel', mode === 'staging' && Boolean(offer || memberConnected));
+  show('member-panel', memberEnabled);
+  write('member-instructions', mode === 'demo'
+    ? 'Sign in to check your Bilt offers live. Checkout in this workspace is simulated.'
+    : 'Review your existing Bilt offers before continuing to staging checkout.');
   show('connect-bilt', !memberConnected);
   show('check-bilt', memberConnected);
   show('disconnect-bilt', memberConnected);
@@ -153,7 +156,9 @@ function renderCustomer(data) {
 function render(data, announce = false) {
   const previousOffer = current?.offer?.id;
   current = data;
-  $('environment').lastChild.nodeValue = data.mode === 'demo' ? ' Local demo' : ' Bilt staging';
+  const environment = data.mode === 'staging' ? 'Bilt staging'
+    : data.memberEnabled ? 'Live Member MCP · Simulated checkout' : 'Local demo';
+  $('environment').lastChild.nodeValue = ` ${environment}`;
   write('workspace-detail', data.mode === 'demo' ? 'Local demo workspace' : 'Staging workspace');
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
