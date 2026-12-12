@@ -10,7 +10,7 @@ import { buildTile, tileOrder } from './buildCity';
 import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
 
-export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; active?: boolean; muted?: boolean };
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; active?: boolean; muted?: boolean };
 
 type Props = {
   ringCenter: [number, number];
@@ -26,6 +26,12 @@ type Props = {
   markers?: MapMarker[];
   onSelect?: (id: string) => void;
   route?: [number, number][] | null;
+  /** Walking minutes to every street point (from walkMinutesFrom); shades streets in 5-minute bands. */
+  walkTimes?: Float32Array[] | null;
+  /** Dot quiet stretches inside the circle. */
+  deadSpots?: boolean;
+  /** Pulse customers to draw as dots, in scene coordinates. */
+  customers?: [number, number][];
   className?: string;
   children?: ReactNode;
 };
@@ -91,21 +97,24 @@ function Buildings() {
 }
 
 /** Street ribbons from the DOT demand layer. Width and brightness follow demand x hour when traffic is on. */
-function Streets({ level, heat }: { level: number; heat: boolean }) {
-  const geometry = useMemo(() => {
+function Streets({ level, heat, walkTimes, deadSpots }: { level: number; heat: boolean; walkTimes?: Float32Array[] | null; deadSpots?: boolean }) {
+  const { geometry, refs } = useMemo(() => {
     let segments = 0;
     for (const street of streets) segments += street.points.length / 2 - 1;
     const position = new Float32Array(segments * 4 * 3), offset = new Float32Array(segments * 4 * 2), weight = new Float32Array(segments * 4);
     const index = new Uint32Array(segments * 6);
+    const refs = new Uint32Array(segments * 4 * 2); // street, point for each vertex
     let v = 0, i = 0;
-    for (const street of streets) {
+    for (let si = 0; si < streets.length; si++) {
+      const street = streets[si];
       const p = street.points;
       for (let k = 2; k < p.length; k += 2) {
         const ax = p[k - 2], az = p[k - 1], bx = p[k], bz = p[k + 1];
         const length = Math.hypot(bx - ax, bz - az) || 1;
         const ox = -(bz - az) / length, oz = (bx - ax) / length;
         const base = v;
-        for (const [x, z, side] of [[ax, az, 1], [ax, az, -1], [bx, bz, -1], [bx, bz, 1]]) {
+        for (const [x, z, side, end] of [[ax, az, 1, 0], [ax, az, -1, 0], [bx, bz, -1, 1], [bx, bz, 1, 1]]) {
+          refs[v * 2] = si; refs[v * 2 + 1] = k / 2 - 1 + end;
           position.set([x, 0.4, z], v * 3);
           offset.set([ox * side, oz * side], v * 2);
           weight[v] = street.weight;
@@ -119,35 +128,57 @@ function Streets({ level, heat }: { level: number; heat: boolean }) {
     g.setAttribute('position', new BufferAttribute(position, 3));
     g.setAttribute('offset', new BufferAttribute(offset, 2));
     g.setAttribute('weight', new BufferAttribute(weight, 1));
+    g.setAttribute('minutes', new BufferAttribute(new Float32Array(segments * 4).fill(99), 1));
     g.setIndex(new BufferAttribute(index, 1));
     g.computeBoundingSphere();
-    return g;
+    return { geometry: g, refs };
   }, []);
+  useEffect(() => {
+    if (!walkTimes) return;
+    const attribute = geometry.getAttribute('minutes') as BufferAttribute;
+    const out = attribute.array as Float32Array;
+    for (let v = 0; v < out.length; v++) out[v] = walkTimes[refs[v * 2]]?.[refs[v * 2 + 1]] ?? 99;
+    attribute.needsUpdate = true;
+  }, [walkTimes, geometry, refs]);
   const material = useMemo(() => new ShaderMaterial({
-    uniforms: { ...uniformsShared, uLevel: { value: level }, uHeat: { value: heat ? 1 : 0 } },
+    uniforms: { ...uniformsShared, uLevel: { value: level }, uHeat: { value: heat ? 1 : 0 }, uIso: { value: 0 }, uDead: { value: 0 } },
     transparent: true, depthWrite: false, side: DoubleSide,
     vertexShader: /* glsl */ `
-      attribute vec2 offset; attribute float weight;
-      uniform float uLevel; uniform float uHeat;
-      varying float vWeight; varying vec2 vXZ;
+      attribute vec2 offset; attribute float weight; attribute float minutes;
+      uniform float uLevel; uniform float uHeat; uniform float uIso;
+      varying float vWeight; varying vec2 vXZ; varying float vMinutes;
       void main() {
         float flow = weight * uLevel;
-        float width = mix(1.8, 1.6 + 5.0 * flow * flow + 1.5 * flow, uHeat);
+        float width = mix(mix(1.8, 1.6 + 5.0 * flow * flow + 1.5 * flow, uHeat), 3.2, uIso);
+        vMinutes = minutes;
         vec3 p = position + vec3(offset.x, 0.0, offset.y) * width;
         vWeight = flow; vXZ = p.xz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec2 uCenter; uniform float uRadius; uniform float uHeat;
-      varying float vWeight; varying vec2 vXZ;
+      uniform vec2 uCenter; uniform float uRadius; uniform float uHeat; uniform float uIso; uniform float uDead;
+      varying float vWeight; varying vec2 vXZ; varying float vMinutes;
       void main() {
         float inside = smoothstep(uRadius + 4.0, uRadius - 4.0, length(vXZ - uCenter));
+        if (uIso > 0.5) {
+          // 5-minute walking bands from the shop: darkest is closest.
+          float band = clamp(floor(vMinutes / 5.0), 0.0, 4.0);
+          float shade = band * 0.17;
+          float a = mix(0.18, 0.85, inside) * (vMinutes > 60.0 ? 0.0 : 1.0);
+          if (uDead > 0.5 && inside > 0.5 && vWeight < 0.12 && fract((vXZ.x + vXZ.y) * 0.09) > 0.5) discard;
+          gl_FragColor = vec4(vec3(shade), a);
+          return;
+        }
+        if (uDead > 0.5 && inside > 0.5 && vWeight < 0.12 && fract((vXZ.x + vXZ.y) * 0.09) > 0.5) discard;
         float alpha = mix(0.12, 0.05 + 0.45 * vWeight, uHeat) * mix(0.4, 1.0, inside);
         alpha *= smoothstep(${REACH.toFixed(1)}, ${(REACH * 0.55).toFixed(1)}, length(vXZ));
         gl_FragColor = vec4(vec3(0.0), alpha);
       }`,
   }), []);
-  useEffect(() => { material.uniforms.uLevel.value = level; material.uniforms.uHeat.value = heat ? 1 : 0; }, [level, heat, material]);
+  useEffect(() => {
+    material.uniforms.uLevel.value = level; material.uniforms.uHeat.value = heat ? 1 : 0;
+    material.uniforms.uIso.value = walkTimes ? 1 : 0; material.uniforms.uDead.value = deadSpots ? 1 : 0;
+  }, [level, heat, walkTimes, deadSpots, material]);
   return <mesh geometry={geometry} material={material} frustumCulled={false} />;
 }
 
@@ -202,6 +233,32 @@ function People({ level, center, radius, onCount }: { level: number; center: [nu
       <circleGeometry args={[2.4, 10]} />
       <meshBasicMaterial color="#000000" transparent opacity={0.75} />
     </instancedMesh>
+  );
+}
+
+/** Pulse customers: small ink dots with a paper rim, drawn over the city. */
+function Customers({ points }: { points: [number, number][] }) {
+  const outer = useRef<InstancedMesh>(null);
+  const inner = useRef<InstancedMesh>(null);
+  useEffect(() => {
+    const m = new Matrix4();
+    points.forEach(([x, z], i) => {
+      m.makeTranslation(x, 2.5, z);
+      outer.current?.setMatrixAt(i, m);
+      inner.current?.setMatrixAt(i, m);
+    });
+    if (outer.current) { outer.current.count = points.length; outer.current.instanceMatrix.needsUpdate = true; }
+    if (inner.current) { inner.current.count = points.length; inner.current.instanceMatrix.needsUpdate = true; }
+  }, [points]);
+  return (
+    <>
+      <instancedMesh ref={outer} args={[undefined, undefined, 256]} frustumCulled={false} renderOrder={11}>
+        <circleGeometry args={[9, 20]} onUpdate={(g) => g.rotateX(-Math.PI / 2)} /><meshBasicMaterial color="#ffffff" depthTest={false} />
+      </instancedMesh>
+      <instancedMesh ref={inner} args={[undefined, undefined, 256]} frustumCulled={false} renderOrder={12}>
+        <circleGeometry args={[6, 20]} onUpdate={(g) => g.rotateX(-Math.PI / 2)} /><meshBasicMaterial color="#000000" depthTest={false} />
+      </instancedMesh>
+    </>
   );
 }
 
@@ -367,6 +424,7 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
               className={`-translate-y-[calc(100%+8px)] rounded-[4px] px-2 py-1 text-[12px] leading-none font-semibold whitespace-nowrap transition-[transform,background-color,color,opacity] duration-200 tnum ${marker.active ? 'scale-110 bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
             >
+              {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px] grayscale" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
             </button>
           </Html>
@@ -441,7 +499,7 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, className, children,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, className, children,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const level = traffic ? intensity(traffic.day, traffic.hour) : people ? intensity(people.day, people.hour) : 0.5;
@@ -459,15 +517,16 @@ export function CityMap({
         aria-label="Neighborhood map"
       >
         <Suspense fallback={null}>
-          <Rig focus={you ?? [0, 0]} radius={radius} controls={controls} />
+          <Rig focus={you ?? ringCenter} radius={radius} controls={controls} />
           <Buildings />
-          <Streets level={level} heat={Boolean(traffic)} />
+          <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />
+          {customers && customers.length > 0 && <Customers points={customers} />}
           {people && <People level={level} center={ringCenter} radius={radius} onCount={people.onCount} />}
           <RadiusRing
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
           />
-          {shopLabel && <Shop label={shopLabel} />}
+          {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
           {you && <You position={you} />}
           {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
           {markers && <Markers markers={markers} onSelect={onSelect} />}
@@ -481,4 +540,3 @@ export function CityMap({
     </div>
   );
 }
-

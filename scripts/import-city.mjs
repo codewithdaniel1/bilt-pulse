@@ -8,7 +8,7 @@ const dao = process.argv[2] ?? '/home/czr/projects/TETR/DAO';
 const source = join(dao, 'web/public/data');
 const out = new URL('../web/src/data/city/', import.meta.url);
 const shop = { lat: Number(process.env.MERCHANT_LAT ?? 40.73061), lng: Number(process.env.MERCHANT_LNG ?? -73.99118) };
-const reach = 2100; // metres: the 1 mi offer radius plus a margin of street context
+const reach = Number(process.env.CITY_REACH ?? 2300); // metres: the 1 mi offer radius, a second shop nearby, and street context
 
 // Store each ring as its first point plus differences: far fewer digits in the bundle.
 const delta = (ring) => ring.map((v, i) => (i < 2 ? v : v - ring[i - 2]));
