@@ -13,7 +13,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   let sent;
 
   function send(force = false) {
-    if (!context || !panel.open) return;
+    if (!context) return;
     const { data, radius, editable, live } = context;
     const merchant = data.merchantLocation;
     if (!merchant && !directory?.area) return;
@@ -53,7 +53,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   }
 
   function refresh() {
-    if (!context || !panel.open || document.hidden) return;
+    if (!context || document.hidden) return;
     const { data } = context;
     const key = data.memberConnected ? data.memberRevision ?? 'connected' : data.memberEnabled ? 'disconnected' : 'disabled';
     if (request?.key === key && (request.pending || request.next > Date.now())) return;
@@ -82,7 +82,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   }
 
   function showMap() {
-    if (!context || !panel.open) return;
+    if (!context) return;
     if (merchantView) {
       renderStatus();
       frame.hidden = !context.data.merchantLocation;
@@ -93,7 +93,6 @@ export function mountNeighborhood(view, onRadiusChange) {
     send();
   }
 
-  panel.addEventListener('toggle', showMap);
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
     if (event.data?.type === 'pulse:map-ready') send(true);

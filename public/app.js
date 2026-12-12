@@ -47,7 +47,6 @@ function feedback(message, error = false) {
   clearTimeout(feedbackTimeout);
   write('feedback', message);
   $('feedback').dataset.error = error;
-  $('feedback').classList.toggle('merchant-feedback', view === 'merchant');
   show('feedback', Boolean(message));
   if (view === 'merchant' && message && !error) {
     feedbackTimeout = setTimeout(() => feedback(''), 6500);
@@ -197,6 +196,8 @@ function copyOfferToDraft(offer) {
 
 function renderMerchant(data) {
   show('merchant-content', data.merchantAccess);
+  show('merchant-neighborhood', data.merchantAccess);
+  show('merchant-map-jump', data.merchantAccess);
   show('access', !data.merchantAccess && data.merchantNeedsCode);
   if (!data.merchantAccess) return;
   const { product, merchantOffers } = data;
@@ -601,38 +602,26 @@ function workspaceUrl(page, merchantId) {
 function renderWorkspace(data) {
   const customer = view === 'customer';
   const merchant = data.product.merchant;
-  const label = customer ? 'Customer' : merchant;
-  write('workspace-name', label);
-  $('workspace-switcher').querySelector('summary').setAttribute('aria-label', `Switch workspace. Current workspace: ${label}`);
-  write('workspace-initial', customer ? 'C' : merchant[0]);
-  write('workspace-detail', customer ? `Viewing ${merchant} offers`
-    : data.mode === 'staging' ? 'Staging workspace'
-      : data.memberEnabled ? 'Test checkout demo' : 'Local demo workspace');
   const logo = data.merchantLocation?.logo;
   if (logo) {
     document.querySelectorAll('[data-merchant-logo]').forEach((image) => {
       if (image.getAttribute('src') !== logo) image.src = logo;
     });
   }
-  show('workspace-logo', !customer && Boolean(logo));
+  show('merchant-mark', Boolean(logo));
   const merchantId = data.merchants?.length > 1 ? data.merchantId : null;
   const customerUrl = workspaceUrl('customer', merchantId);
   document.querySelector('[data-view="customer"]').href = customerUrl;
   document.querySelector('.preview-link').href = customerUrl;
-  write('customer-subtitle', `Limited-time offers from ${merchant}.`);
-  show('workspace-switcher', true);
-  const options = $('workspace-options');
-  if (options.childElementCount) return;
-  const navLinks = [];
-  for (const { id, name, logo } of data.merchants) {
+  write('customer-subtitle', `Limited-time offers from ${merchant}`);
+  const nav = $('merchant-nav-links');
+  if (nav.dataset.loaded) return;
+  nav.replaceChildren(...data.merchants.map(({ id, name, logo }) => {
     const link = document.createElement('a');
     link.href = workspaceUrl('merchant', data.merchants.length > 1 ? id : null);
-    link.textContent = name;
+    link.className = 'nav-item';
+    link.dataset.view = 'merchant';
     if (!customer && id === data.merchantId) link.setAttribute('aria-current', 'page');
-    options.append(link);
-    const navLink = link.cloneNode(true);
-    navLink.className = 'nav-item';
-    navLink.dataset.view = 'merchant';
     const icon = document.createElement('span');
     icon.className = 'nav-merchant-logo';
     icon.setAttribute('aria-hidden', 'true');
@@ -644,15 +633,10 @@ function renderWorkspace(data) {
     } else {
       icon.textContent = name[0];
     }
-    navLink.prepend(icon);
-    navLinks.push(navLink);
-  }
-  $('merchant-nav-links').replaceChildren(...navLinks);
-  const link = document.createElement('a');
-  link.href = customerUrl;
-  link.textContent = 'Customer';
-  if (customer) link.setAttribute('aria-current', 'page');
-  options.append(link);
+    link.append(icon, name);
+    return link;
+  }));
+  nav.dataset.loaded = 'true';
 }
 
 function render(data, announce = false) {
@@ -671,6 +655,7 @@ function render(data, announce = false) {
   const environment = data.mode === 'staging' ? 'Bilt staging · Test only'
     : data.memberEnabled ? 'Live Member MCP' : 'Local demo';
   $('environment').lastChild.nodeValue = ` ${environment}`;
+  show('environment', true);
   renderWorkspace(data);
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-address]').forEach((element) => { element.textContent = data.merchantLocation?.address ?? ''; });
@@ -800,8 +785,6 @@ function selectedFixture(source) {
 document.querySelectorAll('[data-view]').forEach((item) => {
   if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
 });
-if (view === 'customer') write('breadcrumb', 'Customer discovery');
-
 $('access').addEventListener('submit', (event) => {
   event.preventDefault();
   action('merchant/access', { code: $('merchant-code').value }, '', event.submitter)

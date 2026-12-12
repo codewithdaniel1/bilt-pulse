@@ -11,7 +11,7 @@ npm install
 BILT_MEMBER_ENABLED=1 npm start
 ```
 
-Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Open **Nearby offers** in a second window. The customer starts at a simulated location at Bilt HQ, 837 Washington Street. Launch the offer, reserve it and complete the demo checkout. Choose **Buy again** while the offer is live, in range, and has stock. Each purchase has its own receipt. [Bilt HQ announcement](https://esd.ny.gov/esd-media-center/press-releases/governor-hochul-announces-fintech-leader-bilt-expand-new-manhattan)
+Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Select **Customer** from the top navigation or use **Open customer view** to keep both views open for the demo. On phones, **View map** jumps to the map. The customer starts at a simulated location at Bilt HQ, 837 Washington Street. Launch the offer, reserve it and complete the demo checkout. Choose **Buy again** while the offer is live, in range, and has stock. Each purchase has its own receipt. [Bilt HQ announcement](https://esd.ny.gov/esd-media-center/press-releases/governor-hochul-announces-fintech-leader-bilt-expand-new-manhattan)
 
 The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 

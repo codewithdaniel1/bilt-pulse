@@ -3,315 +3,314 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101724">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Launch and discover time-sensitive neighborhood offers.">
   <title>Bilt Pulse</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <div class="shell">
-    <aside class="sidebar">
-      <a href="/" class="wordmark" aria-label="Bilt Pulse home">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span>Bilt <strong>Pulse</strong></span>
-      </a>
-      <nav aria-label="Workspace">
-        <div id="merchant-nav-links">
-          <a href="/?view=merchant" data-view="merchant" class="nav-item">
-            <span aria-hidden="true" class="nav-merchant-logo"><img src="/cafe-logo.png" alt=""></span>
-            <span>11th Street Cafe</span>
-          </a>
-        </div>
-        <a href="/?view=customer" data-view="customer" class="nav-item">
-          <span aria-hidden="true" class="nav-icon">⌖</span> Customer
+  <header class="topbar">
+    <a href="/" class="wordmark" aria-label="Bilt Pulse home">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.2" fill="currentColor"/>
+        <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".45"/>
+      </svg>
+      <span>Bilt Pulse</span>
+    </a>
+    <nav class="workspace-nav" aria-label="Workspace">
+      <div id="merchant-nav-links">
+        <a href="/?view=merchant" data-view="merchant" class="nav-item">
+          <span aria-hidden="true" class="nav-merchant-logo"><img src="/cafe-logo.png" alt=""></span>
+          <span>11th Street Cafe</span>
         </a>
-      </nav>
-      <div class="sidebar-footer">
-        <details class="workspace-switcher" id="workspace-switcher" hidden>
-          <summary class="sidebar-bottom" aria-label="Switch workspace">
-            <span class="workspace-avatar" aria-hidden="true"><span id="workspace-initial">11</span><img data-merchant-logo id="workspace-logo" src="/cafe-logo.png" alt="" hidden></span>
-            <span class="workspace-label"><strong id="workspace-name">11th Street Cafe</strong><small id="workspace-detail">Local demo workspace</small></span>
-            <span class="workspace-chevron" aria-hidden="true">⌄</span>
-          </summary>
-          <div class="workspace-options" id="workspace-options"></div>
-        </details>
-        <button class="button sidebar-reset" type="button" id="reset-demo" hidden><span aria-hidden="true">↺</span> Reset demo</button>
       </div>
-    </aside>
+      <a href="/?view=customer" data-view="customer" class="nav-item">Customer</a>
+    </nav>
+    <div class="topbar-tools">
+      <span class="environment" id="environment" hidden><i></i> Local demo</span>
+      <button class="button button-light" type="button" id="reset-demo" hidden><span aria-hidden="true">↺</span> Reset demo</button>
+    </div>
+  </header>
 
-    <div class="page">
-      <header class="topbar">
-        <span class="breadcrumb" id="breadcrumb">Dashboard</span>
-        <span class="environment" id="environment"><i></i> Local demo</span>
-      </header>
-      <main>
-        <div id="feedback" class="feedback" role="status" hidden></div>
-        <template id="neighborhood-template">
-          <details class="panel neighborhood-panel" open>
-            <summary>Neighborhood map</summary>
-            <p class="map-status" role="status"></p>
-            <iframe title="Interactive Chelsea Market neighborhood map" loading="lazy"></iframe>
-          </details>
-        </template>
+  <main>
+    <div id="feedback" class="feedback" role="status" hidden></div>
+    <template id="neighborhood-template">
+      <section class="panel neighborhood-panel" aria-label="Neighborhood map">
+        <h2>Neighborhood map</h2>
+        <p class="map-status" role="status"></p>
+        <iframe title="Interactive Chelsea Market neighborhood map" loading="lazy"></iframe>
+      </section>
+    </template>
 
-        <section id="merchant" aria-labelledby="merchant-title" hidden>
-          <div class="page-heading">
-            <div><h1 id="merchant-title" data-merchant>11th Street Cafe</h1><p>Send a timely offer to customers near your shop.</p></div>
-            <a class="button button-light preview-link" href="/?view=customer" target="_blank" rel="noopener">Open customer view <span aria-hidden="true">↗</span></a>
+    <section class="workspace" id="merchant" aria-labelledby="merchant-title" hidden>
+      <div class="workspace-pane">
+        <div class="page-heading">
+          <div class="merchant-identity">
+            <img class="merchant-mark" id="merchant-mark" data-merchant-logo src="/cafe-logo.png" alt="" hidden>
+            <div>
+              <h1 id="merchant-title" data-merchant>11th Street Cafe</h1>
+              <p data-merchant-address></p>
+            </div>
           </div>
-
-          <form id="access" class="panel access-panel" hidden>
-            <h2>Workspace access</h2>
-            <label for="merchant-code">Workspace access code</label>
-            <input id="merchant-code" name="code" type="password" required autocomplete="current-password">
-            <button class="button button-primary">Open dashboard</button>
-          </form>
-
-          <div id="merchant-content" hidden>
-            <div id="merchant-neighborhood"></div>
-            <section class="panel merchant-location" id="merchant-location" aria-labelledby="location-title" hidden>
-              <div>
-                <h2 id="location-title">Location</h2>
-                <p data-merchant-address></p>
-                <p id="merchant-coordinates" class="merchant-coordinates"></p>
-                <p id="merchant-gps-source" class="merchant-coordinates"></p>
-              </div>
-              <a class="button button-light" id="merchant-map-link" target="_blank" rel="noopener noreferrer">Open in Maps <span aria-hidden="true">↗</span></a>
-            </section>
-            <div class="stats" aria-label="Current offer activity">
-              <article class="stat"><span class="stat-icon stat-signal" aria-hidden="true">◉</span><div><span>Offer status</span><strong id="stat-status">Ready to launch</strong></div></article>
-              <article class="stat"><span class="stat-icon" aria-hidden="true">◷</span><div><span>Reserved</span><strong id="stat-held">0</strong></div></article>
-              <article class="stat"><span class="stat-icon" aria-hidden="true">＋</span><div><span>Available</span><strong id="stat-available">—</strong></div></article>
-              <article class="stat"><span class="stat-icon" aria-hidden="true">✓</span><div><span id="stat-completed-label">Demo checkouts</span><strong id="stat-completed">0</strong></div></article>
-            </div>
-            <section class="panel nearby-customers" id="nearby-customers" aria-labelledby="nearby-customers-title" hidden>
-              <div>
-                <h2 id="nearby-customers-title">Nearby customers</h2>
-                <p id="nearby-customer-radius"></p>
-              </div>
-              <div class="nearby-customer-value" aria-live="polite">
-                <strong id="nearby-customer-count"></strong>
-                <span class="pill">Demo data</span>
-              </div>
-              <details class="nearby-customer-gps" id="nearby-customer-gps" hidden>
-                <summary>View simulated GPS locations</summary>
-                <ul id="nearby-customer-positions" aria-label="Demo customers and distances"></ul>
-              </details>
-            </section>
-
-            <section class="panel merchant-live-offers" aria-labelledby="live-offers-title">
-              <h2 id="live-offers-title">Active offers</h2>
-              <p id="live-offers-empty">Active offers will appear here after launch.</p>
-              <ul id="live-offer-list"></ul>
-            </section>
-            <div class="panel offer-picker" id="merchant-offer-picker" hidden>
-              <div><label for="merchant-offer-select">Manage offers</label><select id="merchant-offer-select"></select></div>
-              <button class="button button-light" type="button" id="new-offer">New offer</button>
-            </div>
-            <div class="merchant-grid">
-              <form id="publish" class="panel offer-builder">
-                <div class="panel-title"><h2 id="publish-heading">Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>11th Street Cafe</span>.</p></div>
-                <div class="field menu-field" id="menu-field" hidden>
-                  <label for="menu-search">Find a menu item</label>
-                  <input id="menu-search" type="search" placeholder="Search the menu">
-                  <label for="menu-item">Menu item to discount</label>
-                  <select id="menu-item" name="sku"></select>
-                </div>
-                <div class="field">
-                  <label for="trigger">What’s happening at your shop?</label>
-                  <select id="trigger" name="trigger"><option>Slow foot traffic</option><option>Extra inventory</option><option>Open capacity</option></select>
-                </div>
-                <div class="form-grid">
-                  <div class="field"><label for="discount">Discount</label><div class="unit-input"><input id="discount" name="discount" type="number" min="0" max="40" value="25" required><span>%</span></div></div>
-                  <div class="field"><label for="quantity">Offer quantity</label><div class="unit-input"><input id="quantity" name="quantity" type="number" min="1" max="20" value="8" required><span>items</span></div></div>
-                  <div class="field"><label for="minutes">Duration</label><select id="minutes" name="minutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45" selected>45 minutes</option><option value="60">60 minutes</option></select></div>
-                  <div class="field"><label for="radius">Offer radius</label><select id="radius" name="radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select></div>
-                </div>
-                <div class="margin-line"><span>Contribution per item</span><strong id="contribution">$4.50</strong></div>
-                <button class="button button-primary publish-button" id="publish-button"><span id="publish-action">Approve &amp; launch</span> <span aria-hidden="true">↗</span></button>
-                <p class="field-note" id="publish-note">The offer goes to nearby customers who enabled discovery.</p>
-                <button class="button button-quiet cancel-edit" id="cancel-edit" type="button" hidden>Cancel edit</button>
-              </form>
-
-              <article class="panel preview-panel" aria-labelledby="preview-title">
-                <div class="preview-heading"><h2 id="preview-title">Offer preview</h2><span class="pill" id="preview-status">Draft</span></div>
-                <div class="product-photo cafe-brand" id="preview-photo"><img data-merchant-logo src="/cafe-logo.png" alt=""><span data-merchant-address></span></div>
-                <div class="preview-content">
-                  <p class="merchant-caption" data-merchant>11th Street Cafe</p>
-                  <h3 id="preview-name"></h3>
-                  <div class="price"><strong id="preview-price">$9.00</strong><s id="preview-original">$12.00</s></div>
-                  <div class="offer-meta">
-                    <span><i aria-hidden="true">◷</i> <span id="preview-time">45 min</span></span>
-                    <span><i aria-hidden="true">⌖</i> <span id="preview-radius">0.5 mi radius</span></span>
-                  </div>
-                  <div class="active-controls" id="active-controls" hidden>
-                    <span id="remaining"></span>
-                  </div>
-                  <div class="offer-actions action-row" id="offer-actions" hidden>
-                    <button class="button button-light" type="button" id="edit-offer">Edit offer</button>
-                    <button class="button button-quiet" type="button" id="end-offer">End offer</button>
-                    <button class="button button-quiet delete-offer" type="button" id="delete-offer">Delete offer</button>
-                  </div>
-                  <button class="button button-light reconcile-button" id="reconcile" hidden>Check pending checkouts</button>
-                </div>
-              </article>
-            </div>
-            <section class="panel merchant-analytics" id="merchant-analytics" aria-labelledby="analytics-title" hidden>
-              <div class="discovery-heading">
-                <h2 id="analytics-title">Offer analytics</h2>
-                <span class="pill" id="analytics-mode"></span>
-              </div>
-              <dl class="analytics-totals">
-                <div><dt>Live offers</dt><dd id="analytics-live">0</dd></div>
-                <div><dt>Active reservations</dt><dd id="analytics-reserved">0</dd></div>
-                <div><dt>Completed checkouts</dt><dd id="analytics-completed">0</dd></div>
-                <div><dt id="analytics-sales-label">Simulated sales</dt><dd id="analytics-sales">$0.00</dd></div>
-              </dl>
-              <h3 class="analytics-items-title">Top items by checkouts</h3>
-              <p id="analytics-empty">Completed checkouts will appear here.</p>
-              <ol class="analytics-items" id="analytics-items"></ol>
-            </section>
+          <div class="heading-actions">
+            <a class="preview-link" href="/?view=customer" target="_blank" rel="noopener">Open customer view <span aria-hidden="true">↗</span></a>
+            <a class="map-jump" id="merchant-map-jump" href="#merchant-neighborhood" hidden>View map <span aria-hidden="true">↓</span></a>
           </div>
-          <dialog class="confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">
-            <form method="dialog">
-              <h2 id="delete-title">Delete this offer?</h2>
-              <p>The offer will stop appearing to new customers. Existing reservations and transactions will be kept.</p>
-              <div class="action-row">
-                <button class="button button-light" value="cancel" autofocus>Cancel</button>
-                <button class="button button-danger" value="delete">Delete offer</button>
+        </div>
+
+        <form id="access" class="panel access-panel" hidden>
+          <h2>Workspace access</h2>
+          <label for="merchant-code">Workspace access code</label>
+          <input id="merchant-code" name="code" type="password" required autocomplete="current-password">
+          <button class="button button-primary">Open dashboard</button>
+        </form>
+
+        <div id="merchant-content" hidden>
+          <div class="stats" aria-label="Current offer activity">
+            <article class="stat"><span class="stat-icon stat-signal" aria-hidden="true">◉</span><div><span>Offer status</span><strong id="stat-status">Ready to launch</strong></div></article>
+            <article class="stat"><span class="stat-icon" aria-hidden="true">◷</span><div><span>Reserved</span><strong id="stat-held">0</strong></div></article>
+            <article class="stat"><span class="stat-icon" aria-hidden="true">＋</span><div><span>Available</span><strong id="stat-available">—</strong></div></article>
+            <article class="stat"><span class="stat-icon" aria-hidden="true">✓</span><div><span id="stat-completed-label">Demo checkouts</span><strong id="stat-completed">0</strong></div></article>
+          </div>
+          <section class="panel nearby-customers" id="nearby-customers" aria-labelledby="nearby-customers-title" hidden>
+            <div>
+              <h2 id="nearby-customers-title">Nearby customers</h2>
+              <p id="nearby-customer-radius"></p>
+            </div>
+            <div class="nearby-customer-value" aria-live="polite">
+              <strong id="nearby-customer-count"></strong>
+              <span class="pill">Demo data</span>
+            </div>
+            <details class="nearby-customer-gps" id="nearby-customer-gps" hidden>
+              <summary>View simulated GPS locations</summary>
+              <ul id="nearby-customer-positions" aria-label="Demo customers and distances"></ul>
+            </details>
+          </section>
+
+          <div class="panel offer-picker" id="merchant-offer-picker" hidden>
+            <div><label for="merchant-offer-select">Manage offers</label><select id="merchant-offer-select"></select></div>
+            <button class="button button-light" type="button" id="new-offer">New offer</button>
+          </div>
+          <div class="merchant-grid">
+            <form id="publish" class="panel offer-builder">
+              <div class="panel-title"><h2 id="publish-heading">Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>11th Street Cafe</span>.</p></div>
+              <div class="field menu-field" id="menu-field" hidden>
+                <label for="menu-search">Find a menu item</label>
+                <input id="menu-search" type="search" placeholder="Search the menu">
+                <label for="menu-item">Menu item to discount</label>
+                <select id="menu-item" name="sku"></select>
               </div>
+              <div class="field">
+                <label for="trigger">What’s happening at your shop?</label>
+                <select id="trigger" name="trigger"><option>Slow foot traffic</option><option>Extra inventory</option><option>Open capacity</option></select>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label for="discount">Discount</label><div class="unit-input"><input id="discount" name="discount" type="number" min="0" max="40" value="25" required><span>%</span></div></div>
+                <div class="field"><label for="quantity">Offer quantity</label><div class="unit-input"><input id="quantity" name="quantity" type="number" min="1" max="20" value="8" required><span>items</span></div></div>
+                <div class="field"><label for="minutes">Duration</label><select id="minutes" name="minutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45" selected>45 minutes</option><option value="60">60 minutes</option></select></div>
+                <div class="field"><label for="radius">Offer radius</label><select id="radius" name="radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select></div>
+              </div>
+              <div class="margin-line"><span>Contribution per item</span><strong id="contribution">$4.50</strong></div>
+              <button class="button button-primary publish-button" id="publish-button"><span id="publish-action">Approve &amp; launch</span> <span aria-hidden="true">↗</span></button>
+              <p class="field-note" id="publish-note">The offer goes to nearby customers who enabled discovery.</p>
+              <button class="button button-quiet cancel-edit" id="cancel-edit" type="button" hidden>Cancel edit</button>
             </form>
-          </dialog>
-        </section>
-        <dialog class="confirm-dialog" id="reset-demo-dialog" aria-labelledby="reset-demo-title">
-          <form method="dialog">
-            <h2 id="reset-demo-title">Reset all demo workspaces?</h2>
-            <p>This clears offers, reservations, and demo transactions for every merchant and restores the sample inventory.</p>
-            <div class="action-row">
-              <button class="button button-light" value="cancel" autofocus>Cancel</button>
-              <button class="button button-danger" value="reset">Reset demo</button>
-            </div>
-          </form>
-        </dialog>
 
-        <section id="customer" aria-labelledby="customer-title" hidden>
-          <div class="page-heading">
-            <div><h1 id="customer-title">Nearby offers</h1><p id="customer-subtitle">Limited-time offers from businesses around you.</p></div>
+            <article class="panel preview-panel" aria-labelledby="preview-title">
+              <div class="preview-heading"><h2 id="preview-title">Offer preview</h2><span class="pill" id="preview-status">Draft</span></div>
+              <div class="product-photo cafe-brand" id="preview-photo"><img data-merchant-logo src="/cafe-logo.png" alt=""><span data-merchant-address></span></div>
+              <div class="preview-content">
+                <p class="merchant-caption" data-merchant>11th Street Cafe</p>
+                <h3 id="preview-name"></h3>
+                <div class="price"><strong id="preview-price">$9.00</strong><s id="preview-original">$12.00</s></div>
+                <div class="offer-meta">
+                  <span><i aria-hidden="true">◷</i> <span id="preview-time">45 min</span></span>
+                  <span><i aria-hidden="true">⌖</i> <span id="preview-radius">0.5 mi radius</span></span>
+                </div>
+                <div class="active-controls" id="active-controls" hidden>
+                  <span id="remaining"></span>
+                </div>
+                <div class="offer-actions action-row" id="offer-actions" hidden>
+                  <button class="button button-light" type="button" id="edit-offer">Edit offer</button>
+                  <button class="button button-quiet" type="button" id="end-offer">End offer</button>
+                  <button class="button button-quiet delete-offer" type="button" id="delete-offer">Delete offer</button>
+                </div>
+                <button class="button button-light reconcile-button" id="reconcile" hidden>Check pending checkouts</button>
+              </div>
+            </article>
           </div>
-          <div id="customer-neighborhood"></div>
+          <section class="panel merchant-live-offers" aria-labelledby="live-offers-title">
+            <h2 id="live-offers-title">Active offers</h2>
+            <p id="live-offers-empty">Active offers will appear here after launch.</p>
+            <ul id="live-offer-list"></ul>
+          </section>
+          <section class="panel merchant-location" id="merchant-location" aria-labelledby="location-title" hidden>
+            <div>
+              <h2 id="location-title">Location</h2>
+              <p id="merchant-coordinates" class="merchant-coordinates"></p>
+              <p id="merchant-gps-source" class="merchant-coordinates"></p>
+            </div>
+            <a class="button button-light" id="merchant-map-link" target="_blank" rel="noopener noreferrer">Open in Maps <span aria-hidden="true">↗</span></a>
+          </section>
+          <section class="panel merchant-analytics" id="merchant-analytics" aria-labelledby="analytics-title" hidden>
+            <div class="discovery-heading">
+              <h2 id="analytics-title">Offer analytics</h2>
+              <span class="pill" id="analytics-mode"></span>
+            </div>
+            <dl class="analytics-totals">
+              <div><dt>Live offers</dt><dd id="analytics-live">0</dd></div>
+              <div><dt>Active reservations</dt><dd id="analytics-reserved">0</dd></div>
+              <div><dt>Completed checkouts</dt><dd id="analytics-completed">0</dd></div>
+              <div><dt id="analytics-sales-label">Simulated sales</dt><dd id="analytics-sales">$0.00</dd></div>
+            </dl>
+            <h3 class="analytics-items-title">Top items by checkouts</h3>
+            <p id="analytics-empty">Completed checkouts will appear here.</p>
+            <ol class="analytics-items" id="analytics-items"></ol>
+          </section>
+        </div>
+      </div>
+      <div class="workspace-map" id="merchant-neighborhood" tabindex="-1" hidden></div>
+      <dialog class="confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">
+        <form method="dialog">
+          <h2 id="delete-title">Delete this offer?</h2>
+          <p>The offer will stop appearing to new customers. Existing reservations and transactions will be kept.</p>
+          <div class="action-row">
+            <button class="button button-light" value="cancel" autofocus>Cancel</button>
+            <button class="button button-danger" value="delete">Delete offer</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+    <dialog class="confirm-dialog" id="reset-demo-dialog" aria-labelledby="reset-demo-title">
+      <form method="dialog">
+        <h2 id="reset-demo-title">Reset all demo workspaces?</h2>
+        <p>This clears offers, reservations, and demo transactions for every merchant and restores the sample inventory.</p>
+        <div class="action-row">
+          <button class="button button-light" value="cancel" autofocus>Cancel</button>
+          <button class="button button-danger" value="reset">Reset demo</button>
+        </div>
+      </form>
+    </dialog>
 
-          <div class="customer-grid">
-            <div class="customer-main">
-              <section class="panel customer-launches" id="customer-launches" aria-labelledby="customer-launches-title" hidden>
-                <h2 id="customer-launches-title">Live offers</h2>
-                <p id="customer-launches-reservation" hidden>Complete your current reservation to reserve another offer.</p>
-                <ul id="customer-launch-list"></ul>
-              </section>
-              <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
-                <div class="empty-art" aria-hidden="true"><span>⌖</span></div>
-                <h2 id="empty-title">Discover offers nearby</h2>
-                <p id="empty-detail">Enable discovery to see active offers within your chosen distance.</p>
-              </section>
+    <section class="workspace" id="customer" aria-labelledby="customer-title" hidden>
+      <div class="workspace-pane">
+        <div class="page-heading">
+          <h1 id="customer-title">Nearby offers</h1>
+          <p id="customer-subtitle">Limited-time offers from businesses around you.</p>
+          <a class="map-jump" href="#customer-neighborhood">View map <span aria-hidden="true">↓</span></a>
+        </div>
 
-              <article class="panel customer-offer" id="customer-offer" hidden>
-                <div class="product-photo customer-photo cafe-brand" id="customer-photo"><img data-merchant-logo src="/cafe-logo.png" alt=""><span data-merchant-address></span></div>
-                <div class="customer-offer-content">
-                  <div class="customer-offer-heading">
-                    <p class="merchant-caption" id="customer-merchant"></p>
-                    <span class="pill live" id="customer-offer-status">Live offer</span>
-                  </div>
-                  <h2 id="customer-item" tabindex="-1"></h2>
-                  <div class="price"><strong id="customer-price"></strong><s id="customer-original"></s></div>
-                  <div class="offer-meta">
-                    <span id="customer-distance-row"><i aria-hidden="true">⌖</i> <span id="customer-distance"></span></span>
-                    <span><i aria-hidden="true">◷</i> <span id="customer-time"></span></span>
-                  </div>
-                  <div class="customer-actions">
-                    <button class="button button-primary" id="claim">Reserve this offer</button>
-                    <a class="button button-quiet" id="offer-benefits" href="#member-panel" hidden>View Bilt dining benefits</a>
-                    <div class="checkout-box" id="checkout-box" hidden>
-                      <strong id="reservation-title">Offer reserved</strong>
-                      <p id="reservation-detail"></p>
-                      <p id="staging-test-instructions" hidden>Use a Bilt test card and dummy contact details on the hosted page. <a href="https://developers.bilt.com/docs/#checkout-sdk/description/quick-start" target="_blank" rel="noopener noreferrer">Bilt test card details ↗</a></p>
-                      <div class="action-row">
-                        <button class="button button-primary" id="demo-checkout" hidden>Complete demo checkout</button>
-                        <button class="button button-primary" id="buy-again" hidden>Buy again</button>
-                        <button class="button button-primary" id="live-checkout" hidden>Open Bilt staging checkout <span aria-hidden="true">↗</span></button>
-                        <button class="button button-light" id="refresh-checkout" hidden>Check checkout status</button>
-                        <a class="button button-quiet" id="view-transactions" href="#transactions" hidden>View transactions</a>
-                      </div>
+        <div class="customer-grid">
+          <div class="customer-main">
+            <section class="panel customer-launches" id="customer-launches" aria-labelledby="customer-launches-title" hidden>
+              <h2 id="customer-launches-title">Live offers</h2>
+              <p id="customer-launches-reservation" hidden>Complete your current reservation to reserve another offer.</p>
+              <ul id="customer-launch-list"></ul>
+            </section>
+            <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
+              <h2 id="empty-title">Discover offers nearby</h2>
+              <p id="empty-detail">Enable discovery to see active offers within your chosen distance.</p>
+            </section>
+
+            <article class="panel customer-offer" id="customer-offer" hidden>
+              <div class="product-photo customer-photo cafe-brand" id="customer-photo"><img data-merchant-logo src="/cafe-logo.png" alt=""><span data-merchant-address></span></div>
+              <div class="customer-offer-content">
+                <div class="customer-offer-heading">
+                  <p class="merchant-caption" id="customer-merchant"></p>
+                  <span class="pill live" id="customer-offer-status">Live offer</span>
+                </div>
+                <h2 id="customer-item" tabindex="-1"></h2>
+                <div class="price"><strong id="customer-price"></strong><s id="customer-original"></s></div>
+                <div class="offer-meta">
+                  <span id="customer-distance-row"><i aria-hidden="true">⌖</i> <span id="customer-distance"></span></span>
+                  <span><i aria-hidden="true">◷</i> <span id="customer-time"></span></span>
+                </div>
+                <div class="customer-actions">
+                  <button class="button button-primary" id="claim">Reserve this offer</button>
+                  <a class="button button-quiet" id="offer-benefits" href="#member-panel" hidden>View Bilt dining benefits</a>
+                  <div class="checkout-box" id="checkout-box" hidden>
+                    <strong id="reservation-title">Offer reserved</strong>
+                    <p id="reservation-detail"></p>
+                    <p id="staging-test-instructions" hidden>Use a Bilt test card and dummy contact details on the hosted page. <a href="https://developers.bilt.com/docs/#checkout-sdk/description/quick-start" target="_blank" rel="noopener noreferrer">Bilt test card details ↗</a></p>
+                    <div class="action-row">
+                      <button class="button button-primary" id="demo-checkout" hidden>Complete demo checkout</button>
+                      <button class="button button-primary" id="buy-again" hidden>Buy again</button>
+                      <button class="button button-primary" id="live-checkout" hidden>Open Bilt staging checkout <span aria-hidden="true">↗</span></button>
+                      <button class="button button-light" id="refresh-checkout" hidden>Check checkout status</button>
+                      <a class="button button-quiet" id="view-transactions" href="#transactions" hidden>View transactions</a>
                     </div>
                   </div>
                 </div>
-              </article>
+              </div>
+            </article>
 
-              <section class="panel transactions-panel" id="transactions" aria-labelledby="transactions-title" hidden>
-                <h2 id="transactions-title">Transactions</h2>
-                <ul class="transaction-list" id="transaction-list" aria-label="Recent Pulse transactions"></ul>
-                <div class="transaction-error" id="transaction-error" hidden>
-                  <p role="status">Couldn’t load transactions.</p>
-                  <button type="button" class="button button-light" id="retry-transactions">Try again</button>
-                </div>
-              </section>
-            </div>
-
-            <div class="customer-tools">
-              <section class="panel member-panel" id="member-panel" hidden aria-labelledby="member-title">
-                <div class="discovery-heading"><h2 id="member-title">Bilt account</h2><span class="pill" id="member-status">Disconnected</span></div>
-                <p id="member-instructions">Connect your Bilt account to see dining benefits alongside nearby Pulse offers.</p>
-                <div class="action-row">
-                  <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
-                  <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
-                </div>
-                <p id="member-offer-status" role="status" hidden></p>
-                <div class="member-metric" id="member-points" hidden>
-                  <div>
-                    <span class="member-metric-label">Bilt Points</span>
-                    <strong id="points-balance" aria-live="polite"></strong>
-                    <span id="points-status" class="member-metric-status" role="status"></span>
-                  </div>
-                  <button type="button" class="button button-quiet" id="refresh-points">Refresh points</button>
-                </div>
-                <div class="member-metric" id="member-card-limit" hidden>
-                  <div>
-                    <span class="member-metric-label">Bilt Card credit limit</span>
-                    <strong id="credit-limit" aria-live="polite" hidden></strong>
-                    <span id="card-status" class="member-metric-status" role="status"></span>
-                  </div>
-                </div>
-                <div class="member-results" id="member-results" hidden>
-                  <p id="member-summary"></p>
-                  <ul class="benefit-list" id="dining-benefits"></ul>
-                  <details id="other-benefits" hidden><summary>Other Bilt benefits</summary><ul class="benefit-list" id="member-offers"></ul></details>
-                </div>
-              </section>
-
-              <section class="panel discovery" aria-labelledby="discovery-title">
-                <div class="discovery-heading">
-                  <h2 id="discovery-title">Discovery</h2>
-                  <span id="discovery-status" class="pill">Off</span>
-                </div>
-                <p>Use your location to find offers within your chosen radius.</p>
-                <label for="discovery-radius">Show offers within</label>
-                <select id="discovery-radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select>
-                <div class="action-row">
-                  <button class="button button-primary" id="use-location">Use my location</button>
-                  <button class="button button-quiet" id="stop-location" hidden>Turn off</button>
-                </div>
-                <div class="demo-tools" id="demo-tools">
-                  <span>Simulated locations</span>
-                  <div class="action-row">
-                    <button class="button button-light" data-location="hq">Bilt HQ</button>
-                    <button class="button button-light" data-location="far">Outside radius</button>
-                  </div>
-                </div>
-              </section>
-            </div>
+            <section class="panel transactions-panel" id="transactions" aria-labelledby="transactions-title" hidden>
+              <h2 id="transactions-title">Transactions</h2>
+              <ul class="transaction-list" id="transaction-list" aria-label="Recent Pulse transactions"></ul>
+              <div class="transaction-error" id="transaction-error" hidden>
+                <p role="status">Couldn’t load transactions.</p>
+                <button type="button" class="button button-light" id="retry-transactions">Try again</button>
+              </div>
+            </section>
           </div>
-        </section>
-      </main>
-    </div>
-  </div>
+
+          <section class="panel member-panel" id="member-panel" hidden aria-labelledby="member-title">
+            <div class="discovery-heading"><h2 id="member-title">Bilt account</h2><span class="pill" id="member-status">Disconnected</span></div>
+            <p id="member-instructions">Connect your Bilt account to see dining benefits alongside nearby Pulse offers.</p>
+            <div class="action-row">
+              <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
+              <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
+            </div>
+            <p id="member-offer-status" role="status" hidden></p>
+            <div class="member-metric" id="member-points" hidden>
+              <div>
+                <span class="member-metric-label">Bilt Points</span>
+                <strong id="points-balance" aria-live="polite"></strong>
+                <span id="points-status" class="member-metric-status" role="status"></span>
+              </div>
+              <button type="button" class="button button-quiet" id="refresh-points">Refresh points</button>
+            </div>
+            <div class="member-metric" id="member-card-limit" hidden>
+              <div>
+                <span class="member-metric-label">Bilt Card credit limit</span>
+                <strong id="credit-limit" aria-live="polite" hidden></strong>
+                <span id="card-status" class="member-metric-status" role="status"></span>
+              </div>
+            </div>
+            <div class="member-results" id="member-results" hidden>
+              <p id="member-summary"></p>
+              <ul class="benefit-list" id="dining-benefits"></ul>
+              <details id="other-benefits" hidden><summary>Other Bilt benefits</summary><ul class="benefit-list" id="member-offers"></ul></details>
+            </div>
+          </section>
+
+          <div class="customer-tools">
+            <section class="panel discovery" aria-labelledby="discovery-title">
+              <div class="discovery-heading">
+                <h2 id="discovery-title">Discovery</h2>
+                <span id="discovery-status" class="pill">Off</span>
+              </div>
+              <p>Use your location to find offers within your chosen radius.</p>
+              <label for="discovery-radius">Show offers within</label>
+              <select id="discovery-radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select>
+              <div class="action-row">
+                <button class="button button-primary" id="use-location">Use my location</button>
+                <button class="button button-quiet" id="stop-location" hidden>Turn off</button>
+              </div>
+              <div class="demo-tools" id="demo-tools">
+                <span>Simulated locations</span>
+                <div class="action-row">
+                  <button class="button button-light" data-location="hq">Bilt HQ</button>
+                  <button class="button button-light" data-location="far">Outside radius</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+      <div class="workspace-map" id="customer-neighborhood" tabindex="-1"></div>
+    </section>
+  </main>
 </body>
 </html>

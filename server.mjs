@@ -48,6 +48,7 @@ const files = new Map([
   ['/catch-nyc-logo.png', ['catch-nyc-logo.png', 'image/png']],
   ['/kobrick-logo.png', ['kobrick-logo.png', 'image/png']],
   ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
+  ['/fonts/schibsted-grotesk.woff2', ['fonts/schibsted-grotesk.woff2', 'font/woff2']],
   ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
   ['/maps/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
   ['/maps/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
