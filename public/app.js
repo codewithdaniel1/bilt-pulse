@@ -191,8 +191,9 @@ function renderMerchant(data) {
   show('preview-photo', data.mode === 'demo');
   show('merchant-location', Boolean(data.merchantLocation));
   if (data.merchantLocation) {
-    const { lat, lng, mapUrl } = data.merchantLocation;
+    const { lat, lng, mapUrl, gpsSource } = data.merchantLocation;
     write('merchant-coordinates', `Latitude ${lat} · Longitude ${lng}`);
+    write('merchant-gps-source', `GPS source: ${gpsSource}`);
     $('merchant-map-link').href = mapUrl;
   }
   show('reconcile', data.pendingCheckouts > 0);
@@ -406,6 +407,7 @@ function renderCustomer(data) {
   show('connect-bilt', !memberConnected);
   show('check-bilt', memberConnected);
   show('disconnect-bilt', memberConnected);
+  show('lookup-bilt-restaurant', memberConnected && Boolean(data.merchantLocation));
   write('check-bilt', memberOffers !== null && memberConnected ? 'Refresh my benefits' : 'Find my Bilt benefits');
   setPill('member-status', memberOffers !== null && memberConnected ? 'Live results' : memberConnected ? 'Connected' : 'Disconnected', memberConnected);
   if (!memberConnected) memberOffers = null;
@@ -705,6 +707,14 @@ $('claim').addEventListener('click', (event) => {
 $('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, 'Demo checkout complete.', event.currentTarget));
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
 $('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
+$('lookup-bilt-restaurant').addEventListener('click', async (event) => {
+  const result = await action('member/restaurant', {}, '', event.currentTarget);
+  if (!result) return;
+  const restaurant = result.biltRestaurant;
+  feedback(restaurant?.coordinates ? 'Bilt verified the café and supplied its GPS pin.'
+    : restaurant ? 'Bilt verified the café listing. The GPS pin still comes from the café website.'
+      : 'Bilt returned no matching café listing. Pulse is using the café’s published location.');
+});
 $('refresh-points').addEventListener('click', loadPoints);
 $('retry-transactions').addEventListener('click', loadTransactions);
 $('disconnect-bilt').addEventListener('click', (event) => action('member/disconnect', {}, 'Your Bilt account was disconnected from this browser session.', event.currentTarget));

@@ -45,6 +45,8 @@ Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:
 
 If you have a Bilt Card, the total credit limit loads automatically alongside your points. The amount is visible in your signed-in customer view and clears when you disconnect.
 
+In the signed-in customer view, **Look up café on Bilt** calls the read-only `get_restaurant_by_name` tool. The live lookup returned zero listings for 11th Street Cafe. Pulse uses the café’s published GPS pin and keeps its [ordering menu](https://www.11thstcafe.com/store/20529) as the source for items and prices. If Bilt returns a matching name and street address with a GPS pin within 150 meters of the published location, Pulse uses that pin for new and relaunched offers during the current server run. The merchant dashboard shows the GPS source.
+
 ### Verify Checkout and run the integrated flow
 
 1. Copy `.env.example` to `.env` and enter the sponsor staging credential. Run `npm run check:checkout` to check token issuance and session-read access independently of the catalog. The command uses a fresh order ID for its read and creates no checkout session.
