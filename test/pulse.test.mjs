@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
+import { openStore } from '../lib/pulse.mjs';
+import { readConfig } from '../server.mjs';
+
+const { product } = readConfig({});
+const launch = { trigger: 'Extra inventory', discount: 25, quantity: 1, radius: 0.5, minutes: 15 };
+const startTime = 1_800_000_000_000;
+const open = (clock = () => startTime) => openStore(':memory:', product, 'demo', clock);
+const site = { lat: product.lat, lng: product.lng, radius: 0.5, accuracy: 10, updated: startTime };
+
+test('the server validates contribution and inventory before publishing', (t) => {
+  const store = openStore(':memory:', { ...product, minimumContribution: 500 }, 'demo');
+  t.after(() => store.close());
+  assert.throws(() => store.publish(launch), /minimum contribution/);
+  assert.throws(() => store.publish({ ...launch, quantity: 21 }), /quantity/);
+  store.publish({ ...launch, discount: 0 });
+  assert.throws(() => store.publish({ ...launch, discount: 0 }), /current offer/);
+});
+
+test('an active offer requires opted-in, accurate, fresh proximity within both radii', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const id = store.publish(launch);
+  const near = { ...site, lat: site.lat + 0.005 };
+  assert.equal(store.customerView('buyer', near).offer.id, id);
+  assert.equal(store.customerView('buyer', null).offer, null);
+  assert.equal(store.customerView('buyer', { ...near, radius: 0.25 }).offer, null);
+  assert.equal(store.customerView('buyer', { ...site, lat: site.lat + 0.008, radius: 1 }).offer, null);
+  assert.equal(store.customerView('buyer', { ...site, updated: startTime - 300_000 }).offer, null);
+  assert.throws(() => store.reserve(id, 'buyer', null), /Enable discovery/);
+});
+
+test('one item yields one hold and one completion through retries', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const id = store.publish(launch);
+  const results = Array.from({ length: 20 }, (_, index) => {
+    try { return store.reserve(id, String(index), site); }
+    catch (error) { assert.equal(error.status, 409); return null; }
+  });
+  const claims = results.filter(Boolean);
+  assert.equal(claims.length, 1);
+  const [claim] = claims;
+  assert.equal(store.reserve(id, '0', site).id, claim.id);
+  assert.throws(() => store.completeDemo(claim.id, '1'), /Reservation not found/);
+  store.end(id);
+  store.completeDemo(claim.id, '0');
+  store.completeDemo(claim.id, '0');
+  assert.equal(store.merchantView().completed, 1);
+});
+
+test('expired holds release capacity and expired offers reject new claims', (t) => {
+  let now = startTime;
+  const store = open(() => now);
+  t.after(() => store.close());
+  const id = store.publish(launch);
+  const first = store.reserve(id, 'first', site);
+  now += 10 * 60_000;
+  const currentFix = { ...site, updated: now };
+  assert.throws(() => store.completeDemo(first.id, 'first'), /expired/);
+  const second = store.reserve(id, 'second', currentFix);
+  assert.notEqual(first.id, second.id);
+  now += 5 * 60_000;
+  assert.throws(() => store.reserve(id, 'third', { ...site, updated: now }), /ended/);
+});
+
+test('a pending stage checkout survives restart and applies completion once', (t) => {
+  let now = startTime;
+  const dir = mkdtempSync(join(tmpdir(), 'pulse-test-'));
+  const path = join(dir, 'pulse.sqlite');
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  let store = openStore(path, product, 'staging', () => now);
+  const id = store.publish(launch);
+  const hold = store.reserve(id, 'buyer', site);
+  const cart = { orderId: hold.id, lineItems: [{ amountCents: 900 }] };
+  store.startCheckout(hold.id, 'buyer', cart);
+  store.rememberVisitor('digest', 'buyer', now + 20 * 60_000);
+  store.close();
+
+  now += 11 * 60_000;
+  store = openStore(path, product, 'staging', () => now);
+  try {
+    assert.equal(store.findVisitor('digest', now).customer, 'buyer');
+    assert.equal(store.merchantView().held, 1);
+    assert.deepEqual(store.startCheckout(hold.id, 'buyer', { orderId: 'new' }), cart);
+    store.attachCheckout(hold.id, 'session-a');
+    store.finishCheckout(hold.id, 'session-a', 'completed');
+    store.finishCheckout(hold.id, 'session-a', 'completed');
+    assert.equal(store.merchantView().completed, 1);
+  } finally {
+    store.close();
+  }
+});
+
+test('Bilt member auth binds the exact callback with PKCE and state', () => {
+  const session = {};
+  const start = new URL(startMemberConnect(session, 'http://localhost:45454'));
+  assert.equal(start.hostname, 'www.bilt.com');
+  assert.equal(start.searchParams.get('redirect_uri'), 'http://localhost:45454/callback');
+  assert.equal(start.searchParams.get('state'), session.oauth.state);
+  assert.equal(start.searchParams.get('code_challenge_method'), 'S256');
+  assert.notEqual(start.searchParams.get('code_challenge'), session.oauth.verifier);
+});
+
+test('staging checkout sends the same reservation idempotency key and reads status server-side', async () => {
+  const seen = [];
+  const id = '32ec6e10-1048-4a52-8a1a-f99f4749399f';
+  const fixture = { sessionId: id, launchCode: 'lc_fixture', status: 'OPEN' };
+  const client = createCheckoutClient({ clientId: 'fixture', secret: 'fixture' }, async (url, request) => {
+    seen.push({ url, ...request });
+    if (url.endsWith('/token')) return Response.json({ access_token: 'fixture', expires_in: 300 });
+    if (request.method === 'POST') return Response.json({ data: fixture });
+    return Response.json({ data: { sessionId: id, status: 'COMPLETED' } });
+  });
+  const payload = { orderId: 'claim-a', lineItems: [{ amountCents: 900 }] };
+  const launch = await client.open('claim-a', payload);
+  assert.equal(launch.link, `https://staging.biltrewards.com/checkout/${id}#launchCode=lc_fixture`);
+  assert.equal(seen[1].headers['Idempotency-Key'], 'claim-a');
+  assert.deepEqual(JSON.parse(seen[1].body), payload);
+  assert.equal((await client.status(id)).status, 'COMPLETED');
+  assert.match(seen[2].url, /staging\.partnerapi\.biltrewards\.com\/partner\/checkout/);
+  assert.equal(seen.length, 3);
+});

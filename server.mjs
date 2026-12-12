@@ -1,0 +1,401 @@
+import { createServer } from 'node:http';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { checkBiltOffers, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
+import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
+
+const demoProduct = {
+  merchant: 'Juniper Coffee', name: 'Coffee & croissant', sku: 'demo-coffee-croissant',
+  lat: 40.73061, lng: -73.99118, price: 1200, cost: 450, minimumContribution: 200,
+  inventory: 20, maxDiscount: 40,
+};
+const sessionAge = 8 * 60 * 60_000;
+const radiusOptions = [0.25, 0.5, 1];
+const files = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/coffee.jpg', ['coffee.jpg', 'image/jpeg']],
+]);
+
+function numberEnv(env, key, min, max, integer = false) {
+  const value = env[key]?.trim() ? Number(env[key]) : NaN;
+  if (!Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
+    throw new Error(`Set ${key} to a value between ${min} and ${max}.`);
+  }
+  return value;
+}
+
+function requireEnv(env, key) {
+  if (!env[key]?.trim()) throw new Error(`Set ${key} for staging mode.`);
+  return env[key].trim();
+}
+
+export function readConfig(env) {
+  const mode = env.PULSE_MODE ?? 'demo';
+  if (!['demo', 'staging'].includes(mode)) throw new Error('PULSE_MODE must be demo or staging.');
+  const origin = env.PULSE_URL ?? 'http://localhost:45454';
+  if (!['http://localhost:45454', 'http://127.0.0.1:45454'].includes(origin)) {
+    throw new Error('PULSE_URL must match a registered Bilt loopback origin.');
+  }
+  const common = { mode, origin, database: env.PULSE_DB_PATH ?? 'data/pulse.sqlite' };
+  if (mode === 'demo') return { ...common, product: demoProduct, merchantCode: null };
+  const config = {
+    ...common,
+    merchantCode: requireEnv(env, 'MERCHANT_ACCESS_CODE'),
+    credentials: {
+      clientId: env.BILT_CHECKOUT_CLIENT_ID || 'partner-bilt-hackathon',
+      secret: requireEnv(env, 'BILT_CHECKOUT_CLIENT_SECRET'),
+    },
+    checkoutCustomerId: env.BILT_CHECKOUT_CUSTOMER_ID?.trim() || null,
+    product: {
+      merchant: requireEnv(env, 'MERCHANT_NAME'), name: requireEnv(env, 'OFFER_ITEM_NAME'),
+      sku: requireEnv(env, 'BILT_CHECKOUT_ITEM_SKU'),
+      lat: numberEnv(env, 'MERCHANT_LAT', -90, 90), lng: numberEnv(env, 'MERCHANT_LNG', -180, 180),
+      price: numberEnv(env, 'OFFER_PRICE_CENTS', 1, 100_000, true),
+      cost: numberEnv(env, 'OFFER_COST_CENTS', 0, 100_000, true),
+      minimumContribution: numberEnv(env, 'MIN_CONTRIBUTION_CENTS', 0, 100_000, true),
+      inventory: numberEnv(env, 'OFFER_INVENTORY', 1, 1000, true),
+      maxDiscount: env.OFFER_MAX_DISCOUNT ? numberEnv(env, 'OFFER_MAX_DISCOUNT', 0, 50, true) : 0,
+    },
+  };
+  if (config.merchantCode.length < 12) throw new Error('MERCHANT_ACCESS_CODE must have at least 12 characters.');
+  return config;
+}
+
+function sameCode(expected, candidate) {
+  if (typeof candidate !== 'string') return false;
+  const input = Buffer.from(candidate);
+  const valid = Buffer.from(expected);
+  return input.length === valid.length && timingSafeEqual(input, valid);
+}
+
+const digest = (value) => createHash('sha256').update(value).digest('base64url');
+
+function headers(response) {
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'");
+}
+
+function json(response, status, data) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  response.end(JSON.stringify(data));
+}
+
+async function readBody(request) {
+  if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
+    throw new HttpError(415, 'Send a JSON request.');
+  }
+  if (Number(request.headers['content-length']) > 8192) throw new HttpError(413, 'Request is too large.');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 8192) throw new HttpError(413, 'Request is too large.');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    return value;
+  } catch {
+    throw new HttpError(400, 'Invalid JSON request.');
+  }
+}
+
+function safeOffer(offer, merchant = false) {
+  if (!offer) return null;
+  const { product, ...details } = offer;
+  if (!merchant) {
+    delete details.completed;
+    delete details.held;
+  }
+  return { ...details, merchant: product.merchant, name: product.name };
+}
+
+function safeClaim(claim) {
+  if (!claim) return null;
+  return { id: claim.id, status: claim.status, expires: claim.expires, ready: Boolean(claim.external_id) };
+}
+
+export function createPulseServer(config, services = {}) {
+  const { origin, mode, product } = config;
+  const sessions = new Map();
+  const checkoutOperations = new Set();
+  const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
+  const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
+  if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
+  const store = openStore(config.database, product, mode);
+
+  function sessionFor(request, response, create = true) {
+    const key = /(?:^|;\s*)pulse_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
+    const existing = sessions.get(key);
+    const now = Date.now();
+    if (existing && existing.expires > now) return existing;
+    if (!create) return null;
+    const visitor = key && store.findVisitor(digest(key), now);
+    if (visitor) {
+      const session = { ...visitor, merchant: false };
+      sessions.set(key, session);
+      return session;
+    }
+    const id = randomBytes(32).toString('base64url');
+    const session = {
+      customer: randomBytes(18).toString('base64url'), expires: now + sessionAge, merchant: false,
+    };
+    store.rememberVisitor(digest(id), session.customer, session.expires);
+    sessions.set(id, session);
+    response.setHeader('Set-Cookie', `pulse_session=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${sessionAge / 1000}`);
+    return session;
+  }
+
+  const cleanup = setInterval(() => {
+    const now = Date.now();
+    store.pruneVisitors(now);
+    for (const [id, session] of sessions) {
+      if (session.expires <= now) sessions.delete(id);
+      else if (session.location?.updated + locationLifetime <= now) delete session.location;
+    }
+  }, 30_000).unref();
+
+  function state(session) {
+    if (session.location?.updated + locationLifetime <= Date.now()) delete session.location;
+    const customer = store.customerView(session.customer, session.location);
+    return {
+      mode, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
+      product: {
+        name: product.name, merchant: product.merchant, price: product.price,
+        inventory: product.inventory, maxDiscount: product.maxDiscount,
+        ...(session.merchant ? { cost: product.cost, minimumContribution: product.minimumContribution } : {}),
+      },
+      merchantOffer: session.merchant ? safeOffer(store.merchantView(), true) : null,
+      pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
+      discovery: session.location ? { source: session.location.source, radius: session.location.radius } : null,
+      offer: safeOffer(customer.offer),
+      claim: safeClaim(customer.claim),
+      distance: customer.distance,
+      memberConnected: Boolean(session.member),
+      memberChecked: Boolean(session.checkedOffers),
+    };
+  }
+
+  function setLocation(session, input) {
+    if (!radiusOptions.includes(input.radius)) throw new HttpError(422, 'Pick a discovery distance.');
+    if (mode === 'demo' && ['nearby', 'far'].includes(input.source)) {
+      session.location = { lat: product.lat + (input.source === 'nearby' ? 0.0028 : 0.045), lng: product.lng,
+        radius: input.radius, source: input.source, accuracy: 0, updated: Date.now() };
+      return;
+    }
+    if (input.source !== 'gps' || !Number.isFinite(input.lat) || Math.abs(input.lat) > 90 ||
+        !Number.isFinite(input.lng) || Math.abs(input.lng) > 180 || !Number.isFinite(input.accuracy) ||
+        input.accuracy < 0 || input.accuracy > 100 || !Number.isFinite(input.timestamp) ||
+        Math.abs(Date.now() - input.timestamp) > locationLifetime) {
+      throw new HttpError(422, 'An accurate, fresh browser location is required. Refresh your location and try again.');
+    }
+    session.location = { lat: input.lat, lng: input.lng, accuracy: input.accuracy, updated: Math.min(input.timestamp, Date.now()),
+      radius: input.radius, source: 'gps' };
+  }
+
+  function verifyCheckout(data, claim, offer) {
+    if (typeof data.sessionId !== 'string' || !/^[A-Fa-f0-9-]{36}$/.test(data.sessionId) ||
+        (claim.external_id && data.sessionId !== claim.external_id) || data.mode !== 'hosted' ||
+        data.orderId !== claim.id || data.amounts?.currency !== 'USD' || data.amounts?.subtotalCents !== offer.price) {
+      throw new HttpError(502, 'Bilt staging returned a session that could not be matched to the approved offer.');
+    }
+  }
+
+  function applyStatus(data, claim) {
+    if (['COMPLETED', 'CAPTURED'].includes(data.status) && data.checkoutPaymentId) {
+      store.finishCheckout(claim.id, data.sessionId, 'completed');
+    } else if (['CANCELLED', 'EXPIRED', 'FAILED', 'REVERSED'].includes(data.status)) {
+      store.finishCheckout(claim.id, data.sessionId, 'released');
+    }
+  }
+
+  async function openCheckout(session, id) {
+    if (!session.member || !session.checkedOffers) throw new HttpError(403, 'Connect to Bilt and check member offers first.');
+    const { claim, offer } = store.readClaim(id, session.customer);
+    if (claim.status === 'completed') return null;
+    if (checkoutOperations.has(id)) throw new HttpError(409, 'Checkout is already opening. Try again in a moment.');
+    checkoutOperations.add(id);
+    try {
+      const item = offer.product;
+      const returnUrl = `${origin}/?view=customer&checkout=return`;
+      const payload = store.startCheckout(id, session.customer, {
+        integratorCustomerId: config.checkoutCustomerId || `pulse_${session.customer}`,
+        orderId: id,
+        lineItems: [{
+          integratorSkuId: item.sku, title: item.name, lineItemType: 'PRODUCT', quantity: 1,
+          unitPriceCents: offer.price, amountCents: offer.price, currency: 'USD',
+        }],
+        ...(origin.includes('localhost') ? { redirectOverrides: {
+          paymentSuccess: returnUrl, sessionCancel: returnUrl, sessionExpired: returnUrl,
+        } } : {}),
+      });
+      let result;
+      try {
+        result = await checkout.open(id, payload);
+      } catch (error) {
+        if (claim.status === 'held' && error.rejectedBeforeCreation) store.resumeHold(id);
+        throw error;
+      }
+      verifyCheckout(result.data, claim, offer);
+      store.attachCheckout(id, result.data.sessionId);
+      applyStatus(result.data, claim);
+      return result.data.status === 'OPEN' ? result.link : null;
+    } finally {
+      checkoutOperations.delete(id);
+    }
+  }
+
+  async function updateCheckout(claim, offer) {
+    if (claim.status !== 'checkout' || checkoutOperations.has(claim.id)) return;
+    checkoutOperations.add(claim.id);
+    try {
+      let data;
+      if (claim.external_id) {
+        data = await checkout.status(claim.external_id);
+      } else {
+        const sessions = await checkout.forOrder(claim.id);
+        if (sessions?.length > 1) throw new HttpError(502, 'More than one staging session needs review for this reservation.');
+        data = sessions?.[0];
+        if (!data) return;
+      }
+      verifyCheckout(data, claim, offer);
+      if (!claim.external_id) store.attachCheckout(claim.id, data.sessionId);
+      applyStatus(data, claim);
+    } finally {
+      checkoutOperations.delete(claim.id);
+    }
+  }
+
+  async function handle(request, response) {
+    headers(response);
+    if (request.headers.host !== new URL(origin).host) {
+      throw new HttpError(403, `Open Bilt Pulse at ${origin}.`);
+    }
+    const url = new URL(request.url, origin);
+    const path = url.pathname;
+    if (request.method === 'GET' && files.has(path)) {
+      const [file, type] = files.get(path);
+      let data;
+      try { data = readFileSync(new URL(`./public/${file}`, import.meta.url)); }
+      catch { throw new HttpError(404, 'File not found.'); }
+      response.writeHead(200, { 'Content-Type': type });
+      return response.end(data);
+    }
+    if (request.method === 'GET' && path === '/callback') {
+      let result = 'connected';
+      try {
+        if (mode !== 'staging') throw new HttpError(403, 'Bilt sign-in is disabled in local demo mode.');
+        await finishMemberConnect(sessionFor(request, response, false), origin, url.searchParams);
+      } catch {
+        result = 'error';
+      }
+      response.writeHead(303, { Location: `/?view=customer&bilt=${result}` });
+      return response.end();
+    }
+    if (request.method === 'GET' && path === '/api/state') {
+      return json(response, 200, state(sessionFor(request, response)));
+    }
+    if (request.method !== 'POST' || !path.startsWith('/api/')) throw new HttpError(404, 'Page not found.');
+    if (request.headers.origin !== origin) throw new HttpError(403, 'This request must come from Bilt Pulse.');
+    const input = await readBody(request);
+    const session = sessionFor(request, response);
+    let extra = {};
+    if (path === '/api/merchant/access') {
+      if (config.merchantCode && (session.lastAccessAttempt ?? 0) > Date.now() - 1000) throw new HttpError(429, 'Wait a moment before trying again.');
+      session.lastAccessAttempt = Date.now();
+      if (config.merchantCode && !sameCode(config.merchantCode, input.code)) throw new HttpError(403, 'The merchant access code is incorrect.');
+      session.merchant = true;
+    } else if (path === '/api/merchant/publish' || path === '/api/merchant/end') {
+      if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
+      if (path.endsWith('/publish')) store.publish(input);
+      else store.end(input.id);
+    } else if (path === '/api/discovery') {
+      setLocation(session, input);
+    } else if (path === '/api/discovery/stop') {
+      delete session.location;
+    } else if (path === '/api/claims') {
+      store.reserve(input.id, session.customer, session.location);
+    } else if (path === '/api/claims/demo-complete' && mode === 'demo') {
+      store.completeDemo(input.id, session.customer);
+    } else if (path === '/api/member/connect' && mode === 'staging') {
+      extra = { redirect: startMemberConnect(session, origin) };
+    } else if (path === '/api/member/disconnect' && mode === 'staging') {
+      delete session.checkedOffers;
+      delete session.member;
+      delete session.memberConnection;
+      delete session.oauth;
+      delete session.oauthExchange;
+    } else if (path === '/api/member/offers' && mode === 'staging') {
+      if (session.memberCheckRunning || (session.lastMemberCheck ?? 0) > Date.now() - 3000) {
+        throw new HttpError(429, 'Wait a moment before checking Bilt offers again.');
+      }
+      session.memberCheckRunning = true;
+      session.lastMemberCheck = Date.now();
+      try {
+        const connection = session.memberConnection;
+        const memberOffers = await memberOfferCheck(session);
+        if (!session.member || connection !== session.memberConnection) {
+          throw new HttpError(401, 'The Bilt account connection changed. Check offers again.');
+        }
+        extra = { memberOffers };
+        session.checkedOffers = true;
+      } finally {
+        delete session.memberCheckRunning;
+      }
+    } else if (path === '/api/checkout/open' && checkout) {
+      extra = { redirect: await openCheckout(session, input.id) };
+    } else if (path === '/api/checkout/status' && checkout) {
+      if ((session.lastCheckoutRead ?? 0) > Date.now() - 2500) throw new HttpError(429, 'Wait a moment before checking again.');
+      session.lastCheckoutRead = Date.now();
+      const { claim, offer } = store.readClaim(input.id, session.customer);
+      await updateCheckout(claim, offer);
+    } else if (path === '/api/merchant/reconcile' && checkout) {
+      if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
+      if ((session.lastCheckoutRead ?? 0) > Date.now() - 2500) throw new HttpError(429, 'Wait a moment before checking again.');
+      session.lastCheckoutRead = Date.now();
+      const pending = store.pendingCheckouts();
+      const start = (session.reconcileOffset ?? 0) % Math.max(1, pending.length);
+      session.reconcileOffset = start + 5 < pending.length ? start + 5 : 0;
+      const results = await Promise.allSettled(pending.slice(start, start + 5).map(({ claim, offer }) => updateCheckout(claim, offer)));
+      if (results.some((result) => result.status === 'rejected')) {
+        throw new HttpError(502, 'Some staging checkouts could not be verified. Try again shortly.');
+      }
+    } else {
+      throw new HttpError(404, 'This action is unavailable in the current mode.');
+    }
+    return json(response, 200, { ...state(session), ...extra });
+  }
+
+  const server = createServer((request, response) => {
+    handle(request, response).catch((error) => {
+      if (response.headersSent) return response.end();
+      const status = error instanceof HttpError ? error.status : 502;
+      if (!(error instanceof HttpError)) console.error('Request failed:', error.name, error.cause?.code ?? '');
+      json(response, status, { error: error instanceof HttpError ? error.message : 'The request could not be completed. Try again.' });
+    });
+  });
+  server.once('close', () => { clearInterval(cleanup); store.close(); });
+  return server;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const config = readConfig(process.env);
+    const server = createPulseServer(config);
+    server.on('error', (error) => {
+      console.error(`Could not start Bilt Pulse on ${config.origin} (${error.code ?? error.name}).`);
+      process.exitCode = 1;
+    });
+    server.listen(45454, '127.0.0.1', () => console.log(`Bilt Pulse is at ${config.origin} (${config.mode} mode)`));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

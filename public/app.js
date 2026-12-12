@@ -1,0 +1,315 @@
+const $ = (id) => document.getElementById(id);
+const write = (id, value) => { $(id).textContent = value; };
+const show = (id, visible) => { $(id).hidden = !visible; };
+const moneyFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const money = (cents) => moneyFormat.format(cents / 100);
+const remaining = (expires) => Math.max(0, Math.ceil((expires - Date.now()) / 60_000));
+const parameters = new URLSearchParams(location.search);
+const view = parameters.get('view') === 'customer' ? 'customer' : 'merchant';
+const labels = { live: 'Live offer', ended: 'Ended', expired: 'Expired', sold_out: 'Sold out' };
+
+let current;
+let busy = false;
+let revision = 0;
+let watch;
+let generation = 0;
+let lastFix;
+let lastFixSent = 0;
+let bootstrapped = false;
+let memberOffers = '';
+let autoVerified = false;
+let stopRequested = false;
+
+function feedback(message, error = false) {
+  write('feedback', message);
+  $('feedback').dataset.error = error;
+  show('feedback', Boolean(message));
+}
+
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  };
+  const response = await fetch('/api/' + path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function setPill(id, text, live) {
+  write(id, text);
+  $(id).classList.toggle('live', live);
+}
+
+function updateDraft() {
+  if (!current?.merchantAccess) return;
+  const { product, merchantOffer } = current;
+  const active = merchantOffer?.status === 'live';
+  const draftDiscount = Number($('discount').value);
+  const draftPrice = product.price - Math.round(product.price * draftDiscount / 100);
+  const contribution = draftPrice - product.cost;
+  const validMargin = contribution >= product.minimumContribution && draftPrice > 0;
+  const locked = active || merchantOffer?.held > 0;
+  const displayOffer = active ? merchantOffer : {
+    name: product.name, original: product.price, price: draftPrice,
+    radius: Number($('radius').value),
+  };
+  $('contribution').parentElement.classList.toggle('invalid', !validMargin);
+  write('contribution', money(contribution));
+  write('preview-name', displayOffer.name);
+  write('preview-price', money(displayOffer.price));
+  write('preview-original', money(displayOffer.original));
+  show('preview-original', displayOffer.price !== displayOffer.original);
+  write('preview-time', active ? `${remaining(displayOffer.expires)} min left` : `${$('minutes').value} min`);
+  write('preview-radius', `${displayOffer.radius} mi radius`);
+  setPill('preview-status', active ? 'Live now' : 'Draft', active);
+  write('preview-title', active ? 'Current offer' : 'Offer preview');
+  show('active-controls', active);
+  if (active) write('remaining', `${merchantOffer.available} of ${merchantOffer.quantity} available`);
+  $('publish-button').disabled = locked || !validMargin || busy;
+  write('publish-note', locked
+    ? (active ? 'End the current offer before launching another.' : 'This offer still has an open reservation.')
+    : !validMargin ? `Minimum contribution is ${money(product.minimumContribution)} per item.`
+      : 'The offer goes to nearby customers who enabled discovery.');
+}
+
+function renderMerchant(data) {
+  show('merchant-content', data.merchantAccess);
+  show('access', !data.merchantAccess && data.merchantNeedsCode);
+  if (!data.merchantAccess) return;
+  const { product, merchantOffer } = data;
+  if (!bootstrapped) {
+    $('discount').max = product.maxDiscount;
+    $('discount').value = Math.min(25, product.maxDiscount);
+    $('quantity').max = product.inventory;
+    $('quantity').value = Math.min(8, product.inventory);
+    bootstrapped = true;
+  }
+  write('stat-status', labels[merchantOffer?.status] ?? 'Ready to launch');
+  write('stat-held', merchantOffer?.held ?? 0);
+  write('stat-completed', merchantOffer?.completed ?? 0);
+  write('stat-completed-label', data.mode === 'demo' ? 'Demo completions' : 'Verified checkouts');
+  show('preview-photo', data.mode === 'demo');
+  show('reconcile', data.pendingCheckouts > 0);
+  updateDraft();
+}
+
+function renderCustomer(data) {
+  const { discovery, offer, claim, distance, mode, memberConnected, memberChecked } = data;
+  if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
+  const discoveryLabel = { gps: 'Location on', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
+  setPill('discovery-status', discoveryLabel ?? 'Off', Boolean(discovery));
+  write('use-location', discovery?.source === 'gps' ? 'Refresh location' : 'Use my location');
+  show('stop-location', Boolean(discovery));
+  show('demo-tools', mode === 'demo');
+  show('member-panel', mode === 'staging' && Boolean(offer || memberConnected));
+  show('connect-bilt', !memberConnected);
+  show('check-bilt', memberConnected);
+  show('disconnect-bilt', memberConnected);
+  setPill('member-status', memberChecked ? 'Checked' : memberConnected ? 'Connected' : 'Disconnected', memberConnected);
+  show('member-details', Boolean(memberConnected && memberOffers));
+  write('member-offers', memberConnected ? memberOffers : '');
+
+  show('empty', !offer);
+  show('customer-offer', Boolean(offer));
+  if (!offer) {
+    write('empty-title', discovery ? 'No offers in range' : 'Discover offers nearby');
+    write('empty-detail', discovery ? 'New offers will appear here when a nearby business launches one.'
+      : 'Enable discovery to see active offers within your chosen distance.');
+    return;
+  }
+  show('customer-photo', mode === 'demo');
+  write('customer-merchant', offer.merchant);
+  write('customer-item', offer.name);
+  write('customer-price', money(offer.price));
+  write('customer-original', money(offer.original));
+  show('customer-original', offer.price !== offer.original);
+  setPill('customer-offer-status', labels[offer.status], offer.status === 'live');
+  show('customer-distance-row', distance !== null);
+  if (distance !== null) write('customer-distance', `${(distance / 1609.344).toFixed(2)} mi away`);
+  write('customer-time', offer.status === 'live' ? `${remaining(offer.expires)} min left` : labels[offer.status]);
+  show('claim', !claim);
+  show('checkout-box', Boolean(claim));
+  if (!claim) return;
+
+  const done = claim.status === 'completed';
+  const pending = claim.status === 'checkout';
+  write('reservation-title', done ? (mode === 'demo' ? 'Demo checkout complete' : 'Staging checkout verified')
+    : pending ? 'Checkout pending' : 'Offer reserved');
+  const hold = `Reserved for ${remaining(claim.expires)} more min.`;
+  let info;
+  if (done) info = mode === 'demo' ? 'The merchant dashboard has been updated. No payment was made.'
+    : 'Bilt staging confirmed this checkout. The merchant dashboard has been updated.';
+  else if (pending) info = claim.ready ? 'Complete hosted checkout, then check its status here.' : 'Reopen checkout to recover the session for this reservation.';
+  else if (mode === 'demo') info = `${hold} Demo checkout simulates completion without a payment.`;
+  else if (!memberChecked) info = `${hold} Connect Bilt and check member offers to continue.`;
+  else info = `${hold} Continue to Bilt’s hosted guest checkout in staging.`;
+  write('reservation-detail', info);
+  show('demo-checkout', mode === 'demo' && !done);
+  show('live-checkout', mode === 'staging' && !done && memberChecked);
+  show('refresh-checkout', mode === 'staging' && pending);
+}
+
+function render(data, announce = false) {
+  const previousOffer = current?.offer?.id;
+  current = data;
+  $('environment').lastChild.nodeValue = data.mode === 'demo' ? ' Local demo' : ' Bilt staging';
+  write('workspace-detail', data.mode === 'demo' ? 'Local demo workspace' : 'Staging workspace');
+  document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
+  document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
+  show(view, true);
+  if (view === 'merchant') renderMerchant(data);
+  else {
+    renderCustomer(data);
+    if (announce && data.offer && data.offer.id !== previousOffer && !data.claim) feedback('A nearby offer is now available.');
+  }
+}
+
+async function action(path, body, message = '', button) {
+  if (busy) return;
+  busy = true;
+  revision++;
+  if (button) button.disabled = true;
+  try {
+    const data = await api(path, body);
+    if (data.memberOffers) memberOffers = data.memberOffers;
+    if (path === 'member/disconnect') memberOffers = '';
+    render(data);
+    if (message) feedback(message);
+    if (data.redirect) location.assign(data.redirect);
+    if (path === 'checkout/open' && !data.redirect && data.claim?.status === 'checkout') {
+      feedback('This checkout is already open. Finish it or check its status.');
+    }
+    return data;
+  } catch (error) {
+    feedback(error.message || 'Could not reach Bilt Pulse.', true);
+  } finally {
+    busy = false;
+    if (button) button.disabled = false;
+    updateDraft();
+    if (stopRequested) {
+      stopRequested = false;
+      void action('discovery/stop', {}, 'Discovery is off.', $('stop-location'));
+    }
+  }
+}
+
+async function poll() {
+  if (busy || document.hidden) return;
+  const requestRevision = revision;
+  try {
+    const data = await api('state');
+    if (busy || revision !== requestRevision) return;
+    if (!current && parameters.get('bilt') === 'connected' && data.memberConnected) feedback('Your Bilt account is connected.');
+    render(data, Boolean(current));
+    if (view === 'merchant' && !data.merchantAccess && !data.merchantNeedsCode) await action('merchant/access', {});
+    if (view === 'customer' && parameters.get('checkout') === 'return' && !autoVerified && data.claim?.ready && data.claim?.status === 'checkout') {
+      autoVerified = true;
+      await action('checkout/status', { id: data.claim.id });
+    }
+  } catch (error) {
+    if (!current) feedback('Could not connect to Bilt Pulse. Try refreshing this page.', true);
+  }
+}
+
+function stopWatching() {
+  generation++;
+  if (watch !== undefined) navigator.geolocation.clearWatch(watch);
+  watch = undefined;
+  lastFix = undefined;
+  lastFixSent = 0;
+}
+
+function sendFix(position) {
+  const { latitude, longitude, accuracy } = position.coords;
+  return action('discovery', {
+    radius: Number($('discovery-radius').value), source: 'gps',
+    lat: latitude, lng: longitude, accuracy, timestamp: position.timestamp,
+  });
+}
+
+function startWatching() {
+  if (!navigator.geolocation) return feedback('This browser cannot provide location.', true);
+  stopWatching();
+  write('use-location', 'Finding location…');
+  const run = generation;
+  watch = navigator.geolocation.watchPosition(async (position) => {
+    if (run !== generation || document.hidden) return;
+    lastFix = position;
+    if (Date.now() - lastFixSent < 15_000 || busy) return;
+    lastFixSent = Date.now();
+    await sendFix(position);
+    if (run === generation && current?.discovery?.source !== 'gps') write('use-location', 'Try location again');
+  }, () => {
+    if (run !== generation) return;
+    stopWatching();
+    write('use-location', 'Use my location');
+    feedback('Location is unavailable. Check your browser permissions or use a simulated location in demo mode.', true);
+  }, { enableHighAccuracy: true, maximumAge: 15_000, timeout: 10_000 });
+}
+
+function selectedFixture(source) {
+  stopWatching();
+  return action('discovery', { source, radius: Number($('discovery-radius').value) });
+}
+
+document.querySelectorAll('[data-view]').forEach((item) => {
+  if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
+});
+write('breadcrumb', view === 'merchant' ? 'Merchant workspace' : 'Customer discovery');
+
+$('access').addEventListener('submit', (event) => {
+  event.preventDefault();
+  action('merchant/access', { code: $('merchant-code').value }, '', event.submitter)
+    .then((result) => { if (result) $('merchant-code').value = ''; });
+});
+$('publish').addEventListener('input', updateDraft);
+$('publish').addEventListener('submit', (event) => {
+  event.preventDefault();
+  action('merchant/publish', {
+    trigger: $('trigger').value, discount: Number($('discount').value), quantity: Number($('quantity').value),
+    minutes: Number($('minutes').value), radius: Number($('radius').value),
+  }, 'Your offer is live.', event.submitter);
+});
+$('end-offer').addEventListener('click', (event) => action('merchant/end', { id: current.merchantOffer.id }, 'The offer has ended.', event.currentTarget));
+$('reconcile').addEventListener('click', async (event) => {
+  const result = await action('merchant/reconcile', {}, '', event.currentTarget);
+  if (result) feedback(result.pendingCheckouts ? `${result.pendingCheckouts} checkout(s) still pending.` : 'All checkout statuses are up to date.');
+});
+$('use-location').addEventListener('click', startWatching);
+$('stop-location').addEventListener('click', (event) => {
+  stopWatching();
+  if (busy) {
+    stopRequested = true;
+    event.currentTarget.disabled = true;
+    return;
+  }
+  action('discovery/stop', {}, 'Discovery is off.', event.currentTarget);
+});
+$('discovery-radius').addEventListener('change', () => {
+  if (current?.discovery?.source === 'gps') {
+    if (lastFix) sendFix(lastFix);
+    else startWatching();
+  } else if (current?.discovery?.source) selectedFixture(current.discovery.source);
+});
+document.querySelectorAll('[data-location]').forEach((button) => {
+  button.addEventListener('click', () => selectedFixture(button.dataset.location));
+});
+$('claim').addEventListener('click', (event) => action('claims', { id: current.offer.id }, 'Your offer is reserved.', event.currentTarget));
+$('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, '', event.currentTarget));
+$('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
+$('check-bilt').addEventListener('click', (event) => action('member/offers', {}, 'Bilt member offers are ready to review.', event.currentTarget));
+$('disconnect-bilt').addEventListener('click', (event) => action('member/disconnect', {}, 'Your Bilt account was disconnected from this browser session.', event.currentTarget));
+$('live-checkout').addEventListener('click', (event) => action('checkout/open', { id: current.claim.id }, '', event.currentTarget));
+$('refresh-checkout').addEventListener('click', async (event) => {
+  const result = await action('checkout/status', { id: current.claim.id }, '', event.currentTarget);
+  if (result && !result.claim) feedback('The checkout was closed and its reservation released.');
+  else if (result?.claim?.status === 'checkout') feedback('Bilt still shows this checkout as pending.');
+});
+
+if (parameters.get('bilt') === 'error') feedback('Bilt sign-in did not complete. Try connecting again.', true);
+poll();
+setInterval(poll, 1800);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) poll();
+});
