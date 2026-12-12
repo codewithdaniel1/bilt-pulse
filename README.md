@@ -21,7 +21,9 @@ Choose **Reset demo** below the merchant profile to clear local demo offers, res
 
 **Use my location** uses foreground browser geolocation. The simulated shop is in New York City. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
 
-The app runs on localhost using Node, SQLite and a plain HTML/CSS/JavaScript frontend. The SQLite file persists offers and reservations, including checkout idempotency keys. Merchant access and Bilt tokens live in the local server session. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
+The app runs on localhost using Node and SQLite. The frontend is React, Vite, Tailwind CSS 4 and Three.js, in `web/`. `npm run build` compiles it into `public/` (`index.html`, `app.js`, `style.css`), the files `server.mjs` serves, and the built files are committed so `npm start` works without a build. Run `npm run dev` beside `npm start` for hot reload at http://localhost:5173. The workspace data (merchants, offers, reservations, points) lives in `web/src/data` and the browser's local storage, so the merchant and customer tabs stay in sync.
+
+The neighborhood map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand plus hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
 
 ### Working with collaborators
 

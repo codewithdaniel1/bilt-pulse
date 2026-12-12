@@ -1,0 +1,481 @@
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Html, Line, MapControls } from '@react-three/drei';
+import {
+  BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
+  MeshBasicMaterial, Plane, Raycaster, RingGeometry, ShaderMaterial, Vector2, Vector3, type Group,
+} from 'three';
+import type { MapControls as MapControlsImpl } from 'three-stdlib';
+import { buildTile, tileOrder } from './buildCity';
+import { streets, intensity, type DayType } from '@/lib/traffic';
+import { MILE } from '@/lib/geo';
+
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; active?: boolean; muted?: boolean };
+
+type Props = {
+  ringCenter: [number, number];
+  radius: number;
+  onRadiusChange?: (metres: number) => void;
+  onRadiusCommit?: (metres: number) => void;
+  radiusLabel?: string;
+  traffic?: { day: DayType; hour: number } | null;
+  people?: { day: DayType; hour: number; onCount: (count: number) => void } | null;
+  shopLabel?: string;
+  live?: boolean;
+  you?: [number, number] | null;
+  markers?: MapMarker[];
+  onSelect?: (id: string) => void;
+  route?: [number, number][] | null;
+  className?: string;
+  children?: ReactNode;
+};
+
+const REACH = 2000;
+const uniformsShared = { uCenter: { value: [0, 0] as [number, number] }, uRadius: { value: 800 } };
+
+const buildingMaterial = new ShaderMaterial({
+  uniforms: { ...uniformsShared, uReveal: { value: 0 } },
+  vertexShader: /* glsl */ `
+    varying vec3 vWorld; varying vec3 vNormal; varying float vDepth;
+    void main() {
+      vWorld = position; vNormal = normal;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vDepth = -mv.z;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform vec2 uCenter; uniform float uRadius;
+    varying vec3 vWorld; varying vec3 vNormal; varying float vDepth;
+    void main() {
+      vec3 n = normalize(vNormal);
+      float roof = step(0.5, n.y);
+      float side = 0.55 + 0.45 * abs(dot(n.xz, normalize(vec2(0.6, 0.8))));
+      float height = clamp(vWorld.y / 120.0, 0.0, 1.0);
+      float inside = smoothstep(uRadius + 6.0, uRadius - 6.0, length(vWorld.xz - uCenter));
+      // Charcoal massing that dissolves into mist: with distance, toward street level, outside the radius.
+      float shade = mix(0.16 + 0.12 * height, 0.34, roof) * side;
+      float distanceFog = smoothstep(900.0, 4200.0, vDepth);
+      float groundMist = (1.0 - clamp(vWorld.y / 34.0, 0.0, 1.0)) * 0.55;
+      float edge = smoothstep(1100.0, 2000.0, length(vWorld.xz));
+      float fog = clamp(distanceFog * 0.7 + groundMist + edge, 0.0, 1.0);
+      fog = mix(min(1.0, fog + 0.38), fog * 0.55, inside);
+      gl_FragColor = vec4(vec3(mix(shade, 0.86, fog)), 1.0);
+    }`,
+});
+
+function Buildings() {
+  const group = useRef<Group>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const meshes: Mesh[] = [];
+    const queue = tileOrder();
+    const step = () => {
+      if (cancelled || !queue.length) return;
+      const started = performance.now();
+      while (queue.length && performance.now() - started < 12) {
+        const mesh = new Mesh(buildTile(queue.shift()!), buildingMaterial);
+        mesh.frustumCulled = true;
+        group.current?.add(mesh);
+        meshes.push(mesh);
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return () => {
+      cancelled = true;
+      for (const mesh of meshes) { mesh.geometry.dispose(); mesh.removeFromParent(); }
+    };
+  }, []);
+  return <group ref={group} />;
+}
+
+/** Street ribbons from the DOT demand layer. Width and brightness follow demand x hour when traffic is on. */
+function Streets({ level, heat }: { level: number; heat: boolean }) {
+  const geometry = useMemo(() => {
+    let segments = 0;
+    for (const street of streets) segments += street.points.length / 2 - 1;
+    const position = new Float32Array(segments * 4 * 3), offset = new Float32Array(segments * 4 * 2), weight = new Float32Array(segments * 4);
+    const index = new Uint32Array(segments * 6);
+    let v = 0, i = 0;
+    for (const street of streets) {
+      const p = street.points;
+      for (let k = 2; k < p.length; k += 2) {
+        const ax = p[k - 2], az = p[k - 1], bx = p[k], bz = p[k + 1];
+        const length = Math.hypot(bx - ax, bz - az) || 1;
+        const ox = -(bz - az) / length, oz = (bx - ax) / length;
+        const base = v;
+        for (const [x, z, side] of [[ax, az, 1], [ax, az, -1], [bx, bz, -1], [bx, bz, 1]]) {
+          position.set([x, 0.4, z], v * 3);
+          offset.set([ox * side, oz * side], v * 2);
+          weight[v] = street.weight;
+          v++;
+        }
+        index.set([base, base + 1, base + 2, base, base + 2, base + 3], i);
+        i += 6;
+      }
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(position, 3));
+    g.setAttribute('offset', new BufferAttribute(offset, 2));
+    g.setAttribute('weight', new BufferAttribute(weight, 1));
+    g.setIndex(new BufferAttribute(index, 1));
+    g.computeBoundingSphere();
+    return g;
+  }, []);
+  const material = useMemo(() => new ShaderMaterial({
+    uniforms: { ...uniformsShared, uLevel: { value: level }, uHeat: { value: heat ? 1 : 0 } },
+    transparent: true, depthWrite: false, side: DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec2 offset; attribute float weight;
+      uniform float uLevel; uniform float uHeat;
+      varying float vWeight; varying vec2 vXZ;
+      void main() {
+        float flow = weight * uLevel;
+        float width = mix(1.8, 1.6 + 7.0 * flow * flow + 2.0 * flow, uHeat);
+        vec3 p = position + vec3(offset.x, 0.0, offset.y) * width;
+        vWeight = flow; vXZ = p.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec2 uCenter; uniform float uRadius; uniform float uHeat;
+      varying float vWeight; varying vec2 vXZ;
+      void main() {
+        float inside = smoothstep(uRadius + 4.0, uRadius - 4.0, length(vXZ - uCenter));
+        float alpha = mix(0.1, 0.06 + 0.8 * vWeight, uHeat) * mix(0.35, 1.0, inside);
+        alpha *= smoothstep(${REACH.toFixed(1)}, ${(REACH * 0.55).toFixed(1)}, length(vXZ));
+        gl_FragColor = vec4(vec3(0.0), alpha);
+      }`,
+  }), []);
+  useEffect(() => { material.uniforms.uLevel.value = level; material.uniforms.uHeat.value = heat ? 1 : 0; }, [level, heat, material]);
+  return <mesh geometry={geometry} material={material} frustumCulled={false} />;
+}
+
+/** Pedestrians walking the demand network; density follows the hour. Reports how many are in the ring. */
+const MAX_PEOPLE = 800;
+const PEOPLE_SCALE = 5;
+function People({ level, center, radius, onCount }: { level: number; center: [number, number]; radius: number; onCount: (n: number) => void }) {
+  const mesh = useRef<InstancedMesh>(null);
+  const agents = useMemo(() => {
+    const pool = streets.filter((s) => Math.hypot(s.mid[0], s.mid[1]) < REACH * 0.85);
+    const weights = pool.map((s) => s.weight * s.weight * s.length);
+    const total = weights.reduce((a, b) => a + b, 0);
+    return Array.from({ length: MAX_PEOPLE }, (_, i) => {
+      let pick = ((i * 0.618034) % 1) * total, k = 0;
+      while (pick > weights[k] && k < pool.length - 1) pick -= weights[k++];
+      const street = pool[k];
+      return { street, segment: 0, t: Math.random(), dir: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.6, x: 0, z: 0 };
+    });
+  }, []);
+  const matrix = useMemo(() => new Matrix4(), []);
+  const last = useRef(0);
+  const reduced = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, []);
+
+  useFrame((state, delta) => {
+    if (!mesh.current) return;
+    const active = Math.round(MAX_PEOPLE * Math.min(1, level));
+    const pace = reduced ? 0 : Math.min(delta, 0.05) * 7;
+    let inside = 0;
+    for (let i = 0; i < MAX_PEOPLE; i++) {
+      const a = agents[i];
+      const p = a.street.points;
+      const segments = p.length / 2 - 1;
+      const ax = p[a.segment * 2], az = p[a.segment * 2 + 1], bx = p[a.segment * 2 + 2], bz = p[a.segment * 2 + 3];
+      const length = Math.hypot(bx - ax, bz - az) || 1;
+      a.t += (a.dir * a.speed * pace) / length;
+      if (a.t > 1) { if (a.segment < segments - 1) { a.segment++; a.t = 0; } else { a.t = 1; a.dir = -1; } }
+      if (a.t < 0) { if (a.segment > 0) { a.segment--; a.t = 1; } else { a.t = 0; a.dir = 1; } }
+      const side = (i % 2 ? 1 : -1) * 2.6;
+      a.x = ax + (bx - ax) * a.t + (-(bz - az) / length) * side;
+      a.z = az + (bz - az) * a.t + ((bx - ax) / length) * side;
+      const visible = i < active;
+      matrix.makeScale(visible ? 1 : 0, 1, visible ? 1 : 0).setPosition(a.x, 1.2, a.z);
+      mesh.current.setMatrixAt(i, matrix);
+      if (visible && Math.hypot(a.x - center[0], a.z - center[1]) <= radius) inside++;
+    }
+    mesh.current.instanceMatrix.needsUpdate = true;
+    if (state.clock.elapsedTime - last.current > 0.5) { last.current = state.clock.elapsedTime; onCount(inside * PEOPLE_SCALE); }
+  });
+
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, MAX_PEOPLE]} frustumCulled={false}>
+      <circleGeometry args={[2.4, 10]} />
+      <meshBasicMaterial color="#000000" transparent opacity={0.75} />
+    </instancedMesh>
+  );
+}
+
+const unitCircle = Array.from({ length: 181 }, (_, i) => {
+  const a = (i / 180) * Math.PI * 2;
+  return [Math.cos(a), 0, Math.sin(a)] as [number, number, number];
+});
+
+/** The radius: a hairline white circle with a faint fill and, when editable, a drag handle on its east edge. */
+function RadiusRing({ center, radius, label, editable, onChange, onCommit, live, controls }: {
+  center: [number, number]; radius: number; label?: string; editable: boolean; live?: boolean;
+  onChange?: (m: number) => void; onCommit?: (m: number) => void; controls: React.RefObject<MapControlsImpl | null>;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const [hover, setHover] = useState(false);
+  const ripples = useRef<Group>(null);
+  const draft = useRef(radius);
+  const { gl } = useThree();
+  const hit = useMemo(() => new RingGeometry(Math.max(1, radius - 26), radius + 26, 128).rotateX(-Math.PI / 2), [radius]);
+
+  useEffect(() => { gl.domElement.style.cursor = dragging ? 'grabbing' : hover && editable ? 'grab' : ''; }, [dragging, hover, editable, gl]);
+  useFrame((state) => {
+    if (!ripples.current) return;
+    ripples.current.children.forEach((child, i) => {
+      const t = ((state.clock.elapsedTime / 3.2) + i / 3) % 1;
+      child.scale.setScalar(Math.max(0.001, t * radius));
+      ((child as Mesh).material as MeshBasicMaterial).opacity = live ? (1 - t) * 0.5 : 0;
+    });
+  });
+
+  // Dragging works in screen space: window listeners, a ray from the camera, and the ground plane.
+  const { camera } = useThree();
+  const begin = (event: ThreeEvent<PointerEvent>) => {
+    if (!editable) return;
+    event.stopPropagation();
+    event.nativeEvent.preventDefault();
+    if (controls.current) controls.current.enabled = false;
+    setDragging(true);
+    draft.current = radius;
+    const ray = new Raycaster();
+    const ground = new Plane(new Vector3(0, 1, 0), 0);
+    const hitPoint = new Vector3();
+    const onMove = (e: PointerEvent) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      ray.setFromCamera(new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
+      if (!ray.ray.intersectPlane(ground, hitPoint)) return;
+      const next = Math.min(MILE, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
+      draft.current = next;
+      onChange?.(next);
+    };
+    const onUp = () => {
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', onUp);
+      setDragging(false);
+      if (controls.current) controls.current.enabled = true;
+      onCommit?.(draft.current);
+    };
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onUp);
+  };
+
+  return (
+    <group position={[center[0], 0, center[1]]}>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.6} scale={radius}>
+        <circleGeometry args={[1, 128]} />
+        <meshBasicMaterial color="#ffffff" transparent opacity={dragging ? 0.34 : 0.22} depthWrite={false} />
+      </mesh>
+      <group ref={ripples} position-y={0.7}>
+        {[0, 1, 2].map((i) => (
+          <mesh key={i} rotation-x={-Math.PI / 2}>
+            <ringGeometry args={[0.985, 1, 128]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0} depthWrite={false} side={DoubleSide} />
+          </mesh>
+        ))}
+      </group>
+      <group scale={radius} position-y={1}>
+        <Line points={unitCircle} color="#000000" lineWidth={dragging || hover ? 6 : 4.5} transparent opacity={0.16} depthTest={false} renderOrder={9} />
+        <Line points={unitCircle} color="#ffffff" lineWidth={dragging || hover ? 2.75 : 2} depthTest={false} renderOrder={10} />
+      </group>
+      {editable && (
+        <>
+          <mesh geometry={hit} position-y={1} onPointerDown={begin} onPointerOver={() => setHover(true)} onPointerOut={() => setHover(false)}>
+            <meshBasicMaterial visible={false} />
+          </mesh>
+          <group position={[radius * Math.SQRT1_2, 1.5, radius * Math.SQRT1_2]}>
+            <mesh rotation-x={-Math.PI / 2} renderOrder={11}>
+              <circleGeometry args={[Math.max(17, radius * 0.027), 32]} />
+              <meshBasicMaterial color="#000000" depthTest={false} />
+            </mesh>
+            <mesh rotation-x={-Math.PI / 2} onPointerDown={begin} onPointerOver={() => setHover(true)} onPointerOut={() => setHover(false)} renderOrder={12}>
+              <circleGeometry args={[Math.max(14, radius * 0.022), 32]} />
+              <meshBasicMaterial color="#ffffff" depthTest={false} />
+            </mesh>
+          </group>
+        </>
+      )}
+      {label && (
+        <Html key={label} position={[radius * Math.SQRT1_2, 2, radius * Math.SQRT1_2]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="-translate-y-8 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper shadow-lift tnum">{label}</div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+function Shop({ label }: { label?: string }) {
+  return (
+    <group>
+      <mesh position={[0, 45, 0]}>
+        <boxGeometry args={[3, 90, 3]} />
+        <meshBasicMaterial color="#000000" />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={1.4} renderOrder={11}>
+        <ringGeometry args={[9, 12, 48]} />
+        <meshBasicMaterial color="#000000" depthTest={false} />
+      </mesh>
+      {label && (
+        <Html position={[0, 96, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="-translate-y-3 rounded-[4px] bg-ink px-2.5 py-1.5 text-[12px] leading-tight font-semibold whitespace-nowrap text-paper shadow-lift">{label}</div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+function You({ position }: { position: [number, number] }) {
+  const halo = useRef<Mesh>(null);
+  useFrame((state) => {
+    if (!halo.current) return;
+    const t = (state.clock.elapsedTime / 2) % 1;
+    halo.current.scale.setScalar(12 + t * 40);
+    (halo.current.material as MeshBasicMaterial).opacity = (1 - t) * 0.18;
+  });
+  return (
+    <group position={[position[0], 2, position[1]]}>
+      <mesh ref={halo} rotation-x={-Math.PI / 2}>
+        <circleGeometry args={[1, 40]} />
+        <meshBasicMaterial color="#000000" transparent depthWrite={false} depthTest={false} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.2} renderOrder={11}>
+        <circleGeometry args={[14, 40]} />
+        <meshBasicMaterial color="#ffffff" depthTest={false} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.3} renderOrder={12}>
+        <circleGeometry args={[9, 40]} />
+        <meshBasicMaterial color="#000000" depthTest={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: string) => void }) {
+  return (
+    <>
+      {markers.map((marker) => (
+        <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]}>
+          <mesh position-y={marker.active ? 30 : 20}>
+            <boxGeometry args={[1.4, marker.active ? 60 : 40, 1.4]} />
+            <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.2 : 0.8} />
+          </mesh>
+          <mesh rotation-x={-Math.PI / 2} position-y={1.2}>
+            <circleGeometry args={[marker.active ? 9 : 6, 24]} />
+            <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} />
+          </mesh>
+          <Html position={[0, marker.active ? 62 : 42, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]}>
+            <button
+              type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
+              className={`-translate-y-1/2 rounded-[4px] px-2 py-1 text-[12px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-200 tnum ${marker.active ? 'scale-110 bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
+            >
+              {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
+            </button>
+          </Html>
+        </group>
+      ))}
+    </>
+  );
+}
+
+
+/** A walking route: drawn on from start to end, with the camera easing to frame it. */
+function Route({ points }: { points: [number, number][] }) {
+  const [shown, setShown] = useState(2);
+  const { controls, camera } = useThree() as unknown as { controls: MapControlsImpl | null; camera: import('three').PerspectiveCamera };
+  const line = useMemo(() => points.map(([x, z]) => [x, 3, z] as [number, number, number]), [points]);
+  const target = useMemo(() => {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [x, z] of points) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
+    return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, span: Math.max(maxX - minX, maxZ - minZ) };
+  }, [points]);
+  const started = useRef<number | null>(null);
+  useFrame((state) => {
+    started.current ??= state.clock.elapsedTime;
+    const t = Math.min(1, (state.clock.elapsedTime - started.current) / 0.9);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const count = Math.max(2, Math.ceil(eased * line.length));
+    if (count !== shown) setShown(count);
+    if (controls && t < 1) {
+      const k = 0.08;
+      const offset = camera.position.clone().sub(controls.target);
+      const want = Math.max(900, target.span * 2.4 + 500);
+      offset.setLength(offset.length() + (want - offset.length()) * k);
+      controls.target.x += (target.x - controls.target.x) * k;
+      controls.target.z += (target.z - controls.target.z) * k;
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+    }
+  });
+  const visible = line.slice(0, shown);
+  const end = line[line.length - 1];
+  return (
+    <group>
+      <Line points={visible} color="#ffffff" lineWidth={9} depthTest={false} renderOrder={13} />
+      <Line points={visible} color="#000000" lineWidth={4.5} depthTest={false} renderOrder={14} />
+      {shown >= line.length && (
+        <mesh rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
+          <ringGeometry args={[10, 16, 32]} />
+          <meshBasicMaterial color="#000000" depthTest={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function Rig({ focus, radius, controls }: { focus: [number, number]; radius: number; controls: React.RefObject<MapControlsImpl | null> }) {
+  const { camera } = useThree();
+  useEffect(() => {
+    const distance = radius * 3.1 + 900;
+    camera.position.set(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
+    controls.current?.target.set(focus[0], 0, focus[1]);
+    controls.current?.update();
+    // Only on mount: re-centring on every radius change would fight the person dragging.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
+export function CityMap({
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, className, children,
+}: Props) {
+  const controls = useRef<MapControlsImpl | null>(null);
+  const level = traffic ? intensity(traffic.day, traffic.hour) : people ? intensity(people.day, people.hour) : 0.5;
+  useEffect(() => {
+    uniformsShared.uCenter.value = ringCenter;
+    uniformsShared.uRadius.value = radius;
+  }, [ringCenter, radius]);
+
+  return (
+    <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
+      <Canvas
+        dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
+        camera={{ fov: 36, near: 5, far: 9000, position: [0, 1500, 1500] }}
+        onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
+        aria-label="Neighborhood map"
+      >
+        <Suspense fallback={null}>
+          <Rig focus={you ?? [0, 0]} radius={radius} controls={controls} />
+          <Buildings />
+          <Streets level={level} heat={Boolean(traffic)} />
+          {people && <People level={level} center={ringCenter} radius={radius} onCount={people.onCount} />}
+          <RadiusRing
+            center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
+            onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
+          />
+          {shopLabel && <Shop label={shopLabel} />}
+          {you && <You position={you} />}
+          {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
+          {markers && <Markers markers={markers} onSelect={onSelect} />}
+          <MapControls
+            ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={260} maxDistance={3400}
+            screenSpacePanning={false}
+          />
+        </Suspense>
+      </Canvas>
+      {children}
+    </div>
+  );
+}
+
