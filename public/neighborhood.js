@@ -3,10 +3,12 @@ const directoryLabels = {
   'bilt-hq': 'within 5 miles of Bilt HQ',
 };
 const directoryLifetime = 5 * 60_000;
+const defaultMapRadii = { 'chelsea-market': 0.5, 'bilt-hq': 5 };
 
 export function mountNeighborhood(view, onRadiusChange) {
   const merchantView = view === 'merchant';
   const panel = document.getElementById('neighborhood-template').content.firstElementChild.cloneNode(true);
+  if (!merchantView) panel.querySelector('.map-heading').append(document.getElementById('map-location-template').content.cloneNode(true));
   document.getElementById(`${view}-neighborhood`).append(panel);
   const frame = panel.querySelector('iframe');
   const status = panel.querySelector('.map-status');
@@ -15,6 +17,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   let request;
   let sent;
   let region = 'chelsea-market';
+  let mapRadii = {};
 
   function send(force = false) {
     if (!context) return;
@@ -109,17 +112,28 @@ export function mountNeighborhood(view, onRadiusChange) {
     if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
     if (event.data?.type === 'pulse:map-ready') send(true);
     if (event.data?.type === 'pulse:map-area' && !merchantView
-      && Object.hasOwn(directoryLabels, event.data.region) && event.data.region !== region) {
+      && context && Object.hasOwn(directoryLabels, event.data.region) && event.data.region !== region) {
+      mapRadii[region] = context.radius;
       region = event.data.region;
+      onRadiusChange(mapRadii[region] ?? defaultMapRadii[region]);
       showMap();
     }
-    if (event.data?.type === 'pulse:map-radius' && context?.editable) {
+    if (event.data?.type === 'pulse:map-radius' && context) {
       const radius = event.data.radius;
-      if ([0.25, 0.5, 1].includes(radius)) onRadiusChange(radius);
+      if (merchantView && context.editable && [0.25, 0.5, 1].includes(radius)) onRadiusChange(radius);
+      if (!merchantView && event.data.region === region && Number.isFinite(radius) &&
+        radius >= 0.1 && radius <= (region === 'bilt-hq' ? 5 : 1.5)) {
+        onRadiusChange(radius);
+      }
     }
   });
 
   return (data, radius, { editable = false, live = false } = {}) => {
+    if (!merchantView && context && context.data.demoResetVersion !== data.demoResetVersion) {
+      region = 'chelsea-market';
+      mapRadii = {};
+    }
+    if (!merchantView && radius > 1.5) region = 'bilt-hq';
     context = { data, radius, editable: merchantView && editable, live };
     showMap();
   };

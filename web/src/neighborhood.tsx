@@ -190,7 +190,6 @@ function CustomerMap({ state }: { state: MapState }) {
   const [showTraffic, setShowTraffic] = useState(true);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState('');
-  const [mapRadii, setMapRadii] = useState<Partial<Record<Region, number>>>({});
   const [dragRadius, setDragRadius] = useState<number | null>(null);
   const now = useNow(60_000);
   const time = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]));
@@ -199,7 +198,7 @@ function CustomerMap({ state }: { state: MapState }) {
   const walkLevel = Math.round(intensity(day, hour) * 20) / 20;
   const wide = state.region === 'bilt-hq';
   const maxMiles = wide ? 5 : 1.5;
-  const miles = mapRadii[state.region] ?? (wide ? 5 : state.radius);
+  const miles = state.radius;
   const focus = (wide ? state.area ?? state.customer : state.customer ?? state.area) ?? state.merchant;
   const centre = useMemo(() => focus && toScene(focus.lat, focus.lng), [focus]);
   const metres = dragRadius ?? miles * MILE;
@@ -235,7 +234,7 @@ function CustomerMap({ state }: { state: MapState }) {
 
   function setMapRadius(value: number) {
     setDragRadius(null);
-    setMapRadii((current) => ({ ...current, [state.region]: value }));
+    window.parent.postMessage({ type: 'pulse:map-radius', region: state.region, radius: value }, location.origin);
   }
 
   return (

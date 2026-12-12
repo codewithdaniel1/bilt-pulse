@@ -37,10 +37,29 @@
     <div id="feedback" class="feedback" role="status" hidden></div>
     <template id="neighborhood-template">
       <section class="panel neighborhood-panel" aria-label="Neighborhood map">
-        <h2>Neighborhood map</h2>
-        <p class="map-status" role="status"></p>
+        <div class="map-heading">
+          <div><h2>Neighborhood map</h2><p class="map-status" role="status"></p></div>
+        </div>
         <iframe title="Interactive neighborhood map" loading="lazy"></iframe>
       </section>
+    </template>
+    <template id="map-location-template">
+      <details class="map-location">
+        <summary>Location <span id="discovery-status" class="pill">Off</span></summary>
+        <div class="map-location-menu">
+          <div class="action-row">
+            <button class="button button-primary" id="use-location" type="button">Use my location</button>
+            <button class="button button-quiet" id="stop-location" type="button" hidden>Turn off</button>
+          </div>
+          <div class="demo-tools" id="demo-tools">
+            <span>Simulated locations</span>
+            <div class="action-row">
+              <button class="button button-light" type="button" data-location="hq">Bilt HQ</button>
+              <button class="button button-light" type="button" data-location="far">Outside radius</button>
+            </div>
+          </div>
+        </div>
+      </details>
     </template>
 
     <section class="workspace" id="merchant" aria-labelledby="merchant-title" hidden>
@@ -284,28 +303,6 @@
             </div>
           </section>
 
-          <div class="customer-tools">
-            <section class="panel discovery" aria-labelledby="discovery-title">
-              <div class="discovery-heading">
-                <h2 id="discovery-title">Discovery</h2>
-                <span id="discovery-status" class="pill">Off</span>
-              </div>
-              <p>Use your location to find offers within your chosen radius.</p>
-              <label for="discovery-radius">Show offers within</label>
-              <select id="discovery-radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select>
-              <div class="action-row">
-                <button class="button button-primary" id="use-location">Use my location</button>
-                <button class="button button-quiet" id="stop-location" hidden>Turn off</button>
-              </div>
-              <div class="demo-tools" id="demo-tools">
-                <span>Simulated locations</span>
-                <div class="action-row">
-                  <button class="button button-light" data-location="hq">Bilt HQ</button>
-                  <button class="button button-light" data-location="far">Outside radius</button>
-                </div>
-              </div>
-            </section>
-          </div>
         </div>
       </div>
       <div class="workspace-map" id="customer-neighborhood" tabindex="-1"></div>

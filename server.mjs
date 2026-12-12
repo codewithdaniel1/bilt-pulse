@@ -36,7 +36,6 @@ const kobrickMenu = priceDemoMenu(kobrickLocation, [
   { sku: 'kobrick-croissant', name: 'Croissant', category: 'Pastries', price: 625 },
 ]);
 const sessionAge = 8 * 60 * 60_000;
-const radiusOptions = [0.25, 0.5, 1];
 const directoryCacheMs = 5 * 60_000;
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -329,6 +328,7 @@ export function createPulseServer(config, services = {}) {
         })),
       } : {}),
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
+      discoveryRadius: session.discoveryRadius ?? 0.5,
       discovery: location ? { source: location.source, radius: location.radius } : null,
       ...(location?.source === 'hq' ? { demoLocation: biltHq } : {}),
       demoDiscoveryOff: mode === 'demo' && Boolean(session.demoDiscoveryOff),
@@ -343,15 +343,22 @@ export function createPulseServer(config, services = {}) {
     };
   }
 
+  function setDiscoveryRadius(session, radius) {
+    if (!Number.isFinite(radius) || radius < 0.1 || radius > 5) throw new HttpError(422, 'Pick a discovery distance from 0.1 to 5 miles.');
+    session.discoveryRadius = radius;
+    if (session.location) session.location.radius = radius;
+  }
+
   function setLocation(session, workspace, input) {
-    if (!radiusOptions.includes(input.radius)) throw new HttpError(422, 'Pick a discovery distance.');
     if (mode === 'demo' && input.source === 'hq') {
       if (input.initialize === true && (session.demoDiscoveryOff || customerLocation(session, workspace))) return;
+      setDiscoveryRadius(session, input.radius);
       session.demoDiscoveryOff = false;
       session.location = { ...biltHq, radius: input.radius, source: 'hq', accuracy: 0, updated: Date.now() };
       return;
     }
     if (mode === 'demo' && ['nearby', 'far'].includes(input.source)) {
+      setDiscoveryRadius(session, input.radius);
       const location = workspace.location ?? workspace.product;
       session.location = { lat: location.lat + (input.source === 'nearby' ? 0.0028 : 0.045), lng: location.lng,
         radius: input.radius, source: input.source, accuracy: 0, updated: Date.now(), merchantId: workspace.id };
@@ -363,6 +370,7 @@ export function createPulseServer(config, services = {}) {
         Math.abs(Date.now() - input.timestamp) > locationLifetime) {
       throw new HttpError(422, 'An accurate, fresh browser location is required. Refresh your location and try again.');
     }
+    setDiscoveryRadius(session, input.radius);
     session.location = { lat: input.lat, lng: input.lng, accuracy: input.accuracy, updated: Math.min(input.timestamp, Date.now()),
       radius: input.radius, source: 'gps' };
   }
@@ -520,11 +528,14 @@ export function createPulseServer(config, services = {}) {
       resetDemoWorkspaces([...workspaces.values()]);
       for (const visitor of sessions.values()) {
         delete visitor.location;
+        delete visitor.discoveryRadius;
         delete visitor.demoDiscoveryOff;
       }
       demoResetVersion = randomBytes(12).toString('base64url');
     } else if (path === '/api/discovery') {
       setLocation(session, workspace, input);
+    } else if (path === '/api/discovery/radius') {
+      setDiscoveryRadius(session, input.radius);
     } else if (path === '/api/discovery/stop') {
       delete session.location;
       session.demoDiscoveryOff = true;
