@@ -50,8 +50,10 @@ async function api(path, body) {
   const options = body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   };
-  const query = view === 'customer' && customerOfferId ? `?offer=${encodeURIComponent(customerOfferId)}` : '';
-  const response = await fetch('/api/' + path + query, options);
+  const query = new URLSearchParams();
+  if (parameters.has('merchant')) query.set('merchant', parameters.get('merchant'));
+  if (view === 'customer' && customerOfferId) query.set('offer', customerOfferId);
+  const response = await fetch('/api/' + path + (query.size ? '?' + query : ''), options);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   return data;
@@ -210,7 +212,7 @@ function renderMerchant(data) {
   write('stat-available', available);
   write('stat-completed', merchantOffer?.completed ?? 0);
   write('stat-completed-label', data.mode === 'demo' ? 'Demo checkouts' : 'Verified test checkouts');
-  show('preview-photo', data.mode === 'demo');
+  show('preview-photo', Boolean(data.merchantLocation?.logo));
   show('merchant-location', Boolean(data.merchantLocation));
   if (data.merchantLocation) {
     const { lat, lng, mapUrl, gpsSource } = data.merchantLocation;
@@ -447,7 +449,7 @@ function renderCustomer(data) {
       : 'Enable discovery to see active offers within your chosen distance.');
     return;
   }
-  show('customer-photo', mode === 'demo');
+  show('customer-photo', Boolean(data.merchantLocation?.logo));
   write('customer-merchant', offer.merchant);
   write('customer-item', offer.name);
   write('customer-price', money(offer.price));
@@ -482,6 +484,46 @@ function renderCustomer(data) {
   show('view-transactions', done && !$('transactions').hidden);
 }
 
+function workspaceUrl(page, merchantId) {
+  const query = new URLSearchParams({ view: page });
+  if (merchantId) query.set('merchant', merchantId);
+  return '/?' + query;
+}
+
+function renderWorkspace(data) {
+  const customer = view === 'customer';
+  const merchant = data.product.merchant;
+  const label = customer ? 'Customer' : merchant;
+  write('workspace-name', label);
+  $('workspace-switcher').querySelector('summary').setAttribute('aria-label', `Switch workspace. Current workspace: ${label}`);
+  write('workspace-initial', customer ? 'C' : merchant[0]);
+  write('workspace-detail', customer ? `Viewing ${merchant} offers`
+    : data.mode === 'staging' ? 'Staging workspace'
+      : data.memberEnabled ? 'Test checkout demo' : 'Local demo workspace');
+  show('workspace-logo', !customer && Boolean(data.merchantLocation?.logo));
+  const merchantId = data.merchants?.length > 1 ? data.merchantId : null;
+  const customerUrl = workspaceUrl('customer', merchantId);
+  document.querySelector('[data-view="merchant"]').href = workspaceUrl('merchant', merchantId);
+  document.querySelector('[data-view="customer"]').href = customerUrl;
+  document.querySelector('.preview-link').href = customerUrl;
+  write('customer-subtitle', `Limited-time offers from ${merchant}.`);
+  show('workspace-switcher', true);
+  const options = $('workspace-options');
+  if (options.childElementCount) return;
+  for (const { id, name } of data.merchants) {
+    const link = document.createElement('a');
+    link.href = workspaceUrl('merchant', data.merchants.length > 1 ? id : null);
+    link.textContent = name;
+    if (!customer && id === data.merchantId) link.setAttribute('aria-current', 'page');
+    options.append(link);
+  }
+  const link = document.createElement('a');
+  link.href = customerUrl;
+  link.textContent = 'Customer';
+  if (customer) link.setAttribute('aria-current', 'page');
+  options.append(link);
+}
+
 function render(data, announce = false) {
   const resetChanged = current && data.mode === 'demo' && current.demoResetVersion !== data.demoResetVersion;
   const workspaceChanged = resetChanged || current?.sessionExpiresAt !== data.sessionExpiresAt || current?.mode !== data.mode;
@@ -497,12 +539,9 @@ function render(data, announce = false) {
   const environment = data.mode === 'staging' ? 'Bilt staging · Test only'
     : data.memberEnabled ? 'Live Member MCP' : 'Local demo';
   $('environment').lastChild.nodeValue = ` ${environment}`;
-  write('workspace-detail', data.mode === 'staging' ? 'Staging workspace'
-    : data.memberEnabled ? 'Test checkout demo' : 'Local demo workspace');
-  show('workspace-logo', data.mode === 'demo');
+  renderWorkspace(data);
   document.querySelectorAll('[data-merchant]').forEach((element) => { element.textContent = data.product.merchant; });
   document.querySelectorAll('[data-merchant-address]').forEach((element) => { element.textContent = data.merchantLocation?.address ?? ''; });
-  document.querySelectorAll('[data-merchant-initial]').forEach((element) => { element.textContent = data.product.merchant[0]; });
   show(view, true);
   show('reset-demo', view === 'merchant' && data.mode === 'demo' && data.merchantAccess);
   if (view === 'merchant') {
@@ -733,9 +772,10 @@ $('lookup-bilt-restaurant').addEventListener('click', async (event) => {
   const result = await action('member/restaurant', {}, '', event.currentTarget);
   if (!result) return;
   const restaurant = result.biltRestaurant;
-  feedback(restaurant?.coordinates ? 'Bilt verified the café and supplied its GPS pin.'
-    : restaurant ? 'Bilt verified the café listing. The GPS pin still comes from the café website.'
-      : 'Bilt returned no matching café listing. Pulse is using the café’s published location.');
+  const name = result.product.merchant;
+  feedback(restaurant?.coordinates ? `Bilt verified ${name} and supplied its GPS pin.`
+    : restaurant ? `Bilt verified the ${name} listing. Pulse is using the published GPS pin.`
+      : `Bilt returned no matching listing for ${name}. Pulse is using the published location.`);
 });
 $('refresh-points').addEventListener('click', loadPoints);
 $('retry-transactions').addEventListener('click', loadTransactions);

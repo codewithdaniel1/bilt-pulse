@@ -26,10 +26,14 @@
         </a>
       </nav>
       <div class="sidebar-footer">
-        <div class="sidebar-bottom">
-          <div class="workspace-avatar" aria-hidden="true"><span data-merchant-initial>11</span><img id="workspace-logo" src="/cafe-logo.png" alt="" hidden></div>
-          <div><strong data-merchant>11th Street Cafe</strong><small id="workspace-detail">Local demo workspace</small></div>
-        </div>
+        <details class="workspace-switcher" id="workspace-switcher" hidden>
+          <summary class="sidebar-bottom" aria-label="Switch workspace">
+            <span class="workspace-avatar" aria-hidden="true"><span id="workspace-initial">11</span><img id="workspace-logo" src="/cafe-logo.png" alt="" hidden></span>
+            <span class="workspace-label"><strong id="workspace-name">11th Street Cafe</strong><small id="workspace-detail">Local demo workspace</small></span>
+            <span class="workspace-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="workspace-options" id="workspace-options"></div>
+        </details>
         <button class="button sidebar-reset" type="button" id="reset-demo" hidden><span aria-hidden="true">↺</span> Reset demo</button>
       </div>
     </aside>
@@ -178,7 +182,7 @@
 
         <section id="customer" aria-labelledby="customer-title" hidden>
           <div class="page-heading">
-            <div><h1 id="customer-title">Nearby offers</h1><p>Limited-time offers from businesses around you.</p></div>
+            <div><h1 id="customer-title">Nearby offers</h1><p id="customer-subtitle">Limited-time offers from businesses around you.</p></div>
           </div>
 
           <div class="customer-grid">
@@ -240,7 +244,7 @@
                 <div class="action-row">
                   <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
                   <button class="button button-light" id="check-bilt" hidden>Find my Bilt benefits</button>
-                  <button class="button button-light" id="lookup-bilt-restaurant" hidden>Look up café on Bilt</button>
+                  <button class="button button-light" id="lookup-bilt-restaurant" hidden>Look up merchant on Bilt</button>
                   <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
                 </div>
                 <div class="member-metric" id="member-points" hidden>
