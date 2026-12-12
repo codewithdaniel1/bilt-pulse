@@ -11,7 +11,7 @@ import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
 import { Photo } from '@/components/ui/photo';
 
-export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; photo?: string; active?: boolean; muted?: boolean };
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; photo?: string; active?: boolean; muted?: boolean; hidden?: boolean; fresh?: boolean };
 
 type Props = {
   ringCenter: [number, number];
@@ -33,6 +33,8 @@ type Props = {
   deadSpots?: boolean;
   /** Pulse customers to draw as dots, in scene coordinates. */
   customers?: [number, number][];
+  /** How far the camera may pull back, in metres. */
+  maxZoomOut?: number;
   className?: string;
   children?: ReactNode;
 };
@@ -307,7 +309,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
       const rect = gl.domElement.getBoundingClientRect();
       ray.setFromCamera(new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
       if (!ray.ray.intersectPlane(ground, hitPoint)) return;
-      draft.current = Math.min(MILE, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
+      draft.current = Math.min(MILE * 1.5, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; onChange?.(draft.current); });
     };
@@ -358,13 +360,23 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
           </group>
         </>
       )}
-      {label && (
-        <Html key={label} position={[radius * Math.SQRT1_2, 2, radius * Math.SQRT1_2]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="-translate-y-8 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum">{label}</div>
-        </Html>
-      )}
     </group>
   );
+}
+
+/** Keeps a DOM label (rendered by CityMap, outside the canvas) next to the circle's handle. */
+function RadiusLabelTracker({ center, radius, target }: { center: [number, number]; radius: number; target: React.RefObject<HTMLDivElement | null> }) {
+  const { camera, size } = useThree();
+  const point = useMemo(() => new Vector3(), []);
+  useFrame(() => {
+    const el = target.current;
+    if (!el) return;
+    point.set(center[0] + radius * Math.SQRT1_2, 2, center[1] + radius * Math.SQRT1_2).project(camera);
+    const visible = point.z < 1;
+    el.style.opacity = visible ? '1' : '0';
+    el.style.transform = `translate3d(${((point.x + 1) / 2) * size.width}px, ${((1 - point.y) / 2) * size.height}px, 0) translate(-50%, -150%)`;
+  });
+  return null;
 }
 
 function Shop({ label }: { label?: string }) {
@@ -417,15 +429,16 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
   return (
     <>
       {markers.map((marker) => (
-        <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]}>
+        <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]} visible={!marker.hidden}>
           <mesh rotation-x={-Math.PI / 2} position-y={1.2} renderOrder={11}>
             <circleGeometry args={[marker.active ? 10 : 7, 24]} />
             <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} depthTest={false} />
           </mesh>
-          <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]}>
+          <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
-              className={`origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
+              tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
+              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.34,1.56,0.64,1)] ' : ''}origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
             >
               {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px]" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.photo && <Photo id={marker.photo} alt="" className={`mr-1.5 inline-block align-[-7px] rounded-[3px] ${marker.active ? 'size-7' : 'size-5'}`} />}
@@ -503,9 +516,10 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, className, children,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
+  const labelRef = useRef<HTMLDivElement | null>(null);
   const level = traffic ? intensity(traffic.day, traffic.hour) : people ? intensity(people.day, people.hour) : 0.5;
   useEffect(() => {
     uniformsShared.uCenter.value = ringCenter;
@@ -516,7 +530,7 @@ export function CityMap({
     <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
       <Canvas
         dpr={[1, 1.25]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
-        camera={{ fov: 36, near: 5, far: 9000, position: [0, 1500, 1500] }}
+        camera={{ fov: 36, near: 5, far: 14000, position: [0, 1500, 1500] }}
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
         aria-label="Neighborhood map"
       >
@@ -530,16 +544,20 @@ export function CityMap({
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
           />
+          {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} />}
           {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
           {you && <You position={you} />}
           {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
           {markers && <Markers markers={markers} onSelect={onSelect} />}
           <MapControls
-            ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={260} maxDistance={3400}
+            ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={200} maxDistance={maxZoomOut}
             screenSpacePanning={false}
           />
         </Suspense>
       </Canvas>
+      {radiusLabel && (
+        <div ref={labelRef} className="pointer-events-none absolute top-0 left-0 z-10 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum" aria-hidden>{radiusLabel}</div>
+      )}
       {children}
     </div>
   );

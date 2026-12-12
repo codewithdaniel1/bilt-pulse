@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { DiscountFilter } from '@/components/ui/discount-filter';
+import { DistanceSlider } from '@/components/ui/distance-slider';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
 import { itemReviews, placeDetails } from '@/data/places';
@@ -46,6 +47,8 @@ const dayType = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend'
 const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 const mins = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 const shopIds = Object.keys(merchantLocations);
+/** The server takes ¼, ½ or 1 mile for discovery; ask for the next size up and trim to the exact distance here. */
+const serverRadius = (miles: number) => (miles <= 0.25 ? 0.25 : miles <= 0.5 ? 0.5 : 1);
 
 export function CustomerView() {
   const workspace = useWorkspace();
@@ -53,7 +56,11 @@ export function CustomerView() {
   const member = useMember();
   const now = useNow(15_000);
   const you = useMemo(() => toScene(biltHq.lat, biltHq.lng), []);
-  const [radius, setRadius] = useState(0.5);
+  const [chosenRadius, setChosenRadius] = useState(0.5);
+  const [radiusSet, setRadiusSet] = useState(false);
+  const [autoRadius, setAutoRadius] = useState<number | null>(null);
+  const radius = !radiusSet && autoRadius ? Math.max(chosenRadius, autoRadius) : chosenRadius;
+  const setRadius = (miles: number) => { setChosenRadius(miles); setRadiusSet(true); setAutoRadius(null); };
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Set<Category>>(new Set());
   const [minDiscount, setMinDiscount] = useState(0);
@@ -67,11 +74,12 @@ export function CustomerView() {
   // Start discovery from Bilt HQ once, and follow the distance filter afterwards.
   useEffect(() => {
     if (!primary || primary.mode !== 'demo') return;
-    if (!primary.discovery && !primary.demoDiscoveryOff) void act('discovery', { source: 'hq', radius, initialize: true }, shopIds[0]).catch(() => {});
+    if (!primary.discovery && !primary.demoDiscoveryOff) void act('discovery', { source: 'hq', radius: serverRadius(radius), initialize: true }, shopIds[0]).catch(() => {});
   }, [primary?.mode, Boolean(primary?.discovery)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (primary?.discovery && primary.discovery.radius !== radius) void act('discovery', { source: primary.discovery.source === 'gps' ? 'hq' : primary.discovery.source, radius }, shopIds[0]).catch(() => {});
-  }, [radius]); // eslint-disable-line react-hooks/exhaustive-deps
+    const wanted = serverRadius(radius);
+    if (primary?.discovery && primary.discovery.radius !== wanted) void act('discovery', { source: primary.discovery.source === 'gps' ? 'hq' : primary.discovery.source, radius: wanted }, shopIds[0]).catch(() => {});
+  }, [serverRadius(radius)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (primary) syncMember(primary.memberEnabled, primary.memberConnected); }, [primary?.memberEnabled, primary?.memberConnected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const benefits = member.connected && member.offers ? member.offers : memberBenefits;
@@ -119,10 +127,10 @@ export function CustomerView() {
   const metres = radius * MILE;
   const inRange = useMemo(() => rows.filter((row) => distance(row.position, you) <= metres && row.expires > now), [rows, you, metres, now]);
   const ask = useMemo(() => parseAsk(query), [query]);
-  const visible = useMemo(() => rows
+  const matching = useMemo(() => rows
     .map((row) => ({ ...row, distance: distance(row.position, you), walk: walks.get(row.id)! }))
     .map((row) => ({ ...row, fit: fitFor(row, row.walk, ask, now, benefits) }))
-    .filter((row) => row.distance <= metres && row.expires > now && row.walk)
+    .filter((row) => row.expires > now && row.walk)
     .filter((row) => !picked.size || picked.has(row.category))
     .filter((row) => !ask.categories.length || ask.categories.includes(row.category))
     .filter((row) => ask.maxPrice === null || row.fromPrice <= ask.maxPrice)
@@ -131,20 +139,40 @@ export function CustomerView() {
     .filter((row) => !benefitOnly || Boolean(benefitFor(benefits, row.merchant)))
     .filter((row) => !ask.text || `${row.merchant} ${row.headline} ${row.category} ${row.menu.map((m) => m.name).join(' ')}`.toLowerCase().includes(ask.text))
     .sort((a, b) => sort === 'best' ? b.fit.score - a.fit.score : sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount),
-  [rows, you, metres, picked, minDiscount, ask, sort, now, walks, benefitOnly, benefits]);
+  [rows, you, picked, minDiscount, ask, sort, now, walks, benefitOnly, benefits]);
+
+  // A search with nothing in range widens the distance to the nearest match, unless the customer set it.
+  const searching = Boolean(ask.text) || hasConstraints(ask);
+  useEffect(() => {
+    if (radiusSet || !searching) { setAutoRadius(null); return; }
+    if (matching.some((row) => row.distance <= chosenRadius * MILE)) { setAutoRadius(null); return; }
+    const nearest = Math.min(...matching.map((row) => row.distance));
+    setAutoRadius(Number.isFinite(nearest) && nearest <= 1.5 * MILE ? Math.ceil((nearest / MILE + 0.05) * 20) / 20 : null);
+  }, [matching, searching, radiusSet, chosenRadius]);
+
+  // Fog of war: places that just came into range are flagged for a few seconds and listed first.
+  const seen = useRef<Map<string, number>>(new Map());
+  const inside = matching.filter((row) => row.distance <= metres);
+  const nowMs = Date.now();
+  for (const row of inside) if (!seen.current.has(row.id)) seen.current.set(row.id, seen.current.size ? nowMs : 0);
+  for (const id of [...seen.current.keys()]) if (!inside.some((r) => r.id === id)) seen.current.delete(id);
+  const fresh = (id: string) => nowMs - (seen.current.get(id) ?? 0) < 6000;
+  const visible = [...inside].sort((a, b) => Number(fresh(b.id)) - Number(fresh(a.id)));
+  const [, bump] = useState(0);
+  useEffect(() => { if (inside.some((r) => fresh(r.id))) { const t = setTimeout(() => bump((n) => n + 1), 6100); return () => clearTimeout(t); } }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = rows.find((row) => row.id === selected) ?? null;
   const route = active ? walks.get(active.id) ?? null : null;
   const markers: MapMarker[] = rows.map((row) => ({
     id: row.id, position: row.position, title: money(row.fromPrice), detail: row.merchant, logo: row.server?.logo, photo: hasPhoto(row.id) ? row.id : undefined,
-    active: row.id === selected, muted: !visible.some((v) => v.id === row.id),
+    active: row.id === selected, hidden: !visible.some((v) => v.id === row.id), fresh: fresh(row.id),
   }));
   const toggle = (category: Category) => setPicked((prev) => {
     const next = new Set(prev);
     if (next.has(category)) next.delete(category); else next.add(category);
     return next;
   });
-  const filterCount = (radius !== 0.5 ? 1 : 0) + (minDiscount ? 1 : 0) + (benefitOnly ? 1 : 0) + (sort !== 'best' ? 1 : 0);
+  const filterCount = (minDiscount ? 1 : 0) + (benefitOnly ? 1 : 0) + (sort !== 'best' ? 1 : 0);
   const held = workspace.reservations.filter((r) => r.status === 'reserved');
   const serverClaims = shopIds.map((id) => ({ id, state: server.get(id) })).filter(({ state }) => state?.claim && state.claim.status !== 'completed');
 
@@ -179,6 +207,10 @@ export function CustomerView() {
               return <Chip key={category} on={picked.has(category)} onClick={() => toggle(category)}><Icon className="size-3.5" />{category}</Chip>;
             })}
           </div>
+          <DistanceSlider value={radius} onChange={setRadius} />
+          {autoRadius && !radiusSet && radius > chosenRadius && (
+            <p className="-mt-1 text-[12.5px] text-graphite" aria-live="polite">Nothing matched within {milesLabel(chosenRadius)}, so the search widened to {milesLabel(radius)}. Move the slider to set it yourself.</p>
+          )}
           <div className="flex items-center justify-between pt-1">
             <p className="text-[13px] text-slate" aria-live="polite">{visible.length} {visible.length === 1 ? 'place' : 'places'} within {milesLabel(radius)}</p>
             <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}
@@ -190,7 +222,6 @@ export function CustomerView() {
             {filtersOpen && (
               <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', bounce: 0, duration: 0.3 }} className="overflow-hidden">
                 <div className="space-y-4 pt-2 pb-1">
-                  <Segmented label="Distance" value={radius} onChange={setRadius} options={[0.25, 0.5, 1].map((m) => ({ value: m, label: `Within ${milesLabel(m)}` }))} />
                   <DiscountFilter value={minDiscount} onChange={setMinDiscount} discounts={inRange.filter((r) => !picked.size || picked.has(r.category)).map((r) => r.discount)} />
                   <Segmented label="Sort" value={sort} onChange={setSort}
                     options={[{ value: 'best', label: 'Best for me' }, { value: 'nearest', label: 'Nearest' }, { value: 'ending', label: 'Ending' }, { value: 'deal', label: 'Biggest %' }]} />
@@ -240,6 +271,7 @@ export function CustomerView() {
                   </span>
                   <span className="truncate pl-6 text-[13.5px] text-graphite">{row.headline}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[12.5px] text-slate tnum">
+                    {fresh(row.id) && <span className="animate-[pop-in_420ms_cubic-bezier(0.34,1.56,0.64,1)] rounded-[4px] bg-ink px-1.5 py-px text-[11.5px] font-semibold text-paper">New in range</span>}
                     <span className="font-semibold text-ink">{row.discount}% off</span>
                     {benefitFor(benefits, row.merchant) && <span className="rounded-[4px] px-1.5 py-px text-[11.5px] font-medium text-ink ring-1 ring-ink ring-inset">Bilt benefit</span>}
                     <span className="flex items-center gap-1"><Footprints className="size-3.5" />{mins(row.walk.seconds)} min walk{row.walk.crowdSeconds > 45 ? ', busy' : ''}</span>
@@ -255,7 +287,7 @@ export function CustomerView() {
           <div className="px-5 py-12 text-center">
             <p className="text-[15px] font-semibold text-ink">No offers match</p>
             <p className="mx-auto mt-1 max-w-[30ch] text-[13.5px] text-slate">Widen the distance or clear a filter to see more of the neighborhood.</p>
-            <Button variant="outline" className="mt-4" onClick={() => { setPicked(new Set()); setMinDiscount(0); setQuery(''); setRadius(1); setBenefitOnly(false); }}>Show everything nearby</Button>
+            <Button variant="outline" className="mt-4" onClick={() => { setPicked(new Set()); setMinDiscount(0); setQuery(''); setRadius(1.5); setBenefitOnly(false); }}>Show everything nearby</Button>
           </div>
         )}
 
@@ -264,7 +296,8 @@ export function CustomerView() {
       </aside>
 
       <section className="relative h-[64dvh] min-h-[440px] lg:h-full lg:flex-1" aria-label="Map of nearby offers">
-        <CityMap className="absolute inset-0" ringCenter={you} radius={metres} radiusLabel={milesLabel(radius)} you={you}
+        <CityMap className="absolute inset-0" ringCenter={you} radius={metres} radiusLabel={milesLabel(radius)} you={you} maxZoomOut={6500}
+          onRadiusChange={(m) => setRadius(Math.min(1.5, Math.max(0.1, m / MILE)))} onRadiusCommit={(m) => setRadius(Math.round(Math.min(1.5, Math.max(0.1, m / MILE)) * 20) / 20)}
           traffic={showTraffic ? { day: dayType(), hour: hourNow() } : null}
           markers={markers} onSelect={(id) => setSelected((cur) => (cur === id ? null : id))} route={route?.points ?? null}>
           <div className="pointer-events-none absolute top-4 left-4">

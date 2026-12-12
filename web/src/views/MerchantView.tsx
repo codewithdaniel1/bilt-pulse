@@ -211,7 +211,7 @@ export function MerchantView() {
       <section className="relative h-[58dvh] min-h-[400px] lg:h-full lg:flex-1" aria-label="Map around your shop">
         <CityMap
           className="absolute inset-0" ringCenter={center} radius={radius * MILE}
-          onRadiusChange={(m) => setRadius(m / MILE)}
+          onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
           onRadiusCommit={(m) => setRadius(snap(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
           traffic={layer === 'traffic' ? { day, hour } : null}
