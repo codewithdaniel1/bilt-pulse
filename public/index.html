@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8f5">
+  <meta name="description" content="Launch and discover time-sensitive neighborhood offers.">
+  <title>Bilt Pulse</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a href="/" class="wordmark" aria-label="Bilt Pulse home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>Bilt <strong>Pulse</strong></span>
+      </a>
+      <nav aria-label="Workspace">
+        <a href="/?view=merchant" data-view="merchant" class="nav-item">
+          <span aria-hidden="true" class="nav-icon store-icon">▥</span> Merchant dashboard
+        </a>
+        <a href="/?view=customer" data-view="customer" class="nav-item">
+          <span aria-hidden="true" class="nav-icon">⌖</span> Nearby offers
+        </a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="workspace-avatar" aria-hidden="true" data-merchant-initial>J</div>
+        <div><strong data-merchant>Juniper Coffee</strong><small id="workspace-detail">Local demo workspace</small></div>
+      </div>
+    </aside>
+
+    <div class="page">
+      <header class="topbar">
+        <span class="breadcrumb" id="breadcrumb">Merchant workspace</span>
+        <span class="environment" id="environment"><i></i> Local demo</span>
+      </header>
+      <main>
+        <div id="feedback" class="feedback" role="status" hidden></div>
+
+        <section id="merchant" aria-labelledby="merchant-title" hidden>
+          <div class="page-heading">
+            <div><h1 id="merchant-title">Merchant dashboard</h1><p>Send a timely offer to customers near your shop.</p></div>
+            <a class="button button-light preview-link" href="/?view=customer" target="_blank" rel="noopener">Open customer view <span aria-hidden="true">↗</span></a>
+          </div>
+
+          <form id="access" class="panel access-panel" hidden>
+            <h2>Merchant access</h2>
+            <label for="merchant-code">Workspace access code</label>
+            <input id="merchant-code" name="code" type="password" required autocomplete="current-password">
+            <button class="button button-primary">Open dashboard</button>
+          </form>
+
+          <div id="merchant-content" hidden>
+            <div class="stats" aria-label="Current offer activity">
+              <article class="stat"><span class="stat-icon stat-signal" aria-hidden="true">◉</span><div><span>Offer status</span><strong id="stat-status">Ready to launch</strong></div></article>
+              <article class="stat"><span class="stat-icon stat-held" aria-hidden="true">◷</span><div><span>Reserved</span><strong id="stat-held">0</strong></div></article>
+              <article class="stat"><span class="stat-icon stat-completed" aria-hidden="true">✓</span><div><span id="stat-completed-label">Demo completions</span><strong id="stat-completed">0</strong></div></article>
+            </div>
+
+            <div class="merchant-grid">
+              <form id="publish" class="panel offer-builder">
+                <div class="panel-title"><h2>Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>Juniper Coffee</span>.</p></div>
+                <div class="field">
+                  <label for="trigger">What’s happening at your shop?</label>
+                  <select id="trigger" name="trigger"><option>Slow foot traffic</option><option>Extra inventory</option><option>Open capacity</option></select>
+                </div>
+                <div class="form-grid">
+                  <div class="field"><label for="discount">Discount</label><div class="unit-input"><input id="discount" name="discount" type="number" min="0" max="40" value="25" required><span>%</span></div></div>
+                  <div class="field"><label for="quantity">Offer quantity</label><div class="unit-input"><input id="quantity" name="quantity" type="number" min="1" max="20" value="8" required><span>items</span></div></div>
+                  <div class="field"><label for="minutes">Duration</label><select id="minutes" name="minutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45" selected>45 minutes</option><option value="60">60 minutes</option></select></div>
+                  <div class="field"><label for="radius">Offer radius</label><select id="radius" name="radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select></div>
+                </div>
+                <div class="margin-line"><span>Contribution per item</span><strong id="contribution">$4.50</strong></div>
+                <button class="button button-primary publish-button" id="publish-button">Approve &amp; launch <span aria-hidden="true">↗</span></button>
+                <p class="field-note" id="publish-note">The offer goes to nearby customers who enabled discovery.</p>
+              </form>
+
+              <article class="panel preview-panel" aria-labelledby="preview-title">
+                <div class="preview-heading"><h2 id="preview-title">Offer preview</h2><span class="pill" id="preview-status">Draft</span></div>
+                <div class="product-photo" id="preview-photo" role="img" aria-label="A coffee and croissant on a café table"></div>
+                <div class="preview-content">
+                  <p class="merchant-caption" data-merchant>Juniper Coffee</p>
+                  <h3 id="preview-name">Coffee &amp; croissant</h3>
+                  <div class="price"><strong id="preview-price">$9.00</strong><s id="preview-original">$12.00</s></div>
+                  <div class="offer-meta">
+                    <span><i aria-hidden="true">◷</i> <span id="preview-time">45 min</span></span>
+                    <span><i aria-hidden="true">⌖</i> <span id="preview-radius">0.5 mi radius</span></span>
+                  </div>
+                  <div class="active-controls" id="active-controls" hidden>
+                    <span id="remaining"></span>
+                    <button class="button button-quiet" type="button" id="end-offer">End offer</button>
+                  </div>
+                  <button class="button button-light reconcile-button" id="reconcile" hidden>Check pending checkouts</button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section id="customer" aria-labelledby="customer-title" hidden>
+          <div class="page-heading">
+            <div><h1 id="customer-title">Nearby offers</h1><p>Limited-time offers from businesses around you.</p></div>
+          </div>
+
+          <div class="customer-grid">
+            <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
+              <div class="empty-art" aria-hidden="true"><span>⌖</span></div>
+              <h2 id="empty-title">Discover offers nearby</h2>
+              <p id="empty-detail">Enable discovery to see active offers within your chosen distance.</p>
+            </section>
+
+            <article class="panel customer-offer" id="customer-offer" hidden>
+              <div class="product-photo customer-photo" id="customer-photo" role="img" aria-label="A coffee and croissant on a café table"></div>
+              <div class="customer-offer-content">
+                <div class="customer-offer-heading">
+                  <p class="merchant-caption" id="customer-merchant"></p>
+                  <span class="pill live" id="customer-offer-status">Live offer</span>
+                </div>
+                <h2 id="customer-item"></h2>
+                <div class="price"><strong id="customer-price"></strong><s id="customer-original"></s></div>
+                <div class="offer-meta">
+                  <span id="customer-distance-row"><i aria-hidden="true">⌖</i> <span id="customer-distance"></span></span>
+                  <span><i aria-hidden="true">◷</i> <span id="customer-time"></span></span>
+                </div>
+                <div class="customer-actions">
+                  <button class="button button-primary" id="claim">Reserve this offer</button>
+                  <div class="checkout-box" id="checkout-box" hidden>
+                    <strong id="reservation-title">Offer reserved</strong>
+                    <p id="reservation-detail"></p>
+                    <div class="action-row">
+                      <button class="button button-primary" id="demo-checkout" hidden>Complete demo checkout</button>
+                      <button class="button button-primary" id="live-checkout" hidden>Continue to Bilt Checkout <span aria-hidden="true">↗</span></button>
+                      <button class="button button-light" id="refresh-checkout" hidden>Check checkout status</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <div class="customer-tools">
+              <section class="panel discovery" aria-labelledby="discovery-title">
+                <div class="discovery-heading">
+                  <h2 id="discovery-title">Discovery</h2>
+                  <span id="discovery-status" class="pill">Off</span>
+                </div>
+                <p>Use your location to find offers within your chosen radius.</p>
+                <label for="discovery-radius">Show offers within</label>
+                <select id="discovery-radius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option></select>
+                <div class="action-row">
+                  <button class="button button-primary" id="use-location">Use my location</button>
+                  <button class="button button-quiet" id="stop-location" hidden>Turn off</button>
+                </div>
+                <div class="demo-tools" id="demo-tools">
+                  <span>Simulated locations</span>
+                  <div class="action-row">
+                    <button class="button button-light" data-location="nearby">Nearby</button>
+                    <button class="button button-light" data-location="far">Outside radius</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel member-panel" id="member-panel" hidden aria-labelledby="member-title">
+                <div class="discovery-heading"><h2 id="member-title">Bilt member offers</h2><span class="pill" id="member-status">Disconnected</span></div>
+                <p>Review your existing Bilt offers before continuing to staging checkout.</p>
+                <div class="action-row">
+                  <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
+                  <button class="button button-light" id="check-bilt" hidden>Check Bilt offers</button>
+                  <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
+                </div>
+                <details id="member-details" hidden><summary>View my Bilt offers</summary><pre id="member-offers"></pre></details>
+              </section>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
