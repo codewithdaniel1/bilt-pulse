@@ -3,4 +3,16 @@ node_modules/
 .env.*
 !.env.example
 data/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+*.log
 .DS_Store

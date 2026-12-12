@@ -17,6 +17,10 @@ Open [Bilt Pulse](http://localhost:45454). The default **Local demo** uses Junip
 
 The app runs on localhost using Node, SQLite and a plain HTML/CSS/JavaScript frontend. The SQLite file persists offers and reservations, including checkout idempotency keys. Merchant access and Bilt tokens live in the local server session. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
 
+### Working with collaborators
+
+Each collaborator signs in with their own Bilt account on their own localhost instance. Keep credentials in your local `.env` and commit only the blank `.env.example` template. Keep local databases, private keys, logs and real account exports out of commits, issues and screenshots. Review changes to dependencies and server code before running a collaborator’s branch with live credentials.
+
 ## Bilt staging
 
 ### Verify Member MCP on its own
