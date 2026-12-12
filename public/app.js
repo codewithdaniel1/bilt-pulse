@@ -598,7 +598,7 @@ function selectedFixture(source) {
 document.querySelectorAll('[data-view]').forEach((item) => {
   if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
 });
-write('breadcrumb', view === 'merchant' ? 'Merchant workspace' : 'Customer discovery');
+if (view === 'customer') write('breadcrumb', 'Customer discovery');
 
 $('access').addEventListener('submit', (event) => {
   event.preventDefault();

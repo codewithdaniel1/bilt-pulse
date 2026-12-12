@@ -18,7 +18,8 @@
       </a>
       <nav aria-label="Workspace">
         <a href="/?view=merchant" data-view="merchant" class="nav-item">
-          <span aria-hidden="true" class="nav-icon store-icon">▥</span> Merchant dashboard
+          <span aria-hidden="true" class="nav-icon store-icon">▥</span>
+          <span data-merchant>11th Street Cafe</span>
         </a>
         <a href="/?view=customer" data-view="customer" class="nav-item">
           <span aria-hidden="true" class="nav-icon">⌖</span> Nearby offers
@@ -35,7 +36,7 @@
 
     <div class="page">
       <header class="topbar">
-        <span class="breadcrumb" id="breadcrumb">Merchant workspace</span>
+        <span class="breadcrumb" id="breadcrumb">Dashboard</span>
         <span class="environment" id="environment"><i></i> Local demo</span>
       </header>
       <main>
@@ -43,12 +44,12 @@
 
         <section id="merchant" aria-labelledby="merchant-title" hidden>
           <div class="page-heading">
-            <div><h1 id="merchant-title">Merchant dashboard</h1><p>Send a timely offer to customers near your shop.</p></div>
+            <div><h1 id="merchant-title" data-merchant>11th Street Cafe</h1><p>Send a timely offer to customers near your shop.</p></div>
             <a class="button button-light preview-link" href="/?view=customer" target="_blank" rel="noopener">Open customer view <span aria-hidden="true">↗</span></a>
           </div>
 
           <form id="access" class="panel access-panel" hidden>
-            <h2>Merchant access</h2>
+            <h2>Workspace access</h2>
             <label for="merchant-code">Workspace access code</label>
             <input id="merchant-code" name="code" type="password" required autocomplete="current-password">
             <button class="button button-primary">Open dashboard</button>
@@ -57,7 +58,7 @@
           <div id="merchant-content" hidden>
             <section class="panel merchant-location" id="merchant-location" aria-labelledby="location-title" hidden>
               <div>
-                <h2 id="location-title">Merchant location</h2>
+                <h2 id="location-title">Location</h2>
                 <p data-merchant-address></p>
                 <p id="merchant-coordinates" class="merchant-coordinates"></p>
                 <p id="merchant-gps-source" class="merchant-coordinates"></p>
