@@ -47,6 +47,15 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 ## Bilt staging
 
+### Chelsea Market merchant API
+
+`GET /api/merchants/chelsea-market` is a same-origin JSON endpoint for the frontend. Run Pulse with `BILT_MEMBER_ENABLED=1` and connect Bilt in the same browser to load the live directory. The server caches successful searches for five minutes per signed-in session. [Bilt Member MCP docs](https://mcp.bilt.com/docs)
+
+- `area` contains the map center and the 800-meter radius. `biltStatus` is `ok`, `partial`, `no_matches`, `unavailable`, `disabled`, or `connect_bilt`. `checkedAt` is an ISO timestamp after an attempt and is otherwise null.
+- `merchants` contains up to 15 live listings plus local fallback entries where needed. Each listing has an `id`, `name`, `address`, `distanceMeters`, `source`, and a `location` with `lat`, `lng`, and `source`. Bilt listings include `biltMerchantId` and merchant fields such as category, cuisine, rating, price range, description, and dining partner status where available.
+- A listing’s `source` can be `bilt_mcp` or `public`. A map pin’s `location.source` can be `bilt_mcp`, `nyc_geosearch`, `public_map`, or `market_building`. The live Bilt responses supplied addresses without GPS coordinates, so the server resolves public Manhattan addresses with NYC Planning GeoSearch and checks the resulting pins against the radius. Market building pins are approximate. [NYC Planning GeoSearch docs](https://geosearch.planninglabs.nyc/docs/)
+- The endpoint provides merchant discovery data. Priced menus and checkout inventory continue to come from the existing workspace catalog.
+
 ### Verify Member MCP on its own
 
 Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. The customer view loads your Bilt Points balance from Member MCP and has a **Refresh points** button. Click **Find my Bilt benefits** to see dining benefits from the live `get_offers` result alongside the local offer. Pulse highlights any benefit text that names that merchant. Bilt’s benefit terms apply. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard. The demo needs no card details.

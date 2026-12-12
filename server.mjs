@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, lookupBiltRestaurant, startMemberConnect } from './lib/bilt.mjs';
 import { matchBiltRestaurant } from './lib/bilt-merchant.mjs';
+import { checkChelseaMerchants, chelseaDirectory } from './lib/chelsea-merchants.mjs';
 import { distanceMeters, HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 import { createDemoCustomers } from './lib/demo-customers.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
@@ -28,6 +29,7 @@ const catchMenu = priceDemoMenu(catchLocation, [
 const sessionAge = 8 * 60 * 60_000;
 const radiusOptions = [0.25, 0.5, 1];
 const biltHq = { lat: 40.7405942, lng: -74.0075211 };
+const directoryCacheMs = 5 * 60_000;
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
@@ -147,10 +149,12 @@ export function createPulseServer(config, services = {}) {
   const { origin, mode, product, memberEnabled = mode === 'staging' } = config;
   const sessions = new Map();
   const checkoutOperations = new Set();
+  const directoryReads = new WeakMap();
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
   const memberCardLimitCheck = services.checkBiltCardLimit ?? checkBiltCardLimit;
+  const memberDirectoryCheck = services.checkChelseaMerchants ?? checkChelseaMerchants;
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
   function openWorkspace(location, product, menu, database) {
     return {
@@ -206,6 +210,42 @@ export function createPulseServer(config, services = {}) {
     if (session.location?.updated + locationLifetime <= Date.now()) delete session.location;
     const location = session.location;
     return location?.merchantId && location.merchantId !== workspace.id ? null : location;
+  }
+
+  async function getChelseaDirectory(session, fetchSite) {
+    if (!memberEnabled) return chelseaDirectory('disabled');
+    if (!session?.member) return chelseaDirectory('connect_bilt');
+    if (fetchSite && fetchSite !== 'none' && fetchSite !== 'same-origin') {
+      throw new HttpError(403, 'Chelsea Market merchant discovery must be requested by Pulse.');
+    }
+    const connection = session.memberConnection;
+    const cached = directoryReads.get(session);
+    if (cached && cached.connection === connection && (cached.pending || cached.until > Date.now())) {
+      return cached.pending ?? cached.value;
+    }
+    const read = { connection };
+    directoryReads.set(session, read);
+    read.pending = Promise.resolve().then(() => memberDirectoryCheck(session))
+      .catch((error) => {
+        if (error instanceof HttpError && error.status === 401) throw error;
+        return chelseaDirectory('unavailable', [], new Date().toISOString());
+      })
+      .then((directory) => {
+        if (!session.member || session.memberConnection !== connection) {
+          throw new HttpError(401, 'The Bilt account connection changed. Check again.');
+        }
+        return directory;
+      });
+    try {
+      read.value = await read.pending;
+    } catch (error) {
+      if (directoryReads.get(session) === read) directoryReads.delete(session);
+      throw error;
+    } finally {
+      read.pending = null;
+    }
+    read.until = Date.now() + (read.value.biltStatus === 'unavailable' ? 30_000 : directoryCacheMs);
+    return read.value;
   }
 
   function state(session, workspace, selectedOfferId) {
@@ -344,6 +384,10 @@ export function createPulseServer(config, services = {}) {
     }
     const url = new URL(request.url, origin);
     const path = url.pathname;
+    if (request.method === 'GET' && path === '/api/merchants/chelsea-market') {
+      const session = sessionFor(request, response, false);
+      return json(response, 200, await getChelseaDirectory(session, request.headers['sec-fetch-site']));
+    }
     const merchantId = url.searchParams.get('merchant');
     const workspace = merchantId === null ? primary : workspaces.get(merchantId);
     if (!workspace && path.startsWith('/api/')) throw new HttpError(404, 'This merchant workspace is unavailable.');
@@ -419,6 +463,7 @@ export function createPulseServer(config, services = {}) {
       extra = { redirect: startMemberConnect(session, origin) };
       session.oauthMerchant = workspace.id;
     } else if (path === '/api/member/disconnect' && memberEnabled) {
+      directoryReads.delete(session);
       delete session.checkedOffers;
       delete session.member;
       delete session.memberConnection;
