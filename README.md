@@ -51,23 +51,9 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 ## Bilt staging
 
-### Chelsea Market merchant API
+### Merchant directory API
 
-`GET /api/merchants/chelsea-market` is a same-origin JSON endpoint for the frontend. Run Pulse with `BILT_MEMBER_ENABLED=1` and connect Bilt in the same browser to load the live directory. The server caches successful searches for five minutes per signed-in session. [Bilt Member MCP docs](https://mcp.bilt.com/docs)
-
-- `area` contains the map center and the 800-meter radius. `biltStatus` is `ok`, `partial`, `no_matches`, `unavailable`, `disabled`, or `connect_bilt`. `checkedAt` is an ISO timestamp after an attempt and is otherwise null.
-- `merchants` contains up to 150 live listings plus local fallback entries. Pulse searches seven points around Chelsea Market, with separate searches for cafés, coffee shops, bakeries, and dessert shops. Each listing has an `id`, `name`, `address`, `distanceMeters`, `source`, and a `location` with `lat`, `lng`, and `source`. Bilt listings include `biltMerchantId` and fields such as category, cuisine, rating, price range, description, and dining partner status where available.
-- `coverage.liveListings` is the number of Bilt listings in the response. `coverage` also reports completed and planned geography and query counts, `listingLimit`, `moreAvailable`, and `rateLimited`. Pulse reuses one authorized MCP connection for each scan, runs searches in batches of three, and returns available results if Bilt rate limits a later batch.
-- A listing’s `source` can be `bilt_mcp` or `public`. A map pin’s `location.source` can be `bilt_mcp`, `nyc_geosearch`, `public_map`, or `market_building`. The live Bilt responses supplied addresses without GPS coordinates, so the server resolves public Manhattan addresses with NYC Planning GeoSearch and checks the resulting pins against the radius. Market building pins are approximate. [NYC Planning GeoSearch docs](https://geosearch.planninglabs.nyc/docs/)
-- The endpoint provides merchant discovery data. Priced menus and checkout inventory continue to come from the existing workspace catalog.
-
-### Five-mile Bilt HQ merchant API
-
-Use `GET /api/merchants/bilt-hq` after connecting Bilt. It has the same response shape as the Chelsea Market endpoint and centers the search on 837 Washington Street. Every returned merchant pin is within a five-mile straight-line radius (8,046.72 meters). This directory has its own five-minute cache for each signed-in session. [Bilt HQ announcement](https://newsroom.biltrewards.com/bilt-announces-new-headquarters-in-new-york-citys-meatpacking-district)
-
-Pulse runs 28 searches from 19 points around the circle, including searches across the Hudson. It deduplicates Bilt merchant IDs and sorts the results by distance from HQ. `coverage.liveListings` reports the returned Bilt count, `coverage.unresolvedLocations` counts candidates that could not be pinned, and `coverage.moreAvailable` indicates that a Bilt result page or the directory limit may have left out additional listings. Bilt's ranked search pages set the practical coverage limit.
-
-The wider search uses coordinates supplied by Bilt where available. Manhattan addresses can use NYC GeoSearch. The U.S. Census Geocoder provides estimated street locations for matched New York and New Jersey addresses, marked `location.source: "us_census_geocoder"`. [U.S. Census Geocoding Services](https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html)
+The frontend can use the 800-meter Chelsea Market directory at `GET /api/merchants/chelsea-market` or the five-mile directory centered on Bilt HQ at `GET /api/merchants/bilt-hq`. Both load Bilt listings with a signed-in session. See the [merchant directory API handoff](docs/merchant-directory-api.md) for local setup, a frontend fetch example, response fields, and status handling.
 
 ### Verify Member MCP on its own
 
