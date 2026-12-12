@@ -23,7 +23,7 @@ Choose **Reset demo** below the merchant profile to clear local demo offers, res
 
 The app runs on localhost using Node and SQLite. The frontend is React, Vite, Tailwind CSS 4 and Three.js, in `web/`. `npm run build` compiles it into `public/` (`index.html`, `app.js`, `style.css`), the files `server.mjs` serves, and the built files are committed so `npm start` works without a build. Run `npm run dev` beside `npm start` for hot reload at http://localhost:5173. The workspace data (merchants, offers, reservations, points) lives in `web/src/data` and the browser's local storage, so the merchant and customer tabs stay in sync.
 
-The neighborhood map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand plus hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
+The neighborhood map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand plus hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`. The UI typeface is Schibsted Grotesk (OFL); it ships at `/fonts/geist.woff2` because that is the font path `server.mjs` serves. For another rehearsal with a fresh inventory batch, start with a new file, for example `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
 
 ### Working with collaborators
 

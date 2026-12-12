@@ -9,8 +9,15 @@ function signedArea(ring: number[]) {
 }
 
 /** Extrudes one DAO tile (decimetre footprints + heights) into a single geometry: walls and flat roofs. */
+/** Rings are delta-encoded (first point absolute, then differences) to keep the bundle small. */
+function decode(ring: number[]) {
+  const out = ring.slice();
+  for (let i = 2; i < out.length; i++) out[i] += out[i - 2];
+  return out;
+}
+
 export function buildTile(key: string): BufferGeometry {
-  const { b } = cityData.tiles[key];
+  const b = cityData.tiles[key].b.map((building) => ({ h: building.h, p: building.p.map((polygon) => polygon.map(decode)) }));
   let vertices = 0, indices = 0;
   for (const building of b) for (const polygon of building.p) {
     let ringVertices = 0;

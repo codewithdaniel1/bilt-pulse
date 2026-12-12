@@ -114,7 +114,6 @@ export function ruleStatus(rule: DiscountRule, now = Date.now()): RuleStatus {
   const date = new Date(now), hour = date.getHours() + date.getMinutes() / 60;
   return rule.when.days.includes(date.getDay()) && hour >= rule.when.start && hour < rule.when.end ? 'live' : 'scheduled';
 }
-export const statusLabel: Record<RuleStatus, string> = { live: 'Live', scheduled: 'Scheduled', paused: 'Paused', ended: 'Ended', sold_out: 'Sold out' };
 /** Minutes left in the current live window. */
 export function minutesLeft(rule: DiscountRule, now = Date.now()) {
   if (rule.when.kind === 'now') return Math.max(0, Math.ceil((rule.when.startedAt + rule.when.minutes * 60_000 - now) / 60_000));
