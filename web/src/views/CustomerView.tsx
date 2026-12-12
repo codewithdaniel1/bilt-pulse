@@ -297,6 +297,7 @@ function OfferCarousel({ rows, onOpen }: { rows: (Row & { walk: Walk })[]; onOpe
             style={{ animation: `pulse-slide ${SLIDE_MS}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }}
             onAnimationEnd={() => go(1)} />
         </div>
+        <div className="relative overflow-hidden">
         <AnimatePresence mode="popLayout" initial={false} custom={direction}>
           <motion.button
             key={row.id} type="button" custom={direction} onClick={() => onOpen(row.id)}
@@ -320,6 +321,7 @@ function OfferCarousel({ rows, onOpen }: { rows: (Row & { walk: Walk })[]; onOpe
             </span>
           </motion.button>
         </AnimatePresence>
+        </div>
         {rows.length > 1 && (
           <div className="flex border-t border-rule">
             <button type="button" onClick={() => go(-1)} aria-label="Previous offer" className="grid h-9 flex-1 place-items-center text-slate hover:bg-mist hover:text-ink"><ChevronLeft className="size-4" /></button>

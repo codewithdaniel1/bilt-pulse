@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { merchantLocations } from '@/data/locations';
-import { act, useServer, type MenuEntry, type ServerOffer, type ServerState } from '@/lib/api';
+import { act, refresh, request, useServer, type MenuEntry, type ServerOffer, type ServerState } from '@/lib/api';
 import { MILE, toScene } from '@/lib/geo';
 import { money } from '@/lib/format';
 import { connect, syncMember, useMember } from '@/lib/member';
@@ -240,18 +240,23 @@ export function MerchantView() {
 async function publish(state: ServerState, merchantId: string, menu: MenuEntry[], draft: Draft) {
   if (draft.when.kind !== 'now') return 0;
   const items = itemsIn(menu, draft.scope).filter((i) => !tooDeep([i], draft.discount).length);
-  let count = 0;
-  for (const item of items) {
-    try {
-      await act('merchant/publish', {
-        sku: item.sku, trigger: 'Slow foot traffic', discount: draft.discount,
-        quantity: Math.min(draft.limit, item.inventory), minutes: draft.when.minutes, radius: snap(draft.radius),
-      }, merchantId);
-      count++;
-    } catch (error) {
-      notify(`${item.name}: ${(error as Error).message}`, true);
+  const minutes = draft.when.minutes;
+  let count = 0, failed = 0;
+  // Several requests at a time: a whole-menu discount is one offer per item.
+  const queue = [...items];
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      try {
+        await request('merchant/publish', {
+          sku: item.sku, trigger: 'Slow foot traffic', discount: draft.discount,
+          quantity: Math.min(draft.limit, item.inventory), minutes, radius: snap(draft.radius),
+        }, merchantId || undefined);
+        count++;
+      } catch { failed++; }
     }
-  }
+  }));
+  await refresh(merchantId);
+  if (failed) notify(`${failed} ${failed === 1 ? 'item' : 'items'} could not go on sale at this discount.`, true);
   return count;
 }
 
