@@ -5,7 +5,10 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, lookupBiltRestaurant, startMemberConnect } from './lib/bilt.mjs';
 import { matchBiltRestaurant } from './lib/bilt-merchant.mjs';
-import { biltHq, biltHqDirectory, checkBiltHqMerchants, checkChelseaMerchants, chelseaDirectory } from './lib/merchant-directory.mjs';
+import {
+  biltHq, biltHqDirectory, biltHqLocalDirectory, checkBiltHqMerchants, checkBiltHqLocalMerchants,
+  checkChelseaMerchants, chelseaDirectory,
+} from './lib/merchant-directory.mjs';
 import { distanceMeters, HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 import { createDemoCustomers } from './lib/demo-customers.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
@@ -174,6 +177,7 @@ export function createPulseServer(config, services = {}) {
   const memberCardLimitCheck = services.checkBiltCardLimit ?? checkBiltCardLimit;
   const merchantDirectories = new Map([
     ['/api/merchants/chelsea-market', { fallback: chelseaDirectory, check: services.checkChelseaMerchants ?? checkChelseaMerchants }],
+    ['/api/merchants/bilt-hq-local', { fallback: biltHqLocalDirectory, check: services.checkBiltHqLocalMerchants ?? checkBiltHqLocalMerchants }],
     ['/api/merchants/bilt-hq', { fallback: biltHqDirectory, check: services.checkBiltHqMerchants ?? checkBiltHqMerchants }],
   ]);
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });

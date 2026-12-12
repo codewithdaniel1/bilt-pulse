@@ -37,7 +37,7 @@ The hackathon app runs on localhost using Node, SQLite, and the frontend in `pub
 
 ### Map prototype
 
-Both views include David’s interactive neighborhood map. The merchant map shows simulated customer markers within the offer radius, plus traffic and walk-time layers. The customer map can switch between Chelsea Market and the five-mile Bilt HQ directory. It shows searchable Bilt merchant pins, groups nearby results in the five-mile view, and can draw a modeled walking route from Bilt HQ in the Chelsea Market view.
+Both views include David’s interactive neighborhood map. The merchant map shows simulated customer markers within the offer radius, plus traffic and walk-time layers. The customer map can switch between the 1.5-mile and five-mile Bilt HQ directories. It shows searchable Bilt merchant pins, groups nearby results in the five-mile view, and can draw a modeled walking route from Bilt HQ in the local view.
 
 Drag the customer map circle or use the distance slider to filter Bilt pins and set the customer’s offer discovery distance. On the merchant map, drag the circle or choose a preset while drafting or editing an offer. The radius settles on ¼, ½, or 1 mile and updates the offer form.
 
@@ -57,7 +57,7 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 ### Merchant directory API
 
-The frontend can use the 800-meter Chelsea Market directory at `GET /api/merchants/chelsea-market` or the five-mile directory centered on Bilt HQ at `GET /api/merchants/bilt-hq`. Both load Bilt listings with a signed-in session. See the [merchant directory API handoff](docs/merchant-directory-api.md) for local setup, a frontend fetch example, response fields, and status handling.
+The customer map uses `GET /api/merchants/bilt-hq-local` for 1.5 miles and `GET /api/merchants/bilt-hq` for five miles. The original 800-meter Chelsea Market directory is available at `GET /api/merchants/chelsea-market`. These endpoints load Bilt listings with a signed-in session. See the [merchant directory API handoff](docs/merchant-directory-api.md) for local setup, a frontend fetch example, response fields, and status handling.
 
 ### Verify Member MCP on its own
 
@@ -65,7 +65,7 @@ Run `BILT_MEMBER_ENABLED=1 npm start` and open [Customer](http://localhost:45454
 
 If you have a Bilt Card, the total credit limit loads automatically alongside your points. It is displayed in whole dollars in your signed-in customer view and clears when you disconnect.
 
-The map loads the Chelsea Market merchant directory after sign-in. Demo workspaces use published menus, and the merchant dashboard shows each workspace’s GPS source.
+The customer map loads the local Bilt HQ merchant directory after sign-in. Demo workspaces use published menus, and the merchant dashboard shows each workspace’s GPS source.
 
 ### Verify Checkout and run the integrated flow
 

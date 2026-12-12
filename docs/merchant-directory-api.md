@@ -1,9 +1,10 @@
 # Merchant directory API
 
-Use the five-mile Bilt HQ directory for the wider customer map and the Chelsea Market directory for the local demo. Both routes return the same JSON shape.
+Use the 1.5-mile Bilt HQ directory for the local customer map and the five-mile Bilt HQ directory for the wider map. All three routes return the same JSON shape.
 
 | Endpoint | Center | Straight-line radius |
 | --- | --- | --- |
+| `GET /api/merchants/bilt-hq-local` | Bilt HQ, 837 Washington Street | 1.5 miles (2,414.016 m) |
 | `GET /api/merchants/bilt-hq` | Bilt HQ, 837 Washington Street | 5 miles (8,046.72 m) |
 | `GET /api/merchants/chelsea-market` | Chelsea Market, 75 Ninth Avenue | 800 m |
 
@@ -11,7 +12,7 @@ Use the five-mile Bilt HQ directory for the wider customer map and the Chelsea M
 
 1. Use the backend from `main`. From the repository root, run `npm ci` with Node.js 24 or newer, then run `BILT_MEMBER_ENABLED=1 npm start`.
 2. Open [Customer](http://localhost:45454/?view=customer) and select **Connect Bilt**. Sign in with your own account on Bilt’s site.
-3. In the same browser, open the [Bilt HQ endpoint](http://localhost:45454/api/merchants/bilt-hq) or the [Chelsea Market endpoint](http://localhost:45454/api/merchants/chelsea-market). Confirm `biltStatus` and `coverage.liveListings` after the first search finishes.
+3. In the same browser, open the [local Bilt HQ endpoint](http://localhost:45454/api/merchants/bilt-hq-local) or the [five-mile Bilt HQ endpoint](http://localhost:45454/api/merchants/bilt-hq). Confirm `biltStatus` and `coverage.liveListings` after the first search finishes.
 
 Call the API with a relative URL from the browser origin that serves Pulse. The local app, its session cookie, and Bilt’s sign-in callback use `http://localhost:45454`. Use that origin for live integration testing. The standalone Vite preview on port 5173 is a separate origin.
 
@@ -22,7 +23,7 @@ Pulse keeps the Bilt access token server-side. Use the browser’s existing sess
 ## Fetch from the frontend
 
 ```ts
-type MerchantArea = 'bilt-hq' | 'chelsea-market';
+type MerchantArea = 'bilt-hq-local' | 'bilt-hq' | 'chelsea-market';
 
 async function loadMerchantDirectory(area: MerchantArea, signal?: AbortSignal) {
   const response = await fetch(`/api/merchants/${area}`, {
@@ -99,7 +100,7 @@ The example uses a fictional listing.
 | `coverage.searchedAreas`, `coverage.searchedQueries` | Completed search points and queries. Compare with `plannedAreas` and `plannedQueries` when coverage is partial. |
 | `coverage.moreAvailable` | Bilt reported additional ranked results or Pulse omitted results above its `listingLimit` cap. |
 | `coverage.rateLimited` | A Bilt rate limit stopped the search early. |
-| `coverage.unresolvedLocations` | Bilt HQ only. Number of candidates without a usable pin. Those candidates are omitted from `merchants`. |
+| `coverage.unresolvedLocations` | Available on both Bilt HQ routes. Number of candidates without a usable pin. Those candidates are omitted from `merchants`. |
 | `merchants[].source` | `bilt_mcp` for a Bilt merchant record or `public` for a Pulse fallback. Use `diningPartner === true` before showing a dining-partner label. |
 | `merchants[].location.source` | `bilt_mcp`, `nyc_geosearch`, `us_census_geocoder`, `public_map`, or `market_building`. The Census source is an estimated street location. The market-building source is an approximate shared pin. |
 
@@ -120,7 +121,7 @@ These statuses can come back with HTTP 200. An HTTP 401 means the member session
 
 ## Scope and verification
 
-The five-mile search queries 19 locations with restaurant, café, and bakery searches. Bilt’s ranked results determine which merchants surface, so the number returned can vary. Use the directory for customer map pins and the workspace IDs in `GET /api/state` for offer and checkout actions. In demo mode, the merchant map reads `demoCustomers` from the merchant-authorized workspace state.
+The 1.5-mile directory searches 15 locations with queries for dining, cafés, bakeries, shops, fitness, and pharmacies. The five-mile directory searches 19 locations with restaurant, café, and bakery queries. Bilt’s ranked results determine which merchants surface, so the number returned can vary. Use the directory for customer map pins and the workspace IDs in `GET /api/state` for offer and checkout actions. In demo mode, the merchant map reads `demoCustomers` from the merchant-authorized workspace state.
 
 Run `npm test` for radius, geocoding, and rate-limit coverage. The five-mile route and session isolation were verified with fixtures. The New Jersey address fallback was checked with a public address. Use the signed-in steps above to measure the live Bilt count for your session.
 

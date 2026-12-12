@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withBiltMerchantTools } from '../lib/bilt.mjs';
-import { biltHq, biltHqArea, checkBiltHqMerchants, checkChelseaMerchants, chelseaDirectory, chelseaMarket, locateDirectoryListings, readDirectoryListings } from '../lib/merchant-directory.mjs';
+import {
+  biltHq, biltHqArea, checkBiltHqLocalMerchants, checkBiltHqMerchants, checkChelseaMerchants,
+  chelseaDirectory, chelseaMarket, locateDirectoryListings, readDirectoryListings,
+} from '../lib/merchant-directory.mjs';
 import { matchCensusAddress, metroAddress } from '../lib/census-geocoder.mjs';
 import { matchNycAddress } from '../lib/nyc-geosearch.mjs';
 import { distanceMeters, HttpError, mile } from '../lib/pulse.mjs';
@@ -194,6 +197,36 @@ test('Bilt HQ searches both sides of the Hudson and filters by the five-mile cir
   const listings = result.merchants.filter(({ source }) => source === 'bilt_mcp');
   assert.deepEqual(listings.map(({ id }) => id), ['bilt:hoboken', 'bilt:inside']);
   assert.equal(listings[0].location.source, 'us_census_geocoder');
+});
+
+test('the local HQ directory retains Bilt merchants beyond Chelsea Market and enforces the 1.5-mile boundary', async () => {
+  const coordinatesAt = (miles) => ({ lat: biltHq.lat + miles * mile / 111_194.9266, lng: biltHq.lng });
+  const searches = [];
+  const result = await checkBiltHqLocalMerchants({}, {
+    withTools: (_session, useTools) => useTools({
+      async search(center, query) {
+        searches.push({ center, query });
+        if (query.includes('fitness')) {
+          return makePayload({ name: 'Local fitness studio', merchant_catalog_id: 'fitness', coordinates: coordinatesAt(1.2) });
+        }
+        return makePayload(
+          { name: 'At the edge', merchant_catalog_id: 'edge', coordinates: coordinatesAt(1.4995) },
+          { name: 'Outside the circle', merchant_catalog_id: 'outside', coordinates: coordinatesAt(1.5005) },
+        );
+      },
+    }),
+    locate: async () => assert.fail('Bilt already supplied coordinates.'),
+  });
+  assert.equal(result.area.id, 'bilt-hq-local');
+  assert.equal(result.area.radiusMeters, 1.5 * mile);
+  assert.equal(result.coverage.searchedAreas, 15);
+  assert.equal(result.coverage.searchedQueries, 28);
+  assert.ok(searches.some(({ center }) => distanceMeters(biltHq, center) >= mile));
+  assert.ok(searches.every(({ center }) => distanceMeters(biltHq, center) < 1.5 * mile));
+  const live = result.merchants.filter(({ source }) => source === 'bilt_mcp');
+  assert.deepEqual(live.map(({ id }) => id), ['bilt:fitness', 'bilt:edge']);
+  assert.ok(live.every(({ distanceMeters }) => distanceMeters > chelseaMarket.radiusMeters));
+  assert.equal(result.coverage.liveListings, 2);
 });
 
 test('Census fallback requires the merchant street and New York or New Jersey locality to match', () => {
