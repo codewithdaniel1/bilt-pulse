@@ -70,6 +70,10 @@
               <article class="stat"><span class="stat-icon" aria-hidden="true">✓</span><div><span id="stat-completed-label">Demo checkouts</span><strong id="stat-completed">0</strong></div></article>
             </div>
 
+            <div class="panel offer-picker" id="merchant-offer-picker" hidden>
+              <div><label for="merchant-offer-select">Manage offers</label><select id="merchant-offer-select"></select></div>
+              <button class="button button-light" type="button" id="new-offer">New offer</button>
+            </div>
             <div class="merchant-grid">
               <form id="publish" class="panel offer-builder">
                 <div class="panel-title"><h2 id="publish-heading">Launch an offer</h2><p>Set the terms for your offer at <span data-merchant>11th Street Cafe</span>.</p></div>
@@ -148,6 +152,9 @@
 
           <div class="customer-grid">
             <div class="customer-main">
+              <div class="panel offer-picker" id="customer-offer-picker" hidden>
+                <div><label for="customer-offer-select">Choose a nearby offer</label><select id="customer-offer-select"></select></div>
+              </div>
               <section class="panel customer-empty" id="empty" aria-labelledby="empty-title">
                 <div class="empty-art" aria-hidden="true"><span>⌖</span></div>
                 <h2 id="empty-title">Discover offers nearby</h2>

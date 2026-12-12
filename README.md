@@ -19,7 +19,7 @@ The merchant dashboard shows the café’s GPS coordinates and a link to its map
 
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
-The merchant can choose **Edit offer** and **Relaunch offer** to apply revised terms to new reservations. **End offer** closes discovery for the current launch. **Delete offer** removes it from the merchant’s current view. Existing reservations keep their original terms, and completed orders remain in Transactions.
+Use **New offer** while another offer is live. **Manage offers** selects the launch to edit, relaunch, end, or delete. Customers can choose among eligible nearby offers and hold one reservation at a time. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
 
 Choose **Reset demo** below the merchant profile to clear local demo offers, reservations, and transactions and restore the sample inventory for another rehearsal.
 

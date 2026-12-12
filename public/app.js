@@ -19,6 +19,8 @@ let lastFix;
 let lastFixSent = 0;
 let bootstrapped = false;
 let editingOfferId = null;
+let merchantOfferId;
+let customerOfferId = '';
 let deletingOfferId = null;
 let resettingDemoVersion = null;
 let memberOffers = null;
@@ -48,7 +50,8 @@ async function api(path, body) {
   const options = body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   };
-  const response = await fetch('/api/' + path, options);
+  const query = view === 'customer' && customerOfferId ? `?offer=${encodeURIComponent(customerOfferId)}` : '';
+  const response = await fetch('/api/' + path + query, options);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   return data;
@@ -57,6 +60,20 @@ async function api(path, body) {
 function setPill(id, text, live) {
   write(id, text);
   $(id).classList.toggle('live', live);
+}
+
+function offerOptions(id, offers, selected, includeDraft = false) {
+  const select = $(id);
+  const options = offers.map((offer) => [
+    offer.id, `${offer.name} · ${money(offer.price)}${includeDraft ? ` · ${labels[offer.status]}` : ''}`,
+  ]);
+  if (includeDraft) options.unshift(['', 'New offer']);
+  const signature = JSON.stringify(options);
+  if (select.dataset.options !== signature) {
+    select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+    select.dataset.options = signature;
+  }
+  if (select.value !== selected) select.value = selected;
 }
 
 function updateDraft() {
@@ -142,7 +159,13 @@ function renderMerchant(data) {
   show('merchant-content', data.merchantAccess);
   show('access', !data.merchantAccess && data.merchantNeedsCode);
   if (!data.merchantAccess) return;
-  const { product, merchantOffer } = data;
+  const { product, merchantOffers } = data;
+  if (merchantOfferId && !merchantOffers.some((offer) => offer.id === merchantOfferId)) merchantOfferId = undefined;
+  const merchantOffer = merchantOfferId === '' ? null
+    : merchantOffers.find((offer) => offer.id === merchantOfferId) ?? merchantOffers[0] ?? null;
+  data.merchantOffer = merchantOffer;
+  show('merchant-offer-picker', merchantOffers.length > 0);
+  offerOptions('merchant-offer-select', merchantOffers, merchantOffer?.id ?? '', true);
   if (!bootstrapped) {
     populateMenu();
     show('menu-field', data.menu?.length > 0);
@@ -332,6 +355,11 @@ async function loadCreditLimit() {
 
 function renderCustomer(data) {
   const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked } = data;
+  const choices = [...(data.customerOffers ?? [])];
+  if (offer && !choices.some((item) => item.id === offer.id)) choices.unshift(offer);
+  show('customer-offer-picker', choices.length > 1 && (!claim || claim.status === 'completed'));
+  offerOptions('customer-offer-select', choices, offer?.id ?? '');
+  $('claim').disabled = false;
   if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
   const discoveryLabel = { gps: 'Location on', nearby: 'Simulated nearby', far: 'Simulated outside radius' }[discovery?.source];
   setPill('discovery-status', discoveryLabel ?? 'Off', Boolean(discovery));
@@ -424,6 +452,7 @@ function render(data, announce = false) {
     if (resetChanged) {
       $('publish').reset();
       editingOfferId = null;
+      merchantOfferId = undefined;
       bootstrapped = false;
     }
     renderMerchant(data);
@@ -444,6 +473,9 @@ async function action(path, body, message = '', button) {
   if (button) button.disabled = true;
   try {
     const data = await api(path, body);
+    if (path === 'merchant/publish' || path === 'merchant/relaunch' || path === 'merchant/delete') {
+      merchantOfferId = undefined;
+    }
     if (Array.isArray(data.memberOffers)) memberOffers = data.memberOffers;
     if (path === 'member/disconnect') memberOffers = null;
     render(data);
@@ -539,6 +571,17 @@ $('access').addEventListener('submit', (event) => {
     .then((result) => { if (result) $('merchant-code').value = ''; });
 });
 $('publish').addEventListener('input', updateDraft);
+$('merchant-offer-select').addEventListener('change', () => {
+  merchantOfferId = $('merchant-offer-select').value;
+  editingOfferId = null;
+  renderMerchant(current);
+});
+$('new-offer').addEventListener('click', () => {
+  merchantOfferId = '';
+  editingOfferId = null;
+  renderMerchant(current);
+  ($(current.menu?.length ? 'menu-search' : 'trigger')).focus();
+});
 $('menu-search').addEventListener('input', () => populateMenu());
 $('publish').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -553,6 +596,7 @@ $('publish').addEventListener('submit', (event) => {
 $('edit-offer').addEventListener('click', () => {
   const offer = current?.merchantOffer;
   if (!offer || busy) return;
+  merchantOfferId = offer.id;
   editingOfferId = offer.id;
   copyOfferToDraft(offer);
   updateDraft();
@@ -615,7 +659,16 @@ $('discovery-radius').addEventListener('change', () => {
 document.querySelectorAll('[data-location]').forEach((button) => {
   button.addEventListener('click', () => selectedFixture(button.dataset.location));
 });
-$('claim').addEventListener('click', (event) => action('claims', { id: current.offer.id }, 'Your offer is reserved.', event.currentTarget));
+$('customer-offer-select').addEventListener('change', () => {
+  customerOfferId = $('customer-offer-select').value;
+  revision++;
+  $('claim').disabled = true;
+  void poll();
+});
+$('claim').addEventListener('click', (event) => {
+  customerOfferId = current.offer.id;
+  action('claims', { id: customerOfferId }, 'Your offer is reserved.', event.currentTarget);
+});
 $('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, 'Demo checkout complete.', event.currentTarget));
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
 $('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));

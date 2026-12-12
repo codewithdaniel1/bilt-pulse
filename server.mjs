@@ -173,9 +173,9 @@ export function createPulseServer(config, services = {}) {
     }
   }, 30_000).unref();
 
-  function state(session) {
+  function state(session, selectedOfferId) {
     if (session.location?.updated + locationLifetime <= Date.now()) delete session.location;
-    const customer = store.customerView(session.customer, session.location);
+    const customer = store.customerView(session.customer, session.location, selectedOfferId);
     return {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
       demoResetVersion: mode === 'demo' ? demoResetVersion : null,
@@ -190,9 +190,11 @@ export function createPulseServer(config, services = {}) {
         sku, name, category, price, cost, minimumContribution, inventory, maxDiscount,
       })) : [],
       merchantOffer: session.merchant ? safeOffer(store.merchantView(), true) : null,
+      merchantOffers: session.merchant ? store.merchantOffers().map((offer) => safeOffer(offer, true)) : [],
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
       discovery: session.location ? { source: session.location.source, radius: session.location.radius } : null,
       offer: safeOffer(customer.offer),
+      customerOffers: customer.offers.map((offer) => safeOffer(offer)),
       claim: safeClaim(customer.claim),
       distance: customer.distance,
       memberConnected: Boolean(session.member),
@@ -307,7 +309,7 @@ export function createPulseServer(config, services = {}) {
       return response.end();
     }
     if (request.method === 'GET' && path === '/api/state') {
-      return json(response, 200, state(sessionFor(request, response)));
+      return json(response, 200, state(sessionFor(request, response), url.searchParams.get('offer')));
     }
     if (request.method === 'GET' && path === '/api/customer/transactions') {
       const session = sessionFor(request, response, false);
@@ -409,7 +411,7 @@ export function createPulseServer(config, services = {}) {
     } else {
       throw new HttpError(404, 'This action is unavailable in the current mode.');
     }
-    return json(response, 200, { ...state(session), ...extra });
+    return json(response, 200, { ...state(session, url.searchParams.get('offer')), ...extra });
   }
 
   const server = createServer((request, response) => {
