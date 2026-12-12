@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CalendarClock, Clock, Footprints, Layers, Pause, Play, Plus, Search, Square, Trash2, Users, Zap } from 'lucide-react';
+import { CalendarClock, Clock, Footprints, Pause, Play, Plus, Search, Square, Trash2, Users, Zap } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -26,8 +26,8 @@ const today = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' :
 export const milesLabel = (miles: number) => (Math.abs(miles - 0.25) < 0.005 ? '¼ mi' : Math.abs(miles - 0.5) < 0.005 ? '½ mi' : `${Number(miles.toFixed(2))} mi`);
 
 const blankDraft = (): RuleDraft => ({
-  name: '', scope: { kind: 'categories', categories: ['Pastries'] }, discount: 25,
-  when: { kind: 'now', minutes: 45, startedAt: 0 }, radius: 0.5, limit: 15,
+  name: '', scope: { kind: 'store' }, discount: 20,
+  when: { kind: 'now', minutes: 60, startedAt: 0 }, radius: 0.5, limit: 20,
 });
 
 export function MerchantView() {
@@ -40,7 +40,6 @@ export function MerchantView() {
   const [hour, setHour] = useState(nowHour);
   const [following, setFollowing] = useState(true);
   const [showTraffic, setShowTraffic] = useState(true);
-  const [showPeople, setShowPeople] = useState(true);
   const [people, setPeople] = useState(0);
   const peopleRef = useRef(0);
 
@@ -87,21 +86,20 @@ export function MerchantView() {
           onRadiusCommit={(m) => setRadius(Math.max(0.1, Math.round((m / MILE) * 20) / 20))}
           radiusLabel={milesLabel(radius)}
           traffic={showTraffic ? { day, hour } : null}
-          people={showPeople ? { day, hour, onCount } : null}
+          people={{ day, hour, onCount }}
           shopLabel={home.merchant} live={liveRules.length > 0}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-4 sm:p-5">
             <div className="pointer-events-auto text-ink">
-              <p className="flex items-center gap-1.5 text-[12.5px] text-graphite"><Users className="size-3.5" />People in your radius now</p>
+              <p className="flex items-center gap-1.5 text-[13px] text-graphite"><Users className="size-3.5" />People near your shop right now</p>
               <p className="font-serif text-[64px] leading-[0.95] tracking-[-0.02em] tnum" aria-live="polite">{people.toLocaleString()}</p>
-              <p className="mt-1 text-[13px] text-graphite tnum">{members.toLocaleString()} with Pulse discovery on</p>
+              <p className="mt-1 text-[13px] text-graphite tnum">{members.toLocaleString()} of them would see your discount</p>
             </div>
             <div className="pointer-events-auto flex flex-col items-end gap-2">
               <div className="flex gap-1 rounded-md bg-paper p-1 shadow-lift">
-                <LayerToggle on={showTraffic} onToggle={() => setShowTraffic((v) => !v)} icon={<Footprints className="size-4" />} label="Foot traffic" />
-                <LayerToggle on={showPeople} onToggle={() => setShowPeople((v) => !v)} icon={<Layers className="size-4" />} label="People" />
+                <LayerToggle on={showTraffic} onToggle={() => setShowTraffic((v) => !v)} icon={<Footprints className="size-4" />} label="Busy streets" />
               </div>
-              <p className="hidden text-[12px] text-graphite sm:block">Drag the ring to set the radius</p>
+              <p className="hidden text-[12.5px] text-graphite sm:block">Drag the white circle to choose how far</p>
             </div>
           </div>
           <TimeScrubber day={day} onDay={setDay} hour={hour} following={following} best={best} rules={rules}
@@ -113,10 +111,9 @@ export function MerchantView() {
         <div className="px-6 pt-6 pb-5">
           <h1 className="font-serif text-[34px] leading-none tracking-[-0.01em]">{home.merchant}</h1>
           <p className="mt-2 text-[13.5px] text-slate">{home.address}, Union Square</p>
-          <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">
-            <Metric label="Reserved now" value={String(reservedNow)} />
-            <Metric label="Redeemed today" value={String(workspace.redeemedToday)} />
-            <Metric label="Pulse sales" value={money(workspace.revenueToday)} />
+          <dl className="mt-5 grid grid-cols-2 divide-x divide-rule border-y border-rule">
+            <Metric label="Sold with discounts today" value={String(workspace.redeemedToday + reservedNow * 0)} />
+            <Metric label="Money made today" value={money(workspace.revenueToday)} />
           </dl>
         </div>
 
@@ -129,9 +126,9 @@ export function MerchantView() {
             <motion.div key="rules" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }}>
               <section className="px-6 pb-6" aria-labelledby="discounts-title">
                 <div className="flex items-center justify-between">
-                  <h2 id="discounts-title" className="text-[15px] font-semibold">Discounts</h2>
-                  <Button size="sm" onClick={startNew}><Plus className="size-4" />New discount</Button>
+                  <h2 id="discounts-title" className="text-[15px] font-semibold">Your discounts</h2>
                 </div>
+                <Button size="lg" className="mt-3 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>
                 {rules.length ? (
                   <ul className="mt-3 divide-y divide-rule border-y border-rule">
                     {rules.map((rule) => (
@@ -140,7 +137,7 @@ export function MerchantView() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="mt-3 border-y border-rule py-6 text-[13.5px] text-slate">No discounts yet. Start one now, or schedule one for your slow hours.</p>
+                  <p className="mt-3 text-[13.5px] text-slate">No discounts yet. Start one when the shop is quiet and nearby customers get told right away.</p>
                 )}
               </section>
               <MenuSection />
@@ -148,8 +145,9 @@ export function MerchantView() {
           )}
         </AnimatePresence>
 
-        <section className="border-t border-rule px-6 py-6" aria-labelledby="streets-title">
-          <h2 id="streets-title" className="text-[14px] font-semibold">Busiest streets in your radius</h2>
+        <details className="border-t border-rule px-6 py-5">
+          <summary className="cursor-pointer list-none text-[14px] font-semibold text-ink">Busiest streets near you</summary>
+          <h2 id="streets-title" className="sr-only">Busiest streets near you</h2>
           <p className="mt-0.5 text-[12.5px] text-slate">{day === 'weekday' ? 'Weekdays' : 'Weekends'} at {formatHour(hour)}, people per hour</p>
           <ol className="mt-3 space-y-2.5">
             {streets.map((street) => (
@@ -165,7 +163,7 @@ export function MerchantView() {
           <p className="mt-4 flex items-center gap-1.5 text-[12.5px] text-slate">
             <Clock className="size-3.5" />Busiest {day === 'weekday' ? 'weekday' : 'weekend'} hours here: {best.map(formatHour).join(', ')}
           </p>
-        </section>
+        </details>
       </aside>
     </div>
   );
@@ -182,12 +180,11 @@ function RuleRow({ rule, now, focused, onFocus, onEdit }: { rule: DiscountRule; 
             <span className="truncate text-[14px] font-semibold text-ink">{rule.name}</span>
             <StatusTag status={status} />
           </span>
-          <span className="mt-0.5 block text-[13px] text-graphite">{rule.discount}% off {scopeLabel(rule.scope).toLowerCase()}, {items.length} {items.length === 1 ? 'item' : 'items'}</span>
+          <span className="mt-0.5 block text-[13px] text-graphite">{rule.discount}% off {scopeLabel(rule.scope).toLowerCase()}</span>
           <span className="mt-1 flex flex-wrap gap-x-3 text-[12.5px] text-slate tnum">
             <span className="flex items-center gap-1">{rule.when.kind === 'now' ? <Zap className="size-3.5" /> : <CalendarClock className="size-3.5" />}
               {status === 'live' ? `${minutesLeft(rule, now)} min left` : whenLabel(rule.when)}</span>
-            <span>{milesLabel(rule.radius)}</span>
-            <span>{rule.reserved}/{rule.limit} claimed</span>
+            <span>{rule.reserved} sold</span>
           </span>
         </button>
         <div className="flex shrink-0 gap-0.5">
@@ -216,8 +213,8 @@ function Composer({ draft, onChange, onCancel, onSubmit, editing, perHour, hour 
   const when = draft.when;
   const valid = items.length > 0 && thin.length === 0 && (when.kind === 'now' || (when.days.length > 0 && when.end > when.start));
   const kinds = [
-    { value: 'store', label: 'Whole store' }, { value: 'categories', label: 'Item types' },
-    { value: 'specials', label: 'Specials' }, { value: 'items', label: 'Items' },
+    { value: 'store', label: 'Everything' }, { value: 'categories', label: 'A type' },
+    { value: 'specials', label: 'Specials' }, { value: 'items', label: 'Pick items' },
   ] as const;
   const setKind = (kind: Scope['kind']) => set({
     scope: kind === 'categories' ? { kind, categories: ['Pastries'] } : kind === 'items' ? { kind, itemIds: [] } : { kind },
@@ -228,13 +225,13 @@ function Composer({ draft, onChange, onCancel, onSubmit, editing, perHour, hour 
   return (
     <form className="space-y-5 px-6 pb-6" onSubmit={(event) => { event.preventDefault(); if (valid) onSubmit(draft); }}>
       <div className="flex items-center justify-between">
-        <h2 className="text-[15px] font-semibold">{editing ? 'Edit discount' : 'New discount'}</h2>
+        <h2 className="text-[15px] font-semibold">{editing ? 'Change discount' : 'Start a discount'}</h2>
         <button type="button" onClick={onCancel} className="text-[13px] font-medium text-slate hover:text-ink">Cancel</button>
       </div>
 
       <div className="space-y-2">
-        <Label>Applies to</Label>
-        <Segmented label="Applies to" value={scope.kind} onChange={setKind} options={kinds.map((k) => ({ value: k.value, label: k.label }))} />
+ <Label className="text-[14px]">What’s on sale?</Label>
+        <Segmented label="What’s on sale" value={scope.kind} onChange={setKind} options={kinds.map((k) => ({ value: k.value, label: k.label }))} />
         {scope.kind === 'categories' && (
           <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Item types">
             {menuCategories.map((category) => {
@@ -279,24 +276,19 @@ function Composer({ draft, onChange, onCancel, onSubmit, editing, perHour, hour 
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2">
-          <Label htmlFor="discount">Discount</Label>
-          <NumberStepper id="discount" label="Discount" value={draft.discount} min={5} max={home.maxDiscount} step={5} unit="%" onChange={(discount) => set({ discount })} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="limit">Limit</Label>
-          <NumberStepper id="limit" label="Limit" value={draft.limit} min={1} max={99} unit="orders" onChange={(limit) => set({ limit })} />
-        </div>
+      <div className="space-y-2">
+        <Label className="text-[14px]">How much off?</Label>
+        <Segmented label="How much off" value={draft.discount} onChange={(discount) => set({ discount })}
+          options={[10, 15, 20, 25, 30, 40].map((d) => ({ value: d, label: `${d}%` }))} />
       </div>
 
       <div className="space-y-2">
-        <Label>When</Label>
-        <Segmented label="When" value={when.kind} onChange={(kind) => set({ when: kind === 'now' ? { kind, minutes: 45, startedAt: 0 } : { kind, days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}
-          options={[{ value: 'now', label: 'Start now' }, { value: 'schedule', label: 'Every week' }]} />
+        <Label className="text-[14px]">When?</Label>
+        <Segmented label="When" value={when.kind} onChange={(kind) => set({ when: kind === 'now' ? { kind, minutes: 60, startedAt: 0 } : { kind, days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}
+          options={[{ value: 'now', label: 'Right now' }, { value: 'schedule', label: 'Every week' }]} />
         {when.kind === 'now' ? (
-          <Segmented label="How long it runs" value={when.minutes} onChange={(minutes) => set({ when: { ...when, minutes } })}
-            options={[15, 30, 45, 60, 90].map((m) => ({ value: m, label: `${m}m` }))} />
+          <Segmented label="For how long" value={when.minutes} onChange={(minutes) => set({ when: { ...when, minutes } })}
+            options={[[30, '30 min'], [60, '1 hour'], [120, '2 hours'], [180, '3 hours']].map(([m, l]) => ({ value: m as number, label: l as string }))} />
         ) : (
           <div className="space-y-2 pt-1">
             <div className="grid grid-cols-7 gap-1" role="group" aria-label="Days">
@@ -326,17 +318,22 @@ function Composer({ draft, onChange, onCancel, onSubmit, editing, perHour, hour 
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-baseline justify-between">
-          <Label>Radius</Label>
-          <span className="text-[13px] font-medium text-ink tnum">{milesLabel(draft.radius)}</span>
-        </div>
-        <Segmented label="Radius preset" value={presets.find((p) => Math.abs(p - draft.radius) < 0.001) ?? -1} onChange={(radius) => set({ radius })}
-          options={presets.map((p) => ({ value: p as number, label: milesLabel(p) }))} />
-        <p className="text-[12.5px] text-slate">Or drag the ring on the map. About {perHour.toLocaleString()} people pass through it each hour at {formatHour(hour)}.</p>
+        <Label className="text-[14px]">How far away should people hear about it?</Label>
+        <Segmented label="How far" value={presets.find((p) => Math.abs(p - draft.radius) < 0.001) ?? -1} onChange={(radius) => set({ radius })}
+          options={[{ value: 0.25, label: 'A few blocks' }, { value: 0.5, label: 'The area' }, { value: 1, label: 'A mile' }]} />
+        <p className="text-[12.5px] text-slate">About {perHour.toLocaleString()} people walk through {milesLabel(draft.radius) === '¼ mi' ? 'those few blocks' : 'that area'} every hour around now. You can also drag the white circle on the map.</p>
       </div>
 
+      <details className="group">
+        <summary className="cursor-pointer list-none text-[13px] font-medium text-slate hover:text-ink">More options</summary>
+        <div className="mt-3 space-y-2">
+          <Label htmlFor="limit">Stop after this many sales</Label>
+          <NumberStepper id="limit" label="Stop after this many sales" value={draft.limit} min={1} max={99} unit="sales" onChange={(limit) => set({ limit })} />
+        </div>
+      </details>
+
       <div className="rounded-md bg-ink p-3 text-paper">
-        <p className="text-[12.5px] text-fog">Customers will see</p>
+        <p className="text-[12.5px] text-fog">What customers will see</p>
         <p className="mt-0.5 text-[15px] font-semibold">{draft.discount}% off {scopeLabel(scope).toLowerCase()}</p>
         <ul className="mt-2 space-y-1 text-[13px] tnum">
           {sample.map((item) => (
@@ -348,13 +345,13 @@ function Composer({ draft, onChange, onCancel, onSubmit, editing, perHour, hour 
 
       {thin.length > 0 && (
         <p className="border-y border-ink py-3 text-[13px] text-ink">
-          <span className="font-semibold">{thin.map((i) => i.name).join(', ')}</span> would keep less than {money(MIN_ITEM_MARGIN)} per sale at {draft.discount}% off. Lower the discount or leave {thin.length === 1 ? 'it' : 'them'} out.
+          <span className="font-semibold">{thin.map((i) => i.name).join(', ')}</span> would sell for less than {money(MIN_ITEM_MARGIN)} over what {thin.length === 1 ? 'it costs' : 'they cost'} you. Pick a smaller discount or leave {thin.length === 1 ? 'it' : 'them'} out.
         </p>
       )}
 
       <Button type="submit" size="lg" className="h-11 w-full text-[14px]" disabled={!valid}>
         {when.kind === 'now' ? <Zap className="size-4" /> : <CalendarClock className="size-4" />}
-        {editing ? 'Save changes' : when.kind === 'now' ? 'Start discount now' : 'Schedule discount'}
+        {editing ? 'Save changes' : when.kind === 'now' ? 'Start the discount' : 'Save the schedule'}
       </Button>
     </form>
   );
@@ -368,7 +365,7 @@ function MenuSection() {
         <h2 id="menu-title" className="text-[14px] font-semibold">Menu</h2>
         <span className="text-[12.5px] text-slate">{menu.items.length} items</span>
       </div>
-      <p className="mt-0.5 text-[12.5px] text-slate">Synced from {menu.source} {synced ? `${synced} h ago` : 'just now'}</p>
+      <p className="mt-0.5 text-[12.5px] text-slate">Copied from {menu.source} {synced ? `${synced} hours ago` : 'just now'}</p>
       <div className="mt-3">
         {menuCategories.map((category) => {
           const items = menu.items.filter((i) => i.category === category);
@@ -431,7 +428,7 @@ function TimeScrubber({ day, onDay, hour, onHour, following, onNow, best, rules 
       <div className="mb-2.5 flex items-center justify-between gap-3">
         <div className="flex items-baseline gap-2 text-ink">
           <span className="text-[15px] font-semibold tnum">{formatHour(hour)}</span>
-          <span className="text-[12.5px] text-slate">{Math.round(intensity(day, hour) * 100)}% of the day’s peak foot traffic</span>
+          <span className="text-[12.5px] text-slate">{intensity(day, hour) > 0.8 ? 'Busy' : intensity(day, hour) > 0.5 ? 'Steady' : 'Quiet'} on the street</span>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={onNow} disabled={following}
