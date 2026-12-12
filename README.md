@@ -21,7 +21,7 @@ The app runs on localhost using Node, SQLite and a plain HTML/CSS/JavaScript fro
 
 ### Verify Member MCP on its own
 
-Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt**, sign in on Bilt’s site, and click **Check Bilt offers** after returning to Pulse. The workspace shows **Live Member MCP · Simulated checkout**. This verifies the member integration while you wait for working Checkout credentials.
+Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt**, sign in on Bilt’s site, and click **Find my Bilt benefits**. Pulse shows dining benefits from the live `get_offers` result alongside the local offer and highlights any benefit text that names that merchant. Bilt’s benefit terms apply. The demo ends with the merchant seeing the customer’s reservation.
 
 ### Verify Checkout and run the integrated flow
 

@@ -125,6 +125,7 @@
                 </div>
                 <div class="customer-actions">
                   <button class="button button-primary" id="claim">Reserve this offer</button>
+                  <a class="button button-quiet" id="offer-benefits" href="#member-panel" hidden>Check Bilt dining benefits</a>
                   <div class="checkout-box" id="checkout-box" hidden>
                     <strong id="reservation-title">Offer reserved</strong>
                     <p id="reservation-detail"></p>
@@ -139,6 +140,21 @@
             </article>
 
             <div class="customer-tools">
+              <section class="panel member-panel" id="member-panel" hidden aria-labelledby="member-title">
+                <div class="discovery-heading"><h2 id="member-title">Bilt dining benefits</h2><span class="pill" id="member-status">Disconnected</span></div>
+                <p id="member-instructions">Connect your Bilt account to see dining benefits alongside nearby Pulse offers.</p>
+                <div class="action-row">
+                  <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
+                  <button class="button button-light" id="check-bilt" hidden>Find my Bilt benefits</button>
+                  <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
+                </div>
+                <div class="member-results" id="member-results" hidden>
+                  <p id="member-summary"></p>
+                  <ul class="benefit-list" id="dining-benefits"></ul>
+                  <details id="other-benefits" hidden><summary>Other Bilt benefits</summary><ul class="benefit-list" id="member-offers"></ul></details>
+                </div>
+              </section>
+
               <section class="panel discovery" aria-labelledby="discovery-title">
                 <div class="discovery-heading">
                   <h2 id="discovery-title">Discovery</h2>
@@ -158,17 +174,6 @@
                     <button class="button button-light" data-location="far">Outside radius</button>
                   </div>
                 </div>
-              </section>
-
-              <section class="panel member-panel" id="member-panel" hidden aria-labelledby="member-title">
-                <div class="discovery-heading"><h2 id="member-title">Bilt member offers</h2><span class="pill" id="member-status">Disconnected</span></div>
-                <p id="member-instructions">Review your existing Bilt offers before continuing to staging checkout.</p>
-                <div class="action-row">
-                  <button class="button button-primary" id="connect-bilt">Connect Bilt</button>
-                  <button class="button button-light" id="check-bilt" hidden>Check Bilt offers</button>
-                  <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
-                </div>
-                <details id="member-details" hidden><summary>View my Bilt offers</summary><pre id="member-offers"></pre></details>
               </section>
             </div>
           </div>
