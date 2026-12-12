@@ -1,4 +1,7 @@
-const directoryUrl = '/api/merchants/chelsea-market';
+const directoryLabels = {
+  'chelsea-market': 'near Chelsea Market',
+  'bilt-hq': 'within 5 miles of Bilt HQ',
+};
 const directoryLifetime = 5 * 60_000;
 
 export function mountNeighborhood(view, onRadiusChange) {
@@ -11,6 +14,7 @@ export function mountNeighborhood(view, onRadiusChange) {
   let directory;
   let request;
   let sent;
+  let region = 'chelsea-market';
 
   function send(force = false) {
     if (!context) return;
@@ -20,11 +24,13 @@ export function mountNeighborhood(view, onRadiusChange) {
     const message = {
       type: 'pulse:map',
       merchant: merchant ? { id: merchant.id, name: merchant.name, address: merchant.address, lat: merchant.lat, lng: merchant.lng, logo: merchant.logo } : null,
+      region,
       area: directory?.area ?? null,
+      loading: !directory && Boolean(request?.pending),
       listings: merchantView ? [] : directory?.merchants ?? [],
       customer: merchantView ? null : data.demoLocation ?? null,
       customers: merchantView ? (data.demoCustomers ?? []).map(({ lat, lng, distanceMiles }) => ({ lat, lng, distanceMiles })) : [],
-      merchantView, radius, editable, live,
+      merchantView, simulated: merchantView && data.mode === 'demo', radius, editable, live,
     };
     const signature = JSON.stringify(message);
     if (force || signature !== sent) {
@@ -43,27 +49,33 @@ export function mountNeighborhood(view, onRadiusChange) {
       if (status.textContent !== next) status.textContent = next;
       return;
     }
-    const count = directory?.merchants.filter((merchant) => merchant.source === 'bilt_mcp').length ?? 0;
-    const next = count ? `${count} Bilt merchant ${count === 1 ? 'listing' : 'listings'} near Chelsea Market.`
+    const count = directory?.coverage?.liveListings ?? directory?.merchants.filter((merchant) => merchant.source === 'bilt_mcp').length ?? 0;
+    const next = count ? `${count} Bilt merchant ${count === 1 ? 'listing' : 'listings'} ${directoryLabels[region]}.${directory.biltStatus === 'partial' ? ' Some searches did not finish.' : ''}`
       : directory?.biltStatus === 'connect_bilt' ? 'Connect Bilt in the customer view to show live merchant listings.'
         : directory?.biltStatus === 'disabled' ? 'Showing published merchant locations.'
-          : directory ? 'Showing published merchant locations. Live Bilt listings are unavailable.'
+          : directory?.biltStatus === 'no_matches' ? 'Showing published merchant locations. Bilt returned no mappable listings.'
+            : directory ? 'Showing published merchant locations. Live Bilt listings are unavailable.'
             : request?.pending ? 'Loading nearby merchant listings…' : 'Nearby merchant listings are unavailable.';
     if (status.textContent !== next) status.textContent = next;
   }
 
   function refresh() {
-    if (!context || document.hidden) return;
+    if (!context) return;
     const { data } = context;
-    const key = data.memberConnected ? data.memberRevision ?? 'connected' : data.memberEnabled ? 'disconnected' : 'disabled';
-    if (request?.key === key && (request.pending || request.next > Date.now())) return;
-    if (request?.key !== key) directory = null;
-    const active = { key, pending: true, next: 0 };
+    const account = data.memberConnected ? data.memberRevision ?? 'connected' : data.memberEnabled ? 'disconnected' : 'disabled';
+    const key = `${region}:${account}`;
+    if (request?.key !== key) {
+      request?.controller.abort();
+      request = null;
+      directory = null;
+    }
+    if (document.hidden || request?.pending || request?.next > Date.now()) return;
+    const active = { key, pending: true, next: 0, controller: new AbortController() };
     request = active;
     renderStatus();
     void (async () => {
       try {
-        const response = await fetch(directoryUrl, { credentials: 'same-origin' });
+        const response = await fetch(`/api/merchants/${region}`, { credentials: 'same-origin', signal: active.controller.signal });
         if (!response.ok) throw new Error('Merchant directory unavailable.');
         const result = await response.json();
         if (request !== active) return;
@@ -96,6 +108,11 @@ export function mountNeighborhood(view, onRadiusChange) {
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
     if (event.data?.type === 'pulse:map-ready') send(true);
+    if (event.data?.type === 'pulse:map-area' && !merchantView
+      && Object.hasOwn(directoryLabels, event.data.region) && event.data.region !== region) {
+      region = event.data.region;
+      showMap();
+    }
     if (event.data?.type === 'pulse:map-radius' && context?.editable) {
       const radius = event.data.radius;
       if ([0.25, 0.5, 1].includes(radius)) onRadiusChange(radius);

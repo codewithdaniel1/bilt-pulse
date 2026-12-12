@@ -333,7 +333,7 @@ input:disabled { background: var(--soft); color: var(--muted); }
   .nav-item { padding-inline: 8px; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .workspace-pane { min-height: auto; padding-block: 25px 20px; border-right: 0; }
-  .workspace-map { position: static; height: clamp(370px, 76vw, 600px); scroll-margin-top: var(--header-height); }
+  .workspace-map { position: static; height: clamp(410px, 80vw, 600px); scroll-margin-top: var(--header-height); }
   .neighborhood-panel.panel { border-top: 1px solid var(--line); }
   .map-jump { display: inline-block; }
 }
