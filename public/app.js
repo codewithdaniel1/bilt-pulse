@@ -4,6 +4,7 @@ const show = (id, visible) => { $(id).hidden = !visible; };
 const moneyFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const money = (cents) => moneyFormat.format(cents / 100);
 const pointFormat = new Intl.NumberFormat('en-US');
+const transactionDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const remaining = (expires) => Math.max(0, Math.ceil((expires - Date.now()) / 60_000));
 const parameters = new URLSearchParams(location.search);
 const view = parameters.get('view') === 'customer' ? 'customer' : 'merchant';
@@ -26,6 +27,7 @@ let renderedBenefits;
 let renderedMerchant;
 let autoVerified = false;
 let stopRequested = false;
+let transactionRequest = 0;
 
 function feedback(message, error = false) {
   write('feedback', message);
@@ -198,6 +200,52 @@ function renderCreditLimit() {
   if ($('show-credit-limit').textContent !== buttonText) write('show-credit-limit', buttonText);
 }
 
+function renderTransactions(rows, mode) {
+  const label = mode === 'staging' ? 'Bilt staging verified' : 'Demo checkout';
+  const items = rows.map((transaction) => {
+    const row = document.createElement('li');
+    const description = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = transaction.item;
+    const detail = document.createElement('p');
+    detail.textContent = transaction.merchant;
+    if (transaction.completedAt !== null) {
+      const time = document.createElement('time');
+      time.dateTime = new Date(transaction.completedAt).toISOString();
+      time.textContent = transactionDate.format(transaction.completedAt);
+      detail.append(' · ', time);
+    }
+    description.append(name, detail);
+
+    const total = document.createElement('div');
+    total.className = 'transaction-total';
+    const amount = document.createElement('strong');
+    amount.textContent = money(transaction.amount);
+    const status = document.createElement('span');
+    status.className = 'pill';
+    status.textContent = label;
+    total.append(amount, status);
+    row.append(description, total);
+    return row;
+  });
+  $('transaction-list').replaceChildren(...items);
+  show('transaction-error', false);
+  show('transactions', rows.length > 0);
+  show('view-transactions', rows.length > 0 && current?.claim?.status === 'completed');
+}
+
+async function loadTransactions() {
+  const request = ++transactionRequest;
+  try {
+    const data = await api('customer/transactions');
+    if (request === transactionRequest) renderTransactions(data.transactions, current.mode);
+  } catch {
+    if (request !== transactionRequest) return;
+    show('transactions', true);
+    show('transaction-error', true);
+  }
+}
+
 function clearCreditLimit() {
   creditLimitGeneration++;
   creditLimit = { phase: 'hidden' };
@@ -290,9 +338,12 @@ function renderCustomer(data) {
   show('staging-test-instructions', mode === 'staging' && !done && memberChecked);
   show('live-checkout', mode === 'staging' && !done && memberChecked);
   show('refresh-checkout', mode === 'staging' && pending);
+  show('view-transactions', done && !$('transactions').hidden);
 }
 
 function render(data, announce = false) {
+  const workspaceChanged = current?.sessionExpiresAt !== data.sessionExpiresAt || current?.mode !== data.mode;
+  const previousClaim = current?.claim;
   const previousOffer = current?.offer?.id;
   if (current?.memberRevision !== data.memberRevision) {
     pointsGeneration++;
@@ -312,6 +363,10 @@ function render(data, announce = false) {
   if (view === 'merchant') renderMerchant(data);
   else {
     renderCustomer(data);
+    if (workspaceChanged) renderTransactions([], data.mode);
+    const completed = data.claim?.status === 'completed'
+      && (previousClaim?.status !== 'completed' || data.claim.id !== previousClaim.id);
+    if (workspaceChanged || completed) void loadTransactions();
     if (announce && data.offer && data.offer.id !== previousOffer && !data.claim) feedback('A nearby offer is now available.');
   }
 }
@@ -452,6 +507,7 @@ $('connect-bilt').addEventListener('click', (event) => action('member/connect', 
 $('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
 $('refresh-points').addEventListener('click', loadPoints);
 $('show-credit-limit').addEventListener('click', toggleCreditLimit);
+$('retry-transactions').addEventListener('click', loadTransactions);
 $('disconnect-bilt').addEventListener('click', (event) => action('member/disconnect', {}, 'Your Bilt account was disconnected from this browser session.', event.currentTarget));
 $('live-checkout').addEventListener('click', (event) => action('checkout/open', { id: current.claim.id }, '', event.currentTarget));
 $('refresh-checkout').addEventListener('click', async (event) => {

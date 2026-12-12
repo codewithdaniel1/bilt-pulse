@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, startMemberConnect } from '../lib/bilt.mjs';
 import { openStore } from '../lib/pulse.mjs';
@@ -54,6 +55,46 @@ test('one item yields one hold and one completion through retries', (t) => {
   assert.equal(store.merchantView().completed, 1);
 });
 
+test('transaction history keeps completed orders across offers and isolates customers', (t) => {
+  let now = startTime;
+  const store = open(() => now);
+  t.after(() => store.close());
+  const first = store.reserve(store.publish(launch), 'buyer', site);
+  assert.deepEqual(store.transactions('buyer'), []);
+  store.completeDemo(first.id, 'buyer');
+  now += 1000;
+  store.completeDemo(first.id, 'buyer');
+  const second = store.reserve(store.publish({ ...launch, discount: 0 }), 'buyer', site);
+  store.completeDemo(second.id, 'buyer');
+  assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
+    { merchant: product.merchant, item: product.name, amount: 1200, completedAt: startTime + 1000 },
+    { merchant: product.merchant, item: product.name, amount: 900, completedAt: startTime },
+  ]);
+  assert.deepEqual(store.transactions('another-customer'), []);
+});
+
+test('existing completed orders migrate without inventing completion times', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pulse-transactions-'));
+  const path = join(dir, 'pulse.sqlite');
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const first = openStore(path, product, 'demo', () => startTime);
+  const hold = first.reserve(first.publish(launch), 'buyer', site);
+  first.completeDemo(hold.id, 'buyer');
+  first.close();
+
+  const legacy = new DatabaseSync(path);
+  legacy.exec('ALTER TABLE claims DROP COLUMN completed_at');
+  legacy.close();
+  const reopened = openStore(path, product, 'demo', () => startTime);
+  try {
+    assert.deepEqual(reopened.transactions('buyer').map((row) => ({ ...row })), [
+      { merchant: product.merchant, item: product.name, amount: 900, completedAt: null },
+    ]);
+  } finally {
+    reopened.close();
+  }
+});
+
 test('expired holds release capacity and expired offers reject new claims', (t) => {
   let now = startTime;
   const store = open(() => now);
@@ -87,11 +128,15 @@ test('a pending stage checkout survives restart and applies completion once', (t
   try {
     assert.equal(store.findVisitor('digest', now).customer, 'buyer');
     assert.equal(store.merchantView().held, 1);
+    assert.deepEqual(store.transactions('buyer'), []);
     assert.deepEqual(store.startCheckout(hold.id, 'buyer', { orderId: 'new' }), cart);
     store.attachCheckout(hold.id, 'session-a');
     store.finishCheckout(hold.id, 'session-a', 'completed');
     store.finishCheckout(hold.id, 'session-a', 'completed');
     assert.equal(store.merchantView().completed, 1);
+    assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
+      { merchant: product.merchant, item: product.name, amount: 900, completedAt: now },
+    ]);
   } finally {
     store.close();
   }

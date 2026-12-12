@@ -143,13 +143,13 @@ export function createPulseServer(config, services = {}) {
     const existing = sessions.get(key);
     const now = Date.now();
     if (existing && existing.expires > now) return existing;
-    if (!create) return null;
     const visitor = key && store.findVisitor(digest(key), now);
     if (visitor) {
       const session = { ...visitor, merchant: false };
       sessions.set(key, session);
       return session;
     }
+    if (!create) return null;
     const id = randomBytes(32).toString('base64url');
     const session = {
       customer: randomBytes(18).toString('base64url'), expires: now + sessionAge, merchant: false,
@@ -174,6 +174,7 @@ export function createPulseServer(config, services = {}) {
     const customer = store.customerView(session.customer, session.location);
     return {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
+      sessionExpiresAt: session.expires,
       product: {
         name: product.name, merchant: product.merchant, price: product.price,
         inventory: product.inventory, maxDiscount: product.maxDiscount,
@@ -298,6 +299,10 @@ export function createPulseServer(config, services = {}) {
     }
     if (request.method === 'GET' && path === '/api/state') {
       return json(response, 200, state(sessionFor(request, response)));
+    }
+    if (request.method === 'GET' && path === '/api/customer/transactions') {
+      const session = sessionFor(request, response, false);
+      return json(response, 200, { transactions: session ? store.transactions(session.customer) : [] });
     }
     if (request.method !== 'POST' || !path.startsWith('/api/')) throw new HttpError(404, 'Page not found.');
     if (request.headers.origin !== origin) throw new HttpError(403, 'This request must come from Bilt Pulse.');
