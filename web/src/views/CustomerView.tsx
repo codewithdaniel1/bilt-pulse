@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'motion/react';
 import {
   Apple, Check, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
-  SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
+  Settings2, SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
 } from 'lucide-react';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { DiscountFilter } from '@/components/ui/discount-filter';
 import { DistanceSlider } from '@/components/ui/distance-slider';
+import { Onboarding, loadPrefs, type Prefs } from '@/components/Onboarding';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
 import { itemReviews, placeDetails } from '@/data/places';
@@ -56,14 +57,21 @@ export function CustomerView() {
   const member = useMember();
   const now = useNow(15_000);
   const you = useMemo(() => toScene(biltHq.lat, biltHq.lng), []);
-  const [chosenRadius, setChosenRadius] = useState(0.5);
+  const [prefs, setPrefs] = useState<Prefs | null>(loadPrefs);
+  const [editingPrefs, setEditingPrefs] = useState(false);
+  const [budget, setBudget] = useState<number | null>(prefs?.budget ?? null);
+  const [chosenRadius, setChosenRadius] = useState(prefs?.radius ?? 0.5);
   const [radiusSet, setRadiusSet] = useState(false);
   const [autoRadius, setAutoRadius] = useState<number | null>(null);
   const radius = !radiusSet && autoRadius ? Math.max(chosenRadius, autoRadius) : chosenRadius;
   const setRadius = (miles: number) => { setChosenRadius(miles); setRadiusSet(true); setAutoRadius(null); };
   const [query, setQuery] = useState('');
-  const [picked, setPicked] = useState<Set<Category>>(new Set());
-  const [minDiscount, setMinDiscount] = useState(0);
+  const [picked, setPicked] = useState<Set<Category>>(new Set(prefs?.categories ?? []));
+  const [minDiscount, setMinDiscount] = useState(prefs?.minDiscount ?? 0);
+  const applyPrefs = (p: Prefs) => {
+    setPrefs(p); setEditingPrefs(false); setPicked(new Set(p.categories)); setMinDiscount(p.minDiscount); setBudget(p.budget);
+    setChosenRadius(p.radius); setRadiusSet(false); setAutoRadius(null);
+  };
   const [benefitOnly, setBenefitOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [showTraffic, setShowTraffic] = useState(true);
@@ -134,12 +142,13 @@ export function CustomerView() {
     .filter((row) => !picked.size || picked.has(row.category))
     .filter((row) => !ask.categories.length || ask.categories.includes(row.category))
     .filter((row) => ask.maxPrice === null || row.fromPrice <= ask.maxPrice)
+    .filter((row) => budget === null || ask.maxPrice !== null || row.fromPrice <= budget)
     .filter((row) => ask.maxWalk === null || mins(row.walk.seconds) <= ask.maxWalk)
     .filter((row) => row.discount >= minDiscount)
     .filter((row) => !benefitOnly || Boolean(benefitFor(benefits, row.merchant)))
     .filter((row) => !ask.text || `${row.merchant} ${row.headline} ${row.category} ${row.menu.map((m) => m.name).join(' ')}`.toLowerCase().includes(ask.text))
     .sort((a, b) => sort === 'best' ? b.fit.score - a.fit.score : sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount),
-  [rows, you, picked, minDiscount, ask, sort, now, walks, benefitOnly, benefits]);
+  [rows, you, picked, minDiscount, ask, sort, now, walks, benefitOnly, benefits, budget]);
 
   // A search with nothing in range widens the distance to the nearest match, unless the customer set it.
   const searching = Boolean(ask.text) || hasConstraints(ask);
@@ -172,12 +181,13 @@ export function CustomerView() {
     if (next.has(category)) next.delete(category); else next.add(category);
     return next;
   });
-  const filterCount = (minDiscount ? 1 : 0) + (benefitOnly ? 1 : 0) + (sort !== 'best' ? 1 : 0);
+  const filterCount = (budget !== null ? 1 : 0) + (minDiscount ? 1 : 0) + (benefitOnly ? 1 : 0) + (sort !== 'best' ? 1 : 0);
   const held = workspace.reservations.filter((r) => r.status === 'reserved');
   const serverClaims = shopIds.map((id) => ({ id, state: server.get(id) })).filter(({ state }) => state?.claim && state.claim.status !== 'completed');
 
   return (
     <div className="flex flex-col-reverse lg:h-full lg:flex-row">
+      {(!prefs || editingPrefs) && <Onboarding icons={icons} initial={prefs} onDone={applyPrefs} />}
       <aside className="w-full shrink-0 border-rule bg-paper lg:h-full lg:w-[420px] lg:overflow-y-auto lg:border-r">
         <div className="sticky top-0 z-10 space-y-3 border-b border-rule bg-paper px-5 pt-6 pb-4">
           <div className="flex items-end justify-between gap-3">
@@ -185,7 +195,11 @@ export function CustomerView() {
               <h1 className="text-[28px] leading-none font-bold tracking-[-0.03em]">Nearby offers</h1>
               <p className="mt-2 flex items-center gap-1.5 text-[13.5px] text-slate"><LocateFixed className="size-3.5" />From Bilt HQ, West 14th St</p>
             </div>
-            <PointsBadge fallback={workspace.points} />
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={() => setEditingPrefs(true)} aria-label="Preferences" title="Preferences"
+                className="grid size-9 place-items-center rounded-lg text-slate ring-1 ring-rule ring-inset transition-colors hover:text-ink hover:ring-fog"><Settings2 className="size-4" /></button>
+              <PointsBadge fallback={workspace.points} />
+            </div>
           </div>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate" />
@@ -225,6 +239,9 @@ export function CustomerView() {
                   <DiscountFilter value={minDiscount} onChange={setMinDiscount} discounts={inRange.filter((r) => !picked.size || picked.has(r.category)).map((r) => r.discount)} />
                   <Segmented label="Sort" value={sort} onChange={setSort}
                     options={[{ value: 'best', label: 'Best for me' }, { value: 'nearest', label: 'Nearest' }, { value: 'ending', label: 'Ending' }, { value: 'deal', label: 'Biggest %' }]} />
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Budget">
+                    {[null, 500, 1000, 1500].map((b) => <Chip key={String(b)} on={budget === b} onClick={() => setBudget(b)}>{b ? `Under $${b / 100}` : 'Any price'}</Chip>)}
+                  </div>
                   <Chip on={benefitOnly} onClick={() => setBenefitOnly((v) => !v)}><Check className="size-3.5" />Only places with a Bilt benefit</Chip>
                 </div>
               </motion.div>
@@ -287,7 +304,7 @@ export function CustomerView() {
           <div className="px-5 py-12 text-center">
             <p className="text-[15px] font-semibold text-ink">No offers match</p>
             <p className="mx-auto mt-1 max-w-[30ch] text-[13.5px] text-slate">Widen the distance or clear a filter to see more of the neighborhood.</p>
-            <Button variant="outline" className="mt-4" onClick={() => { setPicked(new Set()); setMinDiscount(0); setQuery(''); setRadius(1.5); setBenefitOnly(false); }}>Show everything nearby</Button>
+            <Button variant="outline" className="mt-4" onClick={() => { setPicked(new Set()); setMinDiscount(0); setBudget(null); setQuery(''); setRadius(1.5); setBenefitOnly(false); }}>Show everything nearby</Button>
           </div>
         )}
 
