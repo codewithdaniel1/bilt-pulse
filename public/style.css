@@ -142,6 +142,14 @@ p { color: var(--muted); font-size: 14px; line-height: 1.55; }
 .nearby-customers h2 { margin-bottom: 4px; font-size: 16px; }
 .nearby-customer-value { display: flex; align-items: center; gap: 9px; }
 .nearby-customer-value strong { font-size: 26px; font-variant-numeric: tabular-nums; }
+.nearby-customer-gps { flex-basis: 100%; font-size: 13px; }
+.nearby-customer-gps summary { cursor: pointer; width: fit-content; padding: 4px 0; }
+.nearby-customer-gps ul { max-height: 14rem; overflow-y: auto; list-style: none; padding: 0; margin: 4px 0 0; }
+.nearby-customer-gps li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px;
+  padding: 7px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+.nearby-customer-gps li span:last-child { color: var(--muted); }
 .offer-picker { display: flex; align-items: end; gap: 12px; padding: 14px; }
 .offer-picker > div { flex: 1; min-width: 0; }
 #merchant-offer-picker { margin-bottom: 16px; }

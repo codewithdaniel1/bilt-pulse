@@ -9,7 +9,6 @@ const remaining = (expires) => Math.max(0, Math.ceil((expires - Date.now()) / 60
 const parameters = new URLSearchParams(location.search);
 const view = parameters.get('view') === 'customer' ? 'customer' : 'merchant';
 const labels = { live: 'Live offer', ended: 'Ended', expired: 'Expired', sold_out: 'Sold out' };
-const demoNearbyCustomers = { 0.25: 12, 0.5: 29, 1: 76 };
 
 let current;
 let busy = false;
@@ -77,6 +76,34 @@ function offerOptions(id, offers, selected, includeDraft = false) {
   if (select.value !== selected) select.value = selected;
 }
 
+function renderNearbyCustomers(customers, radius) {
+  show('nearby-customers', Array.isArray(customers));
+  if (!customers) return;
+  const nearby = customers.filter((customer) => customer.distanceMiles <= radius)
+    .sort((a, b) => a.distanceMiles - b.distanceMiles);
+  const count = String(nearby.length);
+  if ($('nearby-customer-count').textContent !== count) write('nearby-customer-count', count);
+  write('nearby-customer-radius', `Within ${radius} mi of the café`);
+  show('nearby-customer-gps', nearby.length > 0);
+
+  const rows = nearby.map(({ id, lat, lng, distanceMiles }) => [
+    `Demo customer ${id}`, `${lat.toFixed(5)}, ${lng.toFixed(5)} · ${distanceMiles.toFixed(2)} mi`,
+  ]);
+  const list = $('nearby-customer-positions');
+  const signature = JSON.stringify(rows);
+  if (list.dataset.rows === signature) return;
+  list.replaceChildren(...rows.map(([name, position]) => {
+    const row = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = name;
+    const detail = document.createElement('span');
+    detail.textContent = position;
+    row.append(label, detail);
+    return row;
+  }));
+  list.dataset.rows = signature;
+}
+
 function updateDraft() {
   if (!current?.merchantAccess) return;
   const { merchantOffer } = current;
@@ -98,12 +125,7 @@ function updateDraft() {
     name: product.name, original: product.price, price: draftPrice,
     radius: Number($('radius').value), minutes: Number($('minutes').value),
   };
-  show('nearby-customers', current.mode === 'demo');
-  if (current.mode === 'demo') {
-    const count = String(demoNearbyCustomers[displayOffer.radius] ?? '—');
-    if ($('nearby-customer-count').textContent !== count) write('nearby-customer-count', count);
-    write('nearby-customer-radius', `Within ${displayOffer.radius} mi of the café`);
-  }
+  renderNearbyCustomers(current.demoCustomers, displayOffer.radius);
   $('publish').querySelectorAll('input, select').forEach((field) => { field.disabled = locked; });
   $('contribution').parentElement.classList.toggle('invalid', !validMargin);
   write('contribution', money(contribution));
