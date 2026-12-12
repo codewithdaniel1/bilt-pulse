@@ -3,6 +3,7 @@ const write = (id, value) => { $(id).textContent = value; };
 const show = (id, visible) => { $(id).hidden = !visible; };
 const moneyFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const money = (cents) => moneyFormat.format(cents / 100);
+const pointFormat = new Intl.NumberFormat('en-US');
 const remaining = (expires) => Math.max(0, Math.ceil((expires - Date.now()) / 60_000));
 const parameters = new URLSearchParams(location.search);
 const view = parameters.get('view') === 'customer' ? 'customer' : 'merchant';
@@ -17,6 +18,8 @@ let lastFix;
 let lastFixSent = 0;
 let bootstrapped = false;
 let memberOffers = null;
+let points = { phase: 'idle' };
+let pointsGeneration = 0;
 let renderedBenefits;
 let renderedMerchant;
 let autoVerified = false;
@@ -150,6 +153,35 @@ function renderBenefits(merchant = '') {
   show('other-benefits', other.length > 0);
 }
 
+function renderPoints() {
+  show('member-points', Boolean(current?.memberEnabled && current.memberConnected));
+  const ready = points.phase === 'ready';
+  const loading = points.phase === 'loading';
+  const balance = ready ? pointFormat.format(points.balance) : '';
+  const status = loading ? 'Loading balance…' : points.phase === 'error' ? points.message : '';
+  show('points-balance', ready);
+  if ($('points-balance').textContent !== balance) write('points-balance', balance);
+  if ($('points-status').textContent !== status) write('points-status', status);
+  $('refresh-points').disabled = loading;
+}
+
+async function loadPoints() {
+  if (!current?.memberConnected || points.phase === 'loading') return;
+  const generation = ++pointsGeneration;
+  points = { phase: 'loading' };
+  renderPoints();
+  try {
+    const data = await api('member/points', {});
+    if (generation !== pointsGeneration) return;
+    if (!Number.isSafeInteger(data.pointsBalance)) throw new Error('Bilt returned an unreadable balance.');
+    points = { phase: 'ready', balance: data.pointsBalance };
+  } catch (error) {
+    if (generation !== pointsGeneration) return;
+    points = { phase: 'error', message: error.message || 'Points are temporarily unavailable.' };
+  }
+  renderPoints();
+}
+
 function renderCustomer(data) {
   const { discovery, offer, claim, distance, mode, memberEnabled, memberConnected, memberChecked } = data;
   if (discovery && !$('discovery-radius').matches(':focus')) $('discovery-radius').value = discovery.radius;
@@ -169,6 +201,8 @@ function renderCustomer(data) {
   setPill('member-status', memberOffers !== null && memberConnected ? 'Live results' : memberConnected ? 'Connected' : 'Disconnected', memberConnected);
   if (!memberConnected) memberOffers = null;
   renderBenefits(offer?.merchant);
+  renderPoints();
+  if (memberEnabled && memberConnected && points.phase === 'idle') void loadPoints();
 
   show('empty', !offer);
   show('customer-offer', Boolean(offer));
@@ -214,6 +248,11 @@ function renderCustomer(data) {
 
 function render(data, announce = false) {
   const previousOffer = current?.offer?.id;
+  if (current?.memberRevision !== data.memberRevision) {
+    pointsGeneration++;
+    points = { phase: 'idle' };
+    memberOffers = null;
+  }
   current = data;
   const environment = data.mode === 'staging' ? 'Bilt staging'
     : data.memberEnabled ? 'Live Member MCP' : 'Local demo';
@@ -364,6 +403,7 @@ $('claim').addEventListener('click', (event) => action('claims', { id: current.o
 $('demo-checkout').addEventListener('click', (event) => action('claims/demo-complete', { id: current.claim.id }, '', event.currentTarget));
 $('connect-bilt').addEventListener('click', (event) => action('member/connect', {}, '', event.currentTarget));
 $('check-bilt').addEventListener('click', (event) => action('member/offers', {}, '', event.currentTarget));
+$('refresh-points').addEventListener('click', loadPoints);
 $('disconnect-bilt').addEventListener('click', (event) => action('member/disconnect', {}, 'Your Bilt account was disconnected from this browser session.', event.currentTarget));
 $('live-checkout').addEventListener('click', (event) => action('checkout/open', { id: current.claim.id }, '', event.currentTarget));
 $('refresh-checkout').addEventListener('click', async (event) => {

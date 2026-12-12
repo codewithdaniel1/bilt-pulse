@@ -25,7 +25,7 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 ### Verify Member MCP on its own
 
-Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt**, sign in on Bilt’s site, and click **Find my Bilt benefits**. Pulse shows dining benefits from the live `get_offers` result alongside the local offer and highlights any benefit text that names that merchant. Bilt’s benefit terms apply. The demo ends with the merchant seeing the customer’s reservation.
+Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. The customer view loads your Bilt Points balance from Member MCP and has a **Refresh points** button. Click **Find my Bilt benefits** to see dining benefits from the live `get_offers` result alongside the local offer. Pulse highlights any benefit text that names that merchant. Bilt’s benefit terms apply. The demo ends with the merchant seeing the customer’s reservation.
 
 ### Verify Checkout and run the integrated flow
 

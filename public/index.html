@@ -148,6 +148,14 @@
                   <button class="button button-light" id="check-bilt" hidden>Find my Bilt benefits</button>
                   <button class="button button-quiet" id="disconnect-bilt" hidden>Disconnect</button>
                 </div>
+                <div class="member-points" id="member-points" hidden>
+                  <div>
+                    <span class="member-points-label">Bilt Points</span>
+                    <strong id="points-balance" aria-live="polite"></strong>
+                    <span id="points-status" class="member-points-status" role="status"></span>
+                  </div>
+                  <button type="button" class="button button-quiet" id="refresh-points">Refresh points</button>
+                </div>
                 <div class="member-results" id="member-results" hidden>
                   <p id="member-summary"></p>
                   <ul class="benefit-list" id="dining-benefits"></ul>

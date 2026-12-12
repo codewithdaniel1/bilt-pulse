@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkBiltOffers, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
+import { checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, startMemberConnect } from './lib/bilt.mjs';
 import { HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 
 const demoProduct = {
@@ -133,6 +133,7 @@ export function createPulseServer(config, services = {}) {
   const checkoutOperations = new Set();
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
+  const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
   const store = openStore(config.database, product, mode);
 
@@ -184,6 +185,7 @@ export function createPulseServer(config, services = {}) {
       claim: safeClaim(customer.claim),
       distance: customer.distance,
       memberConnected: Boolean(session.member),
+      memberRevision: session.member ? session.memberConnection : null,
       memberChecked: Boolean(session.checkedOffers),
     };
   }
@@ -353,6 +355,23 @@ export function createPulseServer(config, services = {}) {
         session.checkedOffers = true;
       } finally {
         delete session.memberCheckRunning;
+      }
+    } else if (path === '/api/member/points' && memberEnabled) {
+      if (!session.member) throw new HttpError(401, 'Connect your Bilt account to view your points.');
+      if (session.pointsCheckRunning || (session.lastPointsCheck ?? 0) > Date.now() - 3000) {
+        throw new HttpError(429, 'Wait a moment before checking your points again.');
+      }
+      session.pointsCheckRunning = true;
+      session.lastPointsCheck = Date.now();
+      try {
+        const connection = session.memberConnection;
+        const pointsBalance = await memberPointsCheck(session);
+        if (!session.member || connection !== session.memberConnection) {
+          throw new HttpError(401, 'The Bilt account connection changed. Check your points again.');
+        }
+        return json(response, 200, { pointsBalance });
+      } finally {
+        delete session.pointsCheckRunning;
       }
     } else if (path === '/api/checkout/open' && checkout) {
       extra = { redirect: await openCheckout(session, input.id) };
