@@ -24,6 +24,7 @@ export type ServerState = {
 };
 export type ServerTransaction = { merchant: string; item: string; amount: number; completedAt: number | null };
 
+const getState = (merchant = '') => states.get(merchant) ?? null;
 const query = (merchant?: string) => (merchant ? `?merchant=${encodeURIComponent(merchant)}` : '');
 
 export async function request<T>(path: string, body?: unknown, merchant?: string): Promise<T> {
@@ -37,17 +38,25 @@ export async function request<T>(path: string, body?: unknown, merchant?: string
 
 // One cache entry per workspace ('' = the server's primary workspace).
 const states = new Map<string, ServerState>();
+const lastText = new Map<string, string>();
 let offline = false;
 let version = 0;
 const listeners = new Set<() => void>();
 const emit = () => { version++; listeners.forEach((l) => l()); };
 
 export async function refresh(merchant = '') {
+  const wasOffline = offline;
   try {
-    const data = await request<ServerState>('state', undefined, merchant || undefined);
+    const response = await fetch(`/api/state${query(merchant || undefined)}`);
+    const text = await response.text();
+    if (!response.ok) throw new Error(text);
+    offline = false;
+    // Polls usually return the same state; skip parsing and re-rendering when nothing changed.
+    if (text === lastText.get(merchant) && !wasOffline) return;
+    lastText.set(merchant, text);
+    const data = JSON.parse(text) as ServerState;
     states.set(merchant, data);
     if (!merchant) states.set(data.merchantId, data);
-    offline = false;
   } catch {
     offline = true;
   }
@@ -60,6 +69,7 @@ export async function act<T = ServerState & Record<string, unknown>>(path: strin
   if (data && typeof data === 'object' && 'merchantId' in (data as object)) {
     states.set(merchant, data as unknown as ServerState);
     states.set((data as unknown as ServerState).merchantId, data as unknown as ServerState);
+    lastText.delete(merchant);
     emit();
   } else {
     void refresh(merchant);
@@ -68,7 +78,7 @@ export async function act<T = ServerState & Record<string, unknown>>(path: strin
 }
 
 /** Subscribe to workspaces and keep them fresh while the tab is visible. */
-export function useServer(merchants: string[], every = 2500) {
+export function useServer(merchants: string[], every = 3000) {
   const key = merchants.join('|');
   useEffect(() => {
     const run = () => { if (!document.hidden) merchants.forEach((m) => void refresh(m)); };
@@ -77,6 +87,6 @@ export function useServer(merchants: string[], every = 2500) {
     document.addEventListener('visibilitychange', run);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', run); };
   }, [key, every]); // eslint-disable-line react-hooks/exhaustive-deps
-  useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => version);
-  return { get: (merchant = '') => states.get(merchant) ?? null, offline };
+  const current = useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => version);
+  return { get: getState, offline, version: current };
 }
