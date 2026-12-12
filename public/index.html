@@ -18,7 +18,7 @@
       </a>
       <nav aria-label="Workspace">
         <a href="/?view=merchant" data-view="merchant" class="nav-item">
-          <span aria-hidden="true" class="nav-icon store-icon">▥</span>
+          <span aria-hidden="true" class="nav-merchant-logo"><img data-merchant-logo src="/cafe-logo.png" alt=""><span id="nav-merchant-initial" hidden></span></span>
           <span data-merchant>11th Street Cafe</span>
         </a>
         <a href="/?view=customer" data-view="customer" class="nav-item">
@@ -28,7 +28,7 @@
       <div class="sidebar-footer">
         <details class="workspace-switcher" id="workspace-switcher" hidden>
           <summary class="sidebar-bottom" aria-label="Switch workspace">
-            <span class="workspace-avatar" aria-hidden="true"><span id="workspace-initial">11</span><img id="workspace-logo" src="/cafe-logo.png" alt="" hidden></span>
+            <span class="workspace-avatar" aria-hidden="true"><span id="workspace-initial">11</span><img data-merchant-logo id="workspace-logo" src="/cafe-logo.png" alt="" hidden></span>
             <span class="workspace-label"><strong id="workspace-name">11th Street Cafe</strong><small id="workspace-detail">Local demo workspace</small></span>
             <span class="workspace-chevron" aria-hidden="true">⌄</span>
           </summary>
@@ -90,6 +90,11 @@
               </details>
             </section>
 
+            <section class="panel merchant-live-offers" aria-labelledby="live-offers-title">
+              <h2 id="live-offers-title">Active offers</h2>
+              <p id="live-offers-empty">Active offers will appear here after launch.</p>
+              <ul id="live-offer-list"></ul>
+            </section>
             <div class="panel offer-picker" id="merchant-offer-picker" hidden>
               <div><label for="merchant-offer-select">Manage offers</label><select id="merchant-offer-select"></select></div>
               <button class="button button-light" type="button" id="new-offer">New offer</button>
@@ -121,7 +126,7 @@
 
               <article class="panel preview-panel" aria-labelledby="preview-title">
                 <div class="preview-heading"><h2 id="preview-title">Offer preview</h2><span class="pill" id="preview-status">Draft</span></div>
-                <div class="product-photo cafe-brand" id="preview-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span data-merchant-address></span></div>
+                <div class="product-photo cafe-brand" id="preview-photo"><img data-merchant-logo src="/cafe-logo.png" alt=""><span data-merchant-address></span></div>
                 <div class="preview-content">
                   <p class="merchant-caption" data-merchant>11th Street Cafe</p>
                   <h3 id="preview-name"></h3>
@@ -197,7 +202,7 @@
               </section>
 
               <article class="panel customer-offer" id="customer-offer" hidden>
-                <div class="product-photo customer-photo cafe-brand" id="customer-photo"><img src="/cafe-logo.png" alt="11th Street Cafe"><span data-merchant-address></span></div>
+                <div class="product-photo customer-photo cafe-brand" id="customer-photo"><img data-merchant-logo src="/cafe-logo.png" alt=""><span data-merchant-address></span></div>
                 <div class="customer-offer-content">
                   <div class="customer-offer-heading">
                     <p class="merchant-caption" id="customer-merchant"></p>
@@ -218,6 +223,7 @@
                       <p id="staging-test-instructions" hidden>Use a Bilt test card and dummy contact details on the hosted page. <a href="https://developers.bilt.com/docs/#checkout-sdk/description/quick-start" target="_blank" rel="noopener noreferrer">Bilt test card details ↗</a></p>
                       <div class="action-row">
                         <button class="button button-primary" id="demo-checkout" hidden>Complete demo checkout</button>
+                        <button class="button button-primary" id="buy-again" hidden>Buy again</button>
                         <button class="button button-primary" id="live-checkout" hidden>Open Bilt staging checkout <span aria-hidden="true">↗</span></button>
                         <button class="button button-light" id="refresh-checkout" hidden>Check checkout status</button>
                         <a class="button button-quiet" id="view-transactions" href="#transactions" hidden>View transactions</a>
@@ -284,7 +290,7 @@
                 <div class="demo-tools" id="demo-tools">
                   <span>Simulated locations</span>
                   <div class="action-row">
-                    <button class="button button-light" data-location="nearby">Nearby</button>
+                    <button class="button button-light" data-location="hq">Bilt HQ</button>
                     <button class="button button-light" data-location="far">Outside radius</button>
                   </div>
                 </div>

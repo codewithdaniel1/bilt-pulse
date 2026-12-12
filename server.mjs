@@ -27,11 +27,13 @@ const catchMenu = priceDemoMenu(catchLocation, [
 ]);
 const sessionAge = 8 * 60 * 60_000;
 const radiusOptions = [0.25, 0.5, 1];
+const biltHq = { lat: 40.7405942, lng: -74.0075211 };
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/cafe-logo.png', ['cafe-logo.png', 'image/png']],
+  ['/catch-nyc-logo.png', ['catch-nyc-logo.png', 'image/png']],
   ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
   ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
 ]);
@@ -195,11 +197,12 @@ export function createPulseServer(config, services = {}) {
     store.pruneVisitors(now);
     for (const [id, session] of sessions) {
       if (session.expires <= now) sessions.delete(id);
-      else if (session.location?.updated + locationLifetime <= now) delete session.location;
+      else if (session.location?.source !== 'hq' && session.location?.updated + locationLifetime <= now) delete session.location;
     }
   }, 30_000).unref();
 
   function customerLocation(session, workspace) {
+    if (session.location?.source === 'hq') return { ...session.location, updated: Date.now() };
     if (session.location?.updated + locationLifetime <= Date.now()) delete session.location;
     const location = session.location;
     return location?.merchantId && location.merchantId !== workspace.id ? null : location;
@@ -237,6 +240,7 @@ export function createPulseServer(config, services = {}) {
       } : {}),
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
       discovery: location ? { source: location.source, radius: location.radius } : null,
+      demoDiscoveryOff: mode === 'demo' && Boolean(session.demoDiscoveryOff),
       offer: safeOffer(customer.offer),
       customerOffers: customer.offers.map((offer) => safeOffer(offer)),
       claim: safeClaim(customer.claim),
@@ -249,6 +253,12 @@ export function createPulseServer(config, services = {}) {
 
   function setLocation(session, workspace, input) {
     if (!radiusOptions.includes(input.radius)) throw new HttpError(422, 'Pick a discovery distance.');
+    if (mode === 'demo' && input.source === 'hq') {
+      if (input.initialize === true && (session.demoDiscoveryOff || customerLocation(session, workspace))) return;
+      session.demoDiscoveryOff = false;
+      session.location = { ...biltHq, radius: input.radius, source: 'hq', accuracy: 0, updated: Date.now() };
+      return;
+    }
     if (mode === 'demo' && ['nearby', 'far'].includes(input.source)) {
       const location = workspace.location ?? workspace.product;
       session.location = { lat: location.lat + (input.source === 'nearby' ? 0.0028 : 0.045), lng: location.lng,
@@ -400,8 +410,9 @@ export function createPulseServer(config, services = {}) {
       setLocation(session, workspace, input);
     } else if (path === '/api/discovery/stop') {
       delete session.location;
+      session.demoDiscoveryOff = true;
     } else if (path === '/api/claims') {
-      store.reserve(input.id, session.customer, customerLocation(session, workspace));
+      store.reserve(input.id, session.customer, customerLocation(session, workspace), input.afterClaimId);
     } else if (path === '/api/claims/demo-complete' && mode === 'demo') {
       store.completeDemo(input.id, session.customer);
     } else if (path === '/api/member/connect' && memberEnabled) {

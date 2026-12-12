@@ -80,6 +80,26 @@ test('one item yields one hold and one completion through retries', (t) => {
   assert.equal(store.merchantView().completed, 1);
 });
 
+test('the same customer can complete two demo purchases on one offer without duplicating retries', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const id = store.publish({ ...launch, quantity: 2 });
+  const first = store.reserve(id, 'buyer', site);
+  store.completeDemo(first.id, 'buyer');
+  assert.equal(store.customerView('buyer', site, id).offers[0].id, id);
+  assert.equal(store.reserve(id, 'buyer', site).id, first.id);
+  assert.throws(() => store.reserve(id, 'buyer', null, first.id), /Enable discovery/);
+  const second = store.reserve(id, 'buyer', site, first.id);
+  assert.notEqual(second.id, first.id);
+  assert.equal(store.reserve(id, 'buyer', site, first.id).id, second.id);
+  store.completeDemo(second.id, 'buyer');
+  assert.equal(store.reserve(id, 'buyer', site, first.id).id, second.id);
+  assert.throws(() => store.reserve(id, 'buyer', site, second.id), /ended/);
+  assert.equal(store.transactions('buyer').length, 2);
+  assert.equal(store.merchantView().completed, 2);
+  assert.equal(store.merchantView().available, 0);
+});
+
 test('transaction history keeps completed orders across offers and isolates customers', (t) => {
   let now = startTime;
   const store = open(() => now);
@@ -103,13 +123,20 @@ test('existing completed orders migrate without inventing completion times', (t)
   const path = join(dir, 'pulse.sqlite');
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const first = openStore(path, product, 'demo', () => startTime);
-  const hold = first.reserve(first.publish(launch), 'buyer', site);
+  const hold = first.reserve(first.publish({ ...launch, quantity: 2 }), 'buyer', site);
   first.completeDemo(hold.id, 'buyer');
   first.close();
 
   const legacy = new DatabaseSync(path);
   legacy.exec(`
-    ALTER TABLE claims DROP COLUMN completed_at;
+    ALTER TABLE claims RENAME TO modern_claims;
+    CREATE TABLE claims (
+      id TEXT PRIMARY KEY, offer_id TEXT NOT NULL REFERENCES offers(id), customer TEXT NOT NULL,
+      expires INTEGER NOT NULL, status TEXT NOT NULL, external_id TEXT UNIQUE, checkout_request TEXT,
+      UNIQUE (offer_id, customer)
+    );
+    INSERT INTO claims SELECT id, offer_id, customer, expires, status, external_id, checkout_request FROM modern_claims;
+    DROP TABLE modern_claims;
     ALTER TABLE offers DROP COLUMN discount;
     ALTER TABLE offers DROP COLUMN deleted_at;
   `);
@@ -121,6 +148,7 @@ test('existing completed orders migrate without inventing completion times', (t)
     ]);
     assert.equal(reopened.merchantView().discount, 25);
     assert.equal(reopened.merchantView().minutes, 15);
+    assert.notEqual(reopened.reserve(hold.offer_id, 'buyer', site, hold.id).id, hold.id);
   } finally {
     reopened.close();
   }
