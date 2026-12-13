@@ -7,6 +7,8 @@ Bilt members walking past see the deal and reserve it, then pay in one flow.
 
 Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bilt Checkout
 
+**[▶ Running demo: bilt-pulse.netlify.app](https://bilt-pulse.netlify.app/?view=customer)**
+
 </div>
 
 <p align="center">
@@ -26,12 +28,88 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart LR
+  STRING["<b>String</b><br/>menus, prices and images<br/>merchant onboarding"]
+  PULSE(["<b>Bilt Pulse</b><br/>pricing and discounts<br/>nearby offers"])
+  BILT["<b>Bilt</b><br/>Member MCP sign-in<br/>Checkout SDK"]
+  NETLIFY["<b>Netlify</b><br/>serverless function<br/>CDN"]
+
+  STRING -- "catalog" --> PULSE
+  PULSE <-- "members and payments" --> BILT
+  NETLIFY -. "hosts" .-> PULSE
+```
+
+### System diagram
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    direction TB
+    UI["React 19 views<br/>MerchantView · CustomerView · BusinessSetup"]
+    MAP["Three.js city map<br/>@react-three/fiber"]
+    CACHE["api.ts<br/>per-workspace state cache + polling"]
+    LS[("localStorage / sessionStorage<br/>prefs, carts, UI state")]
+    UI --> CACHE
+    UI --> MAP
+    UI <--> LS
+  end
+
+  subgraph Server["Node 24 · server.mjs (single process)"]
+    direction TB
+    HTTP["HTTP router<br/>/api/* + static public/"]
+    SESS["Sessions (in memory)<br/>HttpOnly pulse_session cookie"]
+    WS["Workspaces<br/>one per shop"]
+    STORE["lib/pulse.mjs<br/>offers · reservations · checkout"]
+    INS["lib/insights.mjs<br/>analytics · slow windows · suggestions"]
+    HTTP --> SESS --> WS
+    WS --> STORE
+    WS --> INS
+  end
+
+  subgraph Data["SQLite (node:sqlite)"]
+    DB1[("&lt;shop&gt;.sqlite<br/>offers, claims, idempotency")]
+    DB2[("&lt;shop&gt;.insights.sqlite<br/>orders, line items, competitors")]
+  end
+
+  subgraph External["External services (optional)"]
+    BILT["Bilt Member MCP<br/>points · offers · merchants"]
+    CHK["Bilt Checkout<br/>hosted sandbox"]
+    LLM["LLM<br/>offer suggestions · chat"]
+    STR["String<br/>places · menus"]
+    GGL["Google Routes / Places"]
+    GEO["Census geocoder ·<br/>NYC GeoSearch"]
+  end
+
+  CACHE -- "fetch /api" --> HTTP
+  STORE --> DB1
+  INS --> DB2
+  WS -.-> BILT
+  STORE -.-> CHK
+  INS -.-> LLM
+  INS -.-> STR
+  HTTP -.-> GGL
+  HTTP -.-> GEO
+```
+
+**Key decisions**
+
+- **One process, no framework.** `server.mjs` uses `node:http` and `node:sqlite` directly. There's nothing to deploy beyond Node, and it starts in about a second.
+- **Each shop is a workspace.** Every shop gets its own SQLite pair (offers and orders), so shops never share state. `?merchant=<id>` selects the workspace on every call.
+- **The server owns the rules.** Discount limits, radius checks, inventory, reservation expiry and idempotency are enforced in `lib/pulse.mjs`. The UI only shows them.
+- **Built frontend is committed.** `npm run build` writes `public/app.js` and `public/style.css`, so `npm start` works on a fresh clone.
+- **Secrets stay on the server.** Bilt tokens live in the server session behind an HttpOnly cookie and never reach the browser.
+
+---
+
 ## Contents
 
+- [Architecture](#architecture)
 - [Why Pulse](#why-pulse)
 - [Quick start](#quick-start)
 - [Feature map](#feature-map)
-- [Architecture](#architecture)
 - [System design](#system-design)
 - [API reference](#api-reference)
 - [Project layout](#project-layout)
@@ -143,68 +221,6 @@ What exists, where a user finds it, and the code behind it.
 | **Start over**: the Pulse logo resets the server, storage and caches, then reloads | `web/src/components/ResetMenu.tsx`, `web/src/lib/reset.ts` |
 | Crash screen with the same reset | `web/src/main.tsx` |
 | Multiple shop workspaces (11th Street Cafe, Kobrick Coffee Co., Catch NYC) | `server.mjs`, `lib/merchant-locations.mjs` |
-
----
-
-## Architecture
-
-```mermaid
-flowchart LR
-  subgraph Browser
-    direction TB
-    UI["React 19 views<br/>MerchantView · CustomerView · BusinessSetup"]
-    MAP["Three.js city map<br/>@react-three/fiber"]
-    CACHE["api.ts<br/>per-workspace state cache + polling"]
-    LS[("localStorage / sessionStorage<br/>prefs, carts, UI state")]
-    UI --> CACHE
-    UI --> MAP
-    UI <--> LS
-  end
-
-  subgraph Server["Node 24 · server.mjs (single process)"]
-    direction TB
-    HTTP["HTTP router<br/>/api/* + static public/"]
-    SESS["Sessions (in memory)<br/>HttpOnly pulse_session cookie"]
-    WS["Workspaces<br/>one per shop"]
-    STORE["lib/pulse.mjs<br/>offers · reservations · checkout"]
-    INS["lib/insights.mjs<br/>analytics · slow windows · suggestions"]
-    HTTP --> SESS --> WS
-    WS --> STORE
-    WS --> INS
-  end
-
-  subgraph Data["SQLite (node:sqlite)"]
-    DB1[("&lt;shop&gt;.sqlite<br/>offers, claims, idempotency")]
-    DB2[("&lt;shop&gt;.insights.sqlite<br/>orders, line items, competitors")]
-  end
-
-  subgraph External["External services (optional)"]
-    BILT["Bilt Member MCP<br/>points · offers · merchants"]
-    CHK["Bilt Checkout<br/>hosted sandbox"]
-    LLM["LLM<br/>offer suggestions · chat"]
-    STR["String<br/>places · menus"]
-    GGL["Google Routes / Places"]
-    GEO["Census geocoder ·<br/>NYC GeoSearch"]
-  end
-
-  CACHE -- "fetch /api" --> HTTP
-  STORE --> DB1
-  INS --> DB2
-  WS -.-> BILT
-  STORE -.-> CHK
-  INS -.-> LLM
-  INS -.-> STR
-  HTTP -.-> GGL
-  HTTP -.-> GEO
-```
-
-**Key decisions**
-
-- **One process, no framework.** `server.mjs` uses `node:http` and `node:sqlite` directly. There's nothing to deploy beyond Node, and it starts in about a second.
-- **Each shop is a workspace.** Every shop gets its own SQLite pair (offers and orders), so shops never share state. `?merchant=<id>` selects the workspace on every call.
-- **The server owns the rules.** Discount limits, radius checks, inventory, reservation expiry and idempotency are enforced in `lib/pulse.mjs`. The UI only shows them.
-- **Built frontend is committed.** `npm run build` writes `public/app.js` and `public/style.css`, so `npm start` works on a fresh clone.
-- **Secrets stay on the server.** Bilt tokens live in the server session behind an HttpOnly cookie and never reach the browser.
 
 ---
 
