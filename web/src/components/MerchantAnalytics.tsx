@@ -32,6 +32,17 @@ type AnalyticsResponse = {
 };
 type BiltZone = { radiusMiles: number; restaurantListings: number; confirmedBonuses: number; highestObservedBonus: number | null };
 type BiltContext = { status: string; zones: BiltZone[]; mayHaveMoreListings?: boolean };
+type AdvisorResponse = {
+  recommendations: Suggestion[];
+  note?: string;
+  facts: {
+    biltNeighborhood?: BiltContext;
+    business: {
+      slowWindows: { windowId: string; label: string; belowTypicalPct: number; topItems: { sku: string }[] }[];
+      items: { sku: string; name: string; availableQuantity: number }[];
+    };
+  };
+};
 export type Suggestion = {
   window: { id: string; label: string; days: number[]; start: number; isNow: boolean };
   sku: string; name: string; discount: number; price: number; original: number; contribution: number;
@@ -56,7 +67,7 @@ export function MerchantAnalytics({ merchantId, merchantName, memberEnabled, mem
   const [recommendationNote, setRecommendationNote] = useState('');
   const [recommendationError, setRecommendationError] = useState('');
   const [suggesting, setSuggesting] = useState(false);
-  const [biltContext, setBiltContext] = useState<BiltContext>();
+  const [advisorFacts, setAdvisorFacts] = useState<AdvisorResponse['facts']>();
   const [competitorBusy, setCompetitorBusy] = useState(false);
   const [competitorNote, setCompetitorNote] = useState('');
   const shop = merchantId || undefined;
@@ -73,11 +84,14 @@ export function MerchantAnalytics({ merchantId, merchantName, memberEnabled, mem
   async function suggestOffers() {
     setSuggesting(true);
     setRecommendationError('');
+    setRecommendationNote('');
+    setSuggestions([]);
+    setAdvisorFacts(undefined);
     try {
-      const result = await request<{ recommendations: Suggestion[]; note?: string; facts?: { biltNeighborhood?: BiltContext } }>('merchant/insights', {}, shop);
+      const result = await request<AdvisorResponse>('merchant/insights', {}, shop);
       setSuggestions(result.recommendations);
       setRecommendationNote(result.note ?? '');
-      setBiltContext(result.facts?.biltNeighborhood);
+      setAdvisorFacts(result.facts);
     } catch (error) {
       setRecommendationError((error as Error).message);
     } finally {
@@ -92,7 +106,7 @@ export function MerchantAnalytics({ merchantId, merchantName, memberEnabled, mem
       setCompetitorNote(await operation());
       setRevision((value) => value + 1);
       setSuggestions([]);
-      setBiltContext(undefined);
+      setAdvisorFacts(undefined);
       setRecommendationNote('');
     } catch (error) {
       setCompetitorNote((error as Error).message);
@@ -151,15 +165,15 @@ export function MerchantAnalytics({ merchantId, merchantName, memberEnabled, mem
           <div className="min-w-0 space-y-4">
             <section className="rounded-xl bg-indigo-950 p-5 text-paper" aria-labelledby="offer-advisor-title">
               <div className="flex items-center gap-2"><Sparkles aria-hidden className="size-4 text-indigo-300" />
-                <h2 id="offer-advisor-title" className="text-[17px] font-semibold">AI offer advisor</h2>
+                <h2 id="offer-advisor-title" className="text-[17px] font-semibold text-paper">AI offer advisor</h2>
               </div>
               <p className="mt-2 text-[13px] leading-relaxed text-fog">Get a launch plan based on your slow hours, margins, stock, and nearby Bilt dining data.</p>
-              <Button size="sm" className="mt-4 bg-paper text-ink hover:bg-mist" disabled={!data.modelReady || suggesting || competitorBusy}
-                onClick={() => void suggestOffers()}>{suggesting ? 'Analyzing…' : 'Get offer suggestions'}</Button>
+              <Button size="sm" className="mt-4 bg-paper text-ink hover:bg-mist" disabled={suggesting || competitorBusy}
+                onClick={() => void suggestOffers()}>{suggesting ? 'Analyzing…' : data.modelReady ? 'Get offer suggestions' : 'Analyze offer opportunities'}</Button>
               {memberEnabled && !memberConnected && <Button size="sm" variant="outline" className="mt-4 ml-2 bg-paper text-ink hover:bg-mist"
                 disabled={member.busy || suggesting} onClick={() => void connect(shop, 'merchant-analytics')}>Connect Bilt</Button>}
               {member.error && !memberConnected && <p role="alert" className="mt-2 text-[12px] text-fog">{member.error}</p>}
-              {!data.modelReady && <p className="mt-2 text-[12px] text-fog">Connect a model to generate suggestions.</p>}
+              {!data.modelReady && !recommendationNote && <p className="mt-2 text-[12px] text-fog">Configure the local Claude connection to generate discount suggestions.</p>}
               {recommendationError && <p role="alert" className="mt-3 text-[13px]">{recommendationError}</p>}
               {recommendationNote && <p role="status" className="mt-3 text-[13px] text-fog">{recommendationNote}</p>}
               <div className="mt-3 space-y-2">
@@ -177,7 +191,23 @@ export function MerchantAnalytics({ merchantId, merchantName, memberEnabled, mem
                   <Button size="sm" className="mt-3" onClick={() => onEditSuggestion(suggestion)}>Review offer</Button>
                 </article>)}
               </div>
-              {biltContext && <BiltSignals context={biltContext} />}
+              {advisorFacts && !suggestions.length && advisorFacts.business.slowWindows.length > 0 && (
+                <div className="mt-3 rounded-lg bg-paper p-4 text-ink">
+                  <h3 className="text-[15px] font-semibold">Slow hours and eligible items</h3>
+                  <ul className="mt-2 divide-y divide-rule text-[13px]">
+                    {advisorFacts.business.slowWindows.map((window) => (
+                      <li key={window.windowId} className="py-2">
+                        <p className="font-medium">{window.label} · {Math.round(window.belowTypicalPct)}% below typical</p>
+                        <p className="mt-1 text-slate">{window.topItems.slice(0, 3).flatMap(({ sku }) => {
+                          const item = advisorFacts.business.items.find((candidate) => candidate.sku === sku);
+                          return item ? [`${item.name} (${item.availableQuantity} available)`] : [];
+                        }).join(' · ')}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {advisorFacts?.biltNeighborhood && <BiltSignals context={advisorFacts.biltNeighborhood} />}
             </section>
 
             <section className={panel} aria-labelledby="slow-hours-title">

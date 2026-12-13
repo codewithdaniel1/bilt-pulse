@@ -1,4 +1,4 @@
-import { CustomerShops, type CustomerShop } from '@/components/CustomerShops';
+import { CustomerShopProfile, CustomerShops, type CustomerShop } from '@/components/CustomerShops';
 import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -244,6 +244,20 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   const route = active ? walks.get(active.id) ?? null : null;
   const [preview, setPreview] = useState<{ id: string; top: number } | null>(null);
   const [tab, setTab] = useState<CustomerTab>('offers');
+  const [merchantQuery, setMerchantQuery] = useState('');
+  const browseMerchantsRequested = useRef(false);
+  const merchantHeading = useRef<HTMLHeadingElement>(null);
+  const browseMerchants = () => {
+    browseMerchantsRequested.current = true;
+    setMerchantQuery(ask.text);
+    setPreview(null);
+    setTab('activity');
+  };
+  useEffect(() => {
+    if (tab !== 'activity' || !browseMerchantsRequested.current) return;
+    browseMerchantsRequested.current = false;
+    merchantHeading.current?.focus();
+  }, [tab]);
   const transactions = useCustomerTransactions(activeView && Boolean(primary) && tab !== 'offers', primaryServer.version + server.version);
   const openTransactions = () => {
     setSelected(null);
@@ -284,9 +298,8 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     return location ? [{ ...location, offers: state?.customerLaunches?.length ?? 0 }] : [];
   });
   const selectShop = (id: string) => {
-    setTab('offers');
     setSelectedMerchant(null);
-    if (rows.some((row) => row.server?.merchantId === id)) { setShopProfile(null); openOffer(`server:${id}`); }
+    if (rows.some((row) => row.server?.merchantId === id)) { setTab('offers'); setShopProfile(null); openOffer(`server:${id}`); }
     else { setSelected(null); setShopProfile(id); }
   };
   for (const shop of neighborhoodShops) {
@@ -333,10 +346,12 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   return (
     <div className="relative flex h-full min-h-0 overflow-hidden lg:flex-row">
       <CustomerSettings open={activeView && settingsOpen} onOpenChange={setSettingsOpen} onPreferences={() => { setSettingsOpen(false); setEditingPrefs(true); }} />
+      <CustomerShopProfile shop={activeView ? neighborhoodShops.find(({ id }) => id === shopProfile) : undefined}
+        onClose={() => setShopProfile(null)} />
       {activeView && (!prefs || editingPrefs) && <Onboarding icons={icons} initial={prefs} onDone={applyPrefs} onCancel={() => setEditingPrefs(false)} />}
       <aside className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-rule bg-paper lg:h-full lg:w-[600px] xl:w-[700px] 2xl:w-[760px] lg:overflow-hidden lg:border-r">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="shrink-0 space-y-3 border-b border-brand-line bg-linear-to-b from-brand-soft to-paper px-5 pt-6 pb-4">
+        <div className="shrink-0 space-y-3 border-b border-rule bg-paper px-5 pt-6 pb-4">
           <div className="flex items-end justify-between gap-3">
             <div>
               <h1 className="text-[28px] leading-none font-bold tracking-[-0.03em]">{tab === 'offers' ? 'Nearby offers' : 'Your activity'}</h1>
@@ -427,31 +442,42 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
             claims={serverClaims.map(({ id, state }) => <ClaimCard key={id} merchantId={id} state={state!} now={now} onCheckout={() => openOffer(`server:${id}`)} />)}
             approaches={activeView ? <CustomerApproaches routeFor={(merchantId) => approachRoutes.get(merchantId) ?? null} /> : null}
             benefits={benefits} orderCount={transactions.rows?.length ?? null}
+            shops={<section className="overflow-hidden rounded-2xl bg-paper" aria-labelledby="browse-merchants-title">
+              <div className="space-y-2 px-5 pt-5">
+                <h2 id="browse-merchants-title" ref={merchantHeading} tabIndex={-1} className="text-[15px] font-semibold">Browse nearby merchants</h2>
+                <Input value={merchantQuery} onChange={(event) => setMerchantQuery(event.target.value)}
+                  aria-label="Search nearby merchants" placeholder="Search by merchant or address" />
+              </div>
+              <CustomerShops shops={neighborhoodShops} query={merchantQuery} onSelect={selectShop} />
+              <DirectoryList merchants={otherNearbyMerchants} status={directoryStatus} canConnect={Boolean(primary?.memberEnabled)}
+                query={merchantQuery} onSelect={selectDirectory} />
+            </section>}
             points={member.points} onTransactions={openTransactions}
             partners={partners} needsConnect={needsConnect || Boolean(primary?.memberEnabled && !primary.memberConnected)} canConnect={Boolean(primary?.memberEnabled)} onConnect={() => void connect()}
             offerAt={(name) => rows.find((r) => r.merchant.toLowerCase() === name.toLowerCase() || name.toLowerCase().includes(r.merchant.toLowerCase()))?.id ?? null}
             onOpenOffer={(id) => { setTab('offers'); openOffer(id); }} />
         ) : tab === 'transactions' ? <CustomerTransactions rows={transactions.rows} error={transactions.error || primaryServer.offline}
           onRetry={transactions.retry} onBrowse={() => setTab('offers')} /> : (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]" onScroll={() => { scrollCatalogue(); setPreview(null); }}>
-        <CustomerShops shops={neighborhoodShops} query={ask.text} selected={activeView ? shopProfile : null}
-          onSelect={selectShop} onClose={() => setShopProfile(null)} />
-        {visible.length > 0 && <OfferCatalogue partnerFor={partnerFor} rows={visible} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-mist/60 [overflow-anchor:none]" onScroll={() => { scrollCatalogue(); setPreview(null); }}>
+        {visible.length > 0 ? <OfferCatalogue partnerFor={partnerFor} rows={visible} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
           onOpen={(id) => { setPreview(null); if (id === selected) setSelected(null); else openOffer(id); }}
           onPreview={(id, rect) => {
             const area = mapSection.current?.getBoundingClientRect();
             if (!id || !rect || !area || window.innerWidth < 1024) return setPreview(null);
             const height = 470;
             setPreview({ id, top: Math.max(12, Math.min(rect.top - area.top - 8, area.height - height - 12)) });
-          }} />}
-        <DirectoryList merchants={otherNearbyMerchants} status={directoryStatus} canConnect={Boolean(primary?.memberEnabled)}
-          query={ask.text} onSelect={selectDirectory} />
-        {!visible.length && (
-          <div className="px-5 py-5 text-center">
-            <p className="text-[14px] font-semibold text-ink">{primaryServer.offline ? 'Pulse is temporarily offline' : query || filterCount ? 'No offers match your filters' : 'No active offers nearby'}</p>
-            <Button size="sm" variant="outline" className="mt-2" onClick={() => { setPicked(new Set()); setMinDiscount(0); setBudget(null); setQuery(''); setRadius(1.5); setBenefitOnly(false); }}>Show everything nearby</Button>
+          }} /> : (
+          <div className="px-5 pt-12 text-center">
+            <p className="text-[15px] font-semibold text-ink">{primaryServer.offline ? 'Pulse is temporarily offline' : 'No offers match'}</p>
+            {!primaryServer.offline && <>
+              <p className="mx-auto mt-1 max-w-[30ch] text-[13.5px] text-slate">Widen the distance or clear a filter to see more of the neighborhood.</p>
+              <Button variant="outline" className="mt-4" onClick={() => { setPicked(new Set()); setMinDiscount(0); setBudget(null); setQuery(''); setRadius(Math.max(radius, 1.5)); setBenefitOnly(false); setSort('nearest'); }}>Show everything nearby</Button>
+            </>}
           </div>
         )}
+        <div className="px-5 py-3 text-center">
+          <Button size="sm" variant="ghost" onClick={browseMerchants}>Browse nearby merchants</Button>
+        </div>
         </div>)}
 
         </div>
@@ -568,10 +594,10 @@ function SidebarTabs({ tab, onTab, activeCount }: { tab: CustomerTab; onTab: (t:
 }
 
 /** Everything about the customer rather than the neighborhood's offers, as one connected page. */
-function ActivityView({ now, onBrowse, claims, approaches, benefits, orderCount, points, onTransactions, partners, needsConnect, canConnect, onConnect, offerAt, onOpenOffer }: {
+function ActivityView({ now, onBrowse, claims, approaches, shops, benefits, orderCount, points, onTransactions, partners, needsConnect, canConnect, onConnect, offerAt, onOpenOffer }: {
   partners: Partner[]; needsConnect: boolean; canConnect: boolean; onConnect: () => void;
   offerAt: (merchant: string) => string | null; onOpenOffer: (id: string) => void;
-  now: number; onBrowse: () => void; claims: React.ReactNode[]; approaches: React.ReactNode;
+  now: number; onBrowse: () => void; claims: React.ReactNode[]; approaches: React.ReactNode; shops: React.ReactNode;
   benefits: MemberOffer[]; orderCount: number | null; points: number | null; onTransactions: () => void;
 }) {
   const activeCount = claims.length;
@@ -643,6 +669,7 @@ function ActivityView({ now, onBrowse, claims, approaches, benefits, orderCount,
         </section>
       )}
 
+      {shops}
     </div>
   );
 }

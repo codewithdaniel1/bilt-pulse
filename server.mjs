@@ -270,7 +270,7 @@ export function createPulseServer(config, services = {}) {
         durationChoices: offerDurations.filter((minutes) => minutes <= (source.end - source.start) * 60) };
     }).filter((window) => window.topItems.length && window.durationChoices.length);
     facts.business.offerRadii = offerRadii;
-    if (config.llm && facts.business.slowWindows.length) facts.biltNeighborhood = await biltLaunchContext(workspace, session);
+    if (facts.business.slowWindows.length) facts.biltNeighborhood = await biltLaunchContext(workspace, session);
     const key = JSON.stringify(facts);
     const cached = workspace.insightsCache;
     if (cached?.key === key && cached.until > Date.now()) return cached.value;
@@ -279,7 +279,7 @@ export function createPulseServer(config, services = {}) {
     if (!facts.business.slowWindows.length || !facts.business.items.length) {
       value = { source: 'none', recommendations: [], note: 'There is not enough order history to find slow hours yet.' };
     } else if (!config.llm) {
-      value = { source: 'none', recommendations: [], note: 'No model key is set (LLM_API_KEY). Discounts are only suggested by the model.' };
+      value = { source: 'none', recommendations: [], note: 'Configure the local Claude connection to generate discount suggestions.' };
     } else {
       try {
         const picks = finalizeRecommendations(await askForRecommendations(config.llm, facts, outbound), analytics, facts.business);
