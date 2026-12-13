@@ -75,7 +75,7 @@ function WalkHistogram({ r }: { r: ReachModel }) {
         const median = r.medianWalk >= b.from && (b.to === null || r.medianWalk < b.to);
         return <div key={b.from} className="relative flex h-full flex-1 flex-col justify-end">
           <span className="mb-1 text-center text-[10.5px] text-slate tnum">{Math.round(b.share * 100)}%</span>
-          <motion.span className={cn('w-full rounded-t-[3px]', median ? 'bg-ink' : b.to !== null && b.to <= r.p90Walk ? 'bg-graphite/55' : 'bg-fog/60')}
+          <motion.span className={cn('w-full rounded-t-[3px]', median ? 'bg-brass' : b.to !== null && b.to <= r.p90Walk ? 'bg-graphite/55' : 'bg-fog/60')}
             initial={{ height: 0 }} animate={{ height: `${(b.share / (max || 1)) * 78}%` }} transition={{ duration: 0.55, delay: i * 0.03, ease }} />
         </div>;
       })}

@@ -188,7 +188,6 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const reach = useMemo(() => edgeAndQuiet(center, radius * MILE, level, walkField), [center, radius, walkField]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const customers = state?.demoCustomers ?? [];
-  const [showCustomers, setShowCustomers] = useState(true);
   // The server spreads demo customers in rings around the shop, some over the river; show each on the nearest street.
   const customerPoints = useMemo(() => customers.map((c) => onStreet(toScene(c.lat, c.lng))), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each customer's walk to the shop at the selected hour, from the street network and sidewalk crowding.
@@ -427,7 +426,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
           onRadiusCommit={(m) => setRadius(freeRadius(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
-          customers={showCustomers ? customerPoints : []} customerOutside={customerOutside} shopLabel={`Your shop: ${location_?.name ?? ''}`} customerLabels={showCustomers ? customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : '')) : undefined}
+          customers={customerPoints} customerOutside={customerOutside} shopLabel={`Your shop: ${location_?.name ?? ''}`} customerLabels={customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : ''))}
           markers={[...shopMarkers, ...pickupMarkers]} onSelect={(id) => {
             if (id.startsWith('shop:')) {
               const merchant = id.slice(5);
@@ -436,7 +435,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           }} route={arrivals.find(({ order }) => order.id === focusedPickup)?.walk.points ?? null}
           live={groups.length > 0}
         >
-          <CustomerCircle inside={inside} radiusLabel={milesLabel(radius)} shown={showCustomers} onToggle={() => setShowCustomers((v) => !v)}
+          <CustomerCircle inside={inside} radiusLabel={milesLabel(radius)}
             walks={customerWalks.filter((_, i) => customers[i]?.distanceMiles <= radius)} />
         </CityMap>}
       </section>
@@ -654,7 +653,7 @@ function BusyHours({ day, hour, preview, schedules, onPick, onNow }: {
         {hours.map((h) => (
           <button key={h} type="button" onClick={() => onPick(h + 0.5)} aria-label={`${formatHour(h)}, ${Math.round((curve[h] / peak) * 100)}% busy${covered(h) ? ', weekly discount' : ''}`}
             className="group relative flex h-full flex-1 flex-col justify-end">
-            <span className={cn('block w-full rounded-[2px] transition-colors', Math.floor(hour) === h ? 'bg-ink' : 'bg-rule group-hover:bg-fog')} style={{ height: `${Math.max(8, (curve[h] / peak) * 100)}%` }} />
+            <span className={cn('block w-full rounded-[2px] transition-colors', Math.floor(hour) === h ? 'bg-brass' : 'bg-rule group-hover:bg-fog')} style={{ height: `${Math.max(8, (curve[h] / peak) * 100)}%` }} />
             {covered(h) && <span className="absolute -bottom-2 left-1/2 size-1 -translate-x-1/2 rounded-full bg-ink" />}
           </button>
         ))}
@@ -895,9 +894,9 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet, allo
               <p className="mt-2 text-[12.5px] text-slate tnum">Now {milesLabel(draft.radius)}, {people} customers. Drag the circle on the map to set any distance.</p>
             </Field>
             <Field label="How many discounted orders?">
-              <div className={cn(suggested && 'rounded-md bg-[#fff7e4] p-1 ring-1 ring-[#a07833] ring-inset')}>
+              <div className={cn(suggested && 'rounded-md bg-brass-wash p-1 ring-1 ring-brass ring-inset')}>
                 <NumberStepper id="limit" label="How many discounted orders" value={draft.limit} min={1} max={50} unit={usable > 1 ? 'of each item' : 'orders'} onChange={(limit) => set({ limit })} />
-                {suggested && <p className="px-2 pt-1 text-[12px] font-medium text-[#694b16]">Suggested: {suggested.limit} {usable > 1 ? 'of each item' : 'orders'}</p>}
+                {suggested && <p className="px-2 pt-1 text-[12px] font-medium text-brass-deep">Suggested: {suggested.limit} {usable > 1 ? 'of each item' : 'orders'}</p>}
               </div>
               <p className="mt-2 text-[12.5px] text-slate tnum">Expect about <strong className="font-semibold text-ink">{expected} buyers</strong> from the {people} customers within {milesLabel(draft.radius)}.</p>
             </Field>
@@ -996,10 +995,10 @@ function Tile({ on, onClick, onDoubleClick, children, sub, big, small, suggested
     <button type="button" aria-pressed={on} onClick={onClick} onDoubleClick={onDoubleClick}
       className={cn('w-full rounded-md px-3 text-left whitespace-nowrap ring-1 transition-colors ring-inset',
         big ? 'h-14 text-center text-[18px] font-bold' : small ? 'h-10 text-center text-[13px] font-medium' : 'py-3 text-[14.5px] font-semibold',
-        suggested ? on ? 'bg-[#f3dfab] text-ink ring-2 ring-[#8a6322]' : 'bg-[#fff7e4] text-ink ring-[#a07833] hover:ring-[#694b16]'
+        suggested ? on ? 'bg-brass-soft text-ink ring-2 ring-brass-deep' : 'bg-brass-wash text-ink ring-brass hover:ring-brass-deep'
           : on ? 'bg-ink text-paper ring-ink' : 'bg-paper text-ink ring-rule hover:ring-fog')}>
       {children}{suggested && <span className="sr-only"> (suggested)</span>}
-      {sub && <span className={cn('block truncate text-[12px] font-normal', suggested ? 'text-[#694b16]' : on ? 'text-fog' : 'text-slate')}>{sub}</span>}
+      {sub && <span className={cn('block truncate text-[12px] font-normal', suggested ? 'text-brass-deep' : on ? 'text-fog' : 'text-slate')}>{sub}</span>}
     </button>
   );
 }

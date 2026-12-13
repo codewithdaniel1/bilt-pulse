@@ -28,6 +28,11 @@
   --color-rule: #e3e3e3;
   --color-mist: #f3f3f3;
   --color-paper: #ffffff;
+  /* Brass: the one accent. Marks the data point that matters (highlight, live, Pulse), never controls. */
+  --color-brass: #a07833;
+  --color-brass-deep: #694b16;
+  --color-brass-soft: #f3dfab;
+  --color-brass-wash: #fff7e4;
 
   /* shadcn semantic aliases, mapped onto the same scale */
   --color-background: #ffffff;

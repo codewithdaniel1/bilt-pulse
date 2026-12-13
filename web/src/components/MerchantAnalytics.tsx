@@ -308,7 +308,7 @@ function Summary({ current, compare, closedDays, today }: { current: Period; com
     </p>
     <p className="mt-1.5 text-[12.5px] text-slate tnum">
       {spanLabel(current)} against {compare.kind === 'previous' ? spanLabel(compare.periods[0]) : `the same days in ${compare.periods.length} earlier ${current.days.length === 7 ? 'weeks' : 'periods'}`}.
-      {today && <> <span className="inline-flex items-center gap-1.5 text-ink"><span className="relative flex size-1.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-ink/40" /><span className="relative inline-flex size-1.5 rounded-full bg-ink" /></span>Live</span>: today's orders are added as they come in.</>}
+      {today && <> <span className="inline-flex items-center gap-1.5 text-ink"><span className="relative flex size-1.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-brass/50" /><span className="relative inline-flex size-1.5 rounded-full bg-brass" /></span>Live</span>: today's orders are added as they come in.</>}
       {closedIn.map((d) => <span key={d.date}> Closed {dateLabel(d.date)} ({d.reason}).</span>)}
     </p>
   </div>;
@@ -365,7 +365,7 @@ function LiveNumber({ value, format }: { value: number; format: (n: number) => s
     const controls = animate(from, value, { duration: 0.6, ease, onUpdate: setShown });
     return () => { controls.stop(); clearTimeout(clear); };
   }, [value, reduced]);
-  return <span className={cn('rounded-md px-1 -mx-1 transition-colors duration-700', dir === 1 && 'bg-ink/[0.06]', dir === -1 && 'bg-fog/25')}>{format(shown)}</span>;
+  return <span className={cn('rounded-md px-1 -mx-1 transition-colors duration-700', dir === 1 && 'bg-brass-wash', dir === -1 && 'bg-fog/25')}>{format(shown)}</span>;
 }
 
 function Kpis({ base, before, live }: { base: Totals; before: Totals; live: Live }) {
@@ -440,7 +440,7 @@ function Drivers({ current, compare }: { current: Period; compare: Comparison })
             const top = lead && w.weekday === lead.weekday;
             return <div key={w.weekday} className="relative">
               <motion.span className={cn('absolute inset-x-[18%] rounded-[3px]', w.change >= 0 ? 'bottom-1/2 rounded-b-none' : 'top-1/2 rounded-t-none',
-                top ? 'bg-ink' : w.change >= 0 ? 'bg-graphite/60' : 'bg-fog/80')}
+                top ? 'bg-brass' : w.change >= 0 ? 'bg-graphite/60' : 'bg-fog/80')}
                 initial={{ height: 0 }} animate={{ height: `${h}%` }} transition={{ duration: 0.5, delay: i * 0.04, ease }} />
               <span className={cn('absolute inset-x-0 text-center text-[10px] text-slate tnum', w.change >= 0 ? 'top-[calc(50%+4px)]' : 'bottom-[calc(50%+4px)]')}>
                 {Math.abs(w.change) >= 100 ? `${w.change >= 0 ? '+' : '−'}${dollars(Math.abs(w.change)).replace('$', '$')}` : ''}
@@ -469,7 +469,7 @@ function Pace({ days, today }: { days: Day[]; today: string }) {
         <span className="text-slate"> about {dollars(Math.abs(gap))} {gap < 0 ? 'below' : 'above'} your usual week.</span></p>
       <div className="relative mt-5 h-8" aria-hidden>
         <span className="absolute inset-x-0 top-3 h-1.5 rounded-full bg-mist ring-1 ring-rule ring-inset" />
-        <span className="absolute top-3 h-1.5 rounded-full bg-ink" style={{ left: at(pace.low), width: `calc(${at(pace.high)} - ${at(pace.low)})` }} />
+        <span className="absolute top-3 h-1.5 rounded-full bg-brass" style={{ left: at(pace.low), width: `calc(${at(pace.high)} - ${at(pace.low)})` }} />
         <span className="absolute top-1 h-5.5 w-0.5 rounded-full bg-graphite" style={{ left: at(pace.usual) }} />
         <span className="absolute top-[26px] -translate-x-1/2 text-[11px] whitespace-nowrap text-slate" style={{ left: at(pace.usual) }}>usual {dollars(pace.usual)}</span>
       </div>
@@ -529,7 +529,7 @@ function Trend({ current, compare, closedDays }: { current: Period; compare: Com
           const bw = slot * 0.3;
           return <g key={d.date}>
             <rect x={x(i) - bw - 2} width={bw} y={Math.min(y(base[i]), y(0))} height={Math.abs(y(base[i]) - y(0))} fill="none" stroke="#000" strokeOpacity="0.45" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
-            <motion.rect x={x(i) + 2} width={bw} fill={i === shown ? '#000' : '#3a3a3a'} initial={{ y: y(0), height: 0 }}
+            <motion.rect x={x(i) + 2} width={bw} fill={i === shown ? 'var(--color-brass)' : '#3a3a3a'} initial={{ y: y(0), height: 0 }}
               animate={{ y: Math.min(y(values[i]), y(0)), height: Math.abs(y(values[i]) - y(0)) }} transition={{ duration: 0.5, delay: i * 0.03, ease }} />
           </g>;
         }) : <>
@@ -538,7 +538,7 @@ function Trend({ current, compare, closedDays }: { current: Period; compare: Com
             initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.7, ease }} />
           {day && <>
             <line x1={x(shown)} x2={x(shown)} y1="0" y2={H} stroke="#000" strokeOpacity="0.2" vectorEffect="non-scaling-stroke" />
-            <circle cx={x(shown)} cy={y(values[shown])} r="3.5" fill="#fff" stroke="#000" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+            <circle cx={x(shown)} cy={y(values[shown])} r="3.5" fill="var(--color-brass)" stroke="#fff" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
           </>}
         </>}
       </svg>
@@ -732,7 +732,7 @@ function ProfitBreakdown({ current, totals }: { current: Period; totals: Analyti
   </Section>;
 }
 
-const channelShades: Record<string, string> = { in_store: '#000000', pickup: '#686868', delivery: '#bdbdbd' };
+const channelShades: Record<string, string> = { in_store: '#000000', pickup: '#a07833', delivery: '#bdbdbd' };
 const channelPercent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
 function SalesChannels({ channels, period }: { channels: Channel[]; period?: string }) {
