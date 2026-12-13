@@ -65,6 +65,7 @@ The example uses a fictional listing.
     "plannedQueries": 16,
     "listingLimit": 840,
     "liveListings": 1,
+    "withDiningMultiplier": 0,
     "moreAvailable": true,
     "rateLimited": false,
     "unresolvedLocations": 0
@@ -97,14 +98,18 @@ The example uses a fictional listing.
 | `checkedAt` | ISO timestamp after a search attempt. It can be `null` before a search. |
 | `coverage` | Can be `null` if the search has yet to run or fails before coverage is available. |
 | `coverage.liveListings` | Number of Bilt listings returned. Use this for the Bilt count because `merchants` can also contain public fallback pins. |
+| `coverage.withDiningMultiplier` | Number of Bilt listings with a confirmed restaurant bonus multiplier. |
 | `coverage.searchedAreas`, `coverage.searchedQueries` | Completed search points and queries. Compare with `plannedAreas` and `plannedQueries` when coverage is partial. |
 | `coverage.moreAvailable` | Bilt reported additional ranked results or Pulse omitted results above its `listingLimit` cap. |
 | `coverage.rateLimited` | A Bilt rate limit stopped the search early. |
 | `coverage.unresolvedLocations` | Available on both Bilt HQ routes. Number of candidates without a usable pin. Those candidates are omitted from `merchants`. |
 | `merchants[].source` | `bilt_mcp` for a Bilt merchant record or `public` for a Pulse fallback. Use `diningPartner === true` before showing a dining-partner label. |
+| `merchants[].diningRewards` | Bilt's restaurant rewards for this member session, or `null` when unavailable. `multiplier` is the restaurant bonus when Bilt supplies a clear, single rate. `bonuses[]` includes Bilt's offer text, value, and terms. Keep conditions with the rate when showing it. |
 | `merchants[].location.source` | `bilt_mcp`, `nyc_geosearch`, `us_census_geocoder`, `public_map`, or `market_building`. The Census source is an estimated street location. The market-building source is an approximate shared pin. |
 
 Bilt listings include `biltMerchantId`. `address`, `website`, `mapUrl`, and `logo` can be `null`. Bilt metadata such as rating, cuisine, price range, description, and dining partner status can also be `null`. Public listings omit Bilt-specific fields. Some logos use same-origin paths.
+
+The dining bonus comes from the offers attached to the MCP merchant record. Card earning rates and combined totals are excluded. A missing multiplier means Pulse could not verify a single restaurant rate. Keep results scoped to the connected browser session.
 
 ## Handle status in the UI
 
