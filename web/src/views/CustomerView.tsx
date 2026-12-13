@@ -54,6 +54,8 @@ const loadedAt = Date.now();
 /** Category for each server shop, for the filters and icons. */
 const shopCategory: Record<string, Category> = { '11th-street-cafe': 'Coffee', 'catch-nyc': 'Lunch', 'kobrick-coffee': 'Coffee' };
 type Sort = 'nearest' | 'ending' | 'deal';
+/** Furthest the customer map's camera may pull back, in metres: about a mile around you, never the whole city. */
+const CUSTOMER_MAX_ZOOM_OUT = 6000;
 const TRAVEL_MODE_KEY = 'pulse.travelMode';
 const TRAVEL_MODES: { value: TravelMode; label: string }[] = [
   { value: 'best', label: 'Fastest' }, { value: 'walk', label: 'Walk' }, { value: 'subway', label: 'Subway' }, { value: 'bike', label: 'Bike' },
@@ -494,7 +496,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
 
       <section ref={mapSection} className={cn("absolute inset-0 z-40 min-h-0 bg-paper lg:relative lg:inset-auto lg:z-auto lg:block lg:h-full lg:flex-1", !mobileMap && "hidden")} aria-label="Map of nearby offers">
         <Button variant="outline" className="absolute right-3 top-3 z-[110] bg-paper lg:hidden" onClick={() => { setMobileMap(false); setSelected(null); }}>Back to offers</Button>
-        {activeView && <CityMap className="absolute inset-0" ringCenter={you} radius={metres} viewKey="customer" radiusLabel={milesLabel(radius)} you={showStorePins ? you : null} maxZoomOut={28000}
+        {activeView && <CityMap className="absolute inset-0" ringCenter={you} radius={metres} viewKey="customer" radiusLabel={milesLabel(radius)} you={showStorePins ? you : null} maxZoomOut={CUSTOMER_MAX_ZOOM_OUT}
           paused={!prefs || editingPrefs || settingsOpen || catalogueScrolling || (window.innerWidth < 1024 && !mobileMap)}
           onRadiusChange={(m) => setRadius(Math.min(5, Math.max(0.1, m / MILE)))} onRadiusCommit={(m) => setRadius(Math.round(Math.min(5, Math.max(0.1, m / MILE)) * 20) / 20)}
           traffic={{ day: dayType(), hour: hourNow() }}
