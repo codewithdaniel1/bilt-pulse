@@ -3,17 +3,28 @@ import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Select } from 'radix-ui';
-import { ArrowLeft, BarChart3, Check, ChevronDown, MapPin, Plus, Search, UserRound } from 'lucide-react';
+import { ArrowLeft, BarChart3, Check, ChevronDown, Coffee, Croissant, CupSoda, EggFried, Fish, MapPin, Plus, Salad, Sandwich, Search, UserRound, UtensilsCrossed } from 'lucide-react';
+import { menuPhoto, menuPhotoCandidates } from '@/data/menu-photos';
+import { photoCredits } from '@/data/photo-credits';
+import { Photo, hasPhoto } from '@/components/ui/photo';
+import { useShopResearch, type ResearchedItem } from '@/lib/shop-research';
+import { offerPhoto, offerPhotoCandidates } from '@/lib/offer-photos';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { ScheduleStartPicker } from '@/components/ScheduleStartPicker';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { IncomingOrders } from '@/components/IncomingOrders';
 import { MerchantTransactions } from '@/components/MerchantTransactions';
+import { CustomerCircle } from '@/components/CustomerCircle';
+import { messageFor, useMerchantEvents } from '@/lib/notify';
+import { Bell, BellRing } from 'lucide-react';
 import { MerchantAnalytics } from '@/components/MerchantAnalytics';
-import { MerchantBiltPanel } from '@/components/MerchantBiltPanel';
-import { hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
+import { syncMember } from '@/lib/member';
+import { approachLocation, hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
+import { approachAt } from '@/lib/approach';
+import { merchantLocations } from '@/data/locations';
 import { act, refresh, request, useServer, type MenuEntry, type ServerOffer, type ServerState } from '@/lib/api';
 import { MILE, toScene } from '@/lib/geo';
 import { money } from '@/lib/format';
@@ -34,8 +45,11 @@ const today = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' :
 const discounted = (price: number, discount: number) => price - Math.round((price * discount) / 100);
 const hourLabel = (h: number) => `${Math.floor(h) % 12 || 12}${h % 1 ? ':30' : ''}${h < 12 || h === 24 ? 'am' : 'pm'}`;
 /** The server accepts these offer radii; the map drags freely and settles on the nearest. */
-const RADII = [0.25, 0.5, 1];
-const snap = (miles: number) => RADII.reduce((best, r) => (Math.abs(r - miles) < Math.abs(best - miles) ? r : best), RADII[0]);
+/** The map's circle moves freely: any radius from 0.1 to 1 mile, in steps of 0.05. */
+const freeRadius = (miles: number) => Math.min(1, Math.max(0.1, Math.round(miles * 20) / 20));
+/** Share of nearby customers expected to buy: a 4% base, rising 0.6 points per percent off, capped at 40%. */
+const takeUp = (discount: number) => Math.min(0.4, 0.04 + 0.006 * discount);
+const predictBuyers = (customersInside: number, discount: number, cap: number) => Math.min(cap, Math.round(customersInside * takeUp(discount)));
 const areas = [{ miles: 0.25, label: 'Nearby', sub: '¼ mile' }, { miles: 0.5, label: 'Neighborhood', sub: '½ mile' }, { miles: 1, label: 'Wider area', sub: '1 mile' }];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** Menu names come straight from the café's site; drop phone numbers and stray dashes for display. */
@@ -47,9 +61,12 @@ export const cleanName = (name: string) => {
 };
 
 type Scope = { kind: 'store' } | { kind: 'category'; category: string } | { kind: 'items'; skus: string[] };
-type When = { kind: 'now'; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
-type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number; replacing?: ServerOffer };
-type Schedule = Draft & { id: string; on: boolean; lastRun: string | null };
+type When = { kind: 'now'; minutes: number } | { kind: 'once'; startsAt: string; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
+const durationOptions = [[30, '30 min'], [60, '1 hour'], [90, '90 min'], [120, '2 hours']] as const;
+const durationLabel = (minutes: number) => durationOptions.find(([value]) => minutes === value)?.[1] ?? `${minutes} min`;
+const dateTimeLabel = (date: string) => new Date(date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number; replaces?: string[] };
+type Schedule = Draft & { id: string; on: boolean; lastRun: string | null; result?: 'started' | 'failed' };
 
 const itemsIn = (menu: MenuEntry[], scope: Scope) =>
   scope.kind === 'store' ? menu : scope.kind === 'category' ? menu.filter((i) => i.category === scope.category) : menu.filter((i) => scope.skus.includes(i.sku));
@@ -67,7 +84,20 @@ const daysLabel = (days: number[]) => {
   return d === '0,1,2,3,4,5,6' ? 'Every day' : d === '1,2,3,4,5' ? 'Weekdays' : d === '0,6' ? 'Weekends' : [...days].sort().map((x) => DAYS[x]).join(', ');
 };
 
-// Weekly schedules live in the browser; the open merchant tab starts them on time.
+function scheduledMinutes(when: When, now: number) {
+  if (when.kind === 'now') return 0;
+  if (when.kind === 'once') {
+    const start = Date.parse(when.startsAt);
+    if (!Number.isFinite(start) || now < start || !durationOptions.some(([minutes]) => minutes === when.minutes)) return 0;
+    const remaining = Math.floor((start + when.minutes * 60_000 - now) / 60_000);
+    return remaining >= 5 ? remaining : 0;
+  }
+  const date = new Date(now), hour = date.getHours() + date.getMinutes() / 60;
+  if (!when.days.includes(date.getDay()) || hour < when.start || hour >= when.end) return 0;
+  return Math.min(120, Math.max(5, Math.round((when.end - hour) * 60)));
+}
+
+// ponytail: schedules run in the open merchant tab; move to a server job if they must run while it is closed.
 const scheduleKey = (merchant: string) => `bilt-pulse:schedules:${merchant}`;
 const loadSchedules = (merchant: string): Schedule[] => { try { return JSON.parse(localStorage.getItem(scheduleKey(merchant)) ?? '[]'); } catch { return []; } };
 
@@ -75,6 +105,11 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const merchantId = new URLSearchParams(location.search).get('merchant') ?? '';
   const server = useServer(activeView ? [merchantId] : []);
   const backendState = server.get(merchantId);
+  useEffect(() => {
+    if (activeView && backendState) syncMember(backendState.memberEnabled, backendState.memberConnected, backendState.memberRevision);
+  }, [activeView, backendState?.memberEnabled, backendState?.memberConnected, backendState?.memberRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const research = useShopResearch(activeView ? backendState?.memberRevision : null);
+  const researchedMenu = research.shops.find((shop) => shop.id === backendState?.merchantId)?.menu ?? [];
   const [directory, setDirectory] = useState<DirectoryListing[]>([]);
   useEffect(() => {
     const controller = new AbortController();
@@ -90,39 +125,28 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     ...backendState,
     merchantLocation: { ...backendState.merchantLocation, name: listing.name,
       address: listing.address ?? backendState.merchantLocation.address,
+      lat: listing.location.lat, lng: listing.location.lng,
       logo: listing.logo ?? backendState.merchantLocation.logo,
       mapUrl: listing.mapUrl ?? backendState.merchantLocation.mapUrl },
   } : backendState;
-  const now = useNow(15_000, activeView);
   const pickupOrders = usePickupOrders();
+  const now = useNow(pickupOrders.some((order) => order.journey && !approachAt(order.journey).arrived && ['reserved', 'paid'].includes(pickupStatus(order))) ? 1000 : 15_000, activeView);
   const [focusedPickup, setFocusedPickup] = useState<string | null>(null);
-  const [pickupRoute, setPickupRoute] = useState<[number, number][] | null>(null);
+  const seenPickups = useRef<{ merchant: string; ids: Set<string> }>({ merchant: '', ids: new Set() });
   const merchantMap = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [analyticsOpen, setAnalyticsOpen] = useState(() => new URLSearchParams(location.search).get('panel') === 'analytics');
   const [mapRadius, setMapRadius] = useState(0.5);
   const [previewHour, setPreviewHour] = useState<number | null>(null);
   const [schedules, setSchedules] = useState<Schedule[]>(() => loadSchedules(merchantId));
+  const alerts = useMerchantEvents(merchantId, activeView && Boolean(backendState?.merchantAccess));
   const day = today();
   const hour = previewHour ?? nowHour();
 
-  useEffect(() => { localStorage.setItem(scheduleKey(merchantId), JSON.stringify(schedules)); }, [schedules, merchantId]);
-  const resetVersion = useRef<string | null>(null);
   useEffect(() => {
-    const reset = () => { setSchedules([]); setDraft(null); setFocusedPickup(null); };
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === scheduleKey(merchantId) && event.newValue === null) reset();
-    };
-    window.addEventListener('pulse-demo-reset', reset);
-    window.addEventListener('storage', handleStorage);
-    const version = state?.demoResetVersion ?? null;
-    if (resetVersion.current && version && version !== resetVersion.current) reset();
-    resetVersion.current = version;
-    return () => {
-      window.removeEventListener('pulse-demo-reset', reset);
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, [merchantId, state?.demoResetVersion]);
+    try { localStorage.setItem(scheduleKey(merchantId), JSON.stringify(schedules)); }
+    catch { if (schedules.length) notify('Schedules could not be saved in this browser. Keep this tab open.', true); }
+  }, [schedules, merchantId]);
   useEffect(() => {
     if (state && !state.merchantAccess && !state.merchantNeedsCode) void act('merchant/access', {}, merchantId).catch(() => {});
   }, [state?.merchantAccess, state?.merchantNeedsCode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,13 +162,21 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   // Start any schedule whose window is open now, once per day.
   useEffect(() => {
     if (!activeView || !state?.merchantAccess || !menu.length) return;
-    const date = new Date(now), h = date.getHours() + date.getMinutes() / 60, stamp = date.toDateString();
+    const stamp = new Date(now).toDateString();
     for (const s of schedules) {
-      if (!s.on || s.when.kind !== 'schedule' || s.lastRun === stamp) continue;
-      if (!s.when.days.includes(date.getDay()) || h < s.when.start || h >= s.when.end) continue;
-      const minutes = Math.min(120, Math.max(5, Math.round((s.when.end - h) * 60)));
-      setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, lastRun: stamp } : x)));
-      void publish(state, merchantId, menu, { ...s, when: { kind: 'now', minutes } }).then((n) => n && notify(`Your scheduled discount started: ${s.discount}% off ${scopeLabel(menu, s.scope)}.`));
+      if (!s.on || s.lastRun === (s.when.kind === 'once' ? s.when.startsAt : stamp)) continue;
+      const minutes = scheduledMinutes(s.when, now);
+      if (!minutes) continue;
+      const lastRun = s.when.kind === 'once' ? s.when.startsAt : stamp;
+      setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, lastRun } : x)));
+      void publish(state, merchantId, menu, { ...s, when: { kind: 'now', minutes } })
+        .then((n) => {
+          setSchedules((all) => all.map((x) => x.id === s.id ? { ...x, result: n ? 'started' : 'failed' } : x));
+          notify(n ? `Your scheduled offer started: ${scopeLabel(menu, s.scope)}.` : 'Your scheduled offer could not start.', !n);
+        }).catch((error) => {
+          setSchedules((all) => all.map((x) => x.id === s.id ? { ...x, result: 'failed' } : x));
+          notify(error instanceof Error ? error.message : 'Could not start the scheduled offer.', true);
+        });
     }
   }, [activeView, now, state?.merchantAccess, menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -157,7 +189,8 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
 
   const customers = state?.demoCustomers ?? [];
   const [showCustomers, setShowCustomers] = useState(true);
-  const customerPoints = useMemo(() => customers.map((c) => toScene(c.lat, c.lng)), [customers]);
+  // The server spreads demo customers in rings around the shop, some over the river; show each on the nearest street.
+  const customerPoints = useMemo(() => customers.map((c) => onStreet(toScene(c.lat, c.lng))), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each customer's walk to the shop at the selected hour, from the street network and sidewalk crowding.
   const customerOutside = useMemo(() => customers.map((c) => c.distanceMiles > radius), [customers.length, radius]); // eslint-disable-line react-hooks/exhaustive-deps
   const customerWalks = useMemo(() => customerPoints.map((p) => walkAt(p, walkField)), [customerPoints, walkField]);
@@ -165,30 +198,52 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const busyness = intensity(day, nowHour()) / Math.max(...hourly[day]);
   const shopOrders = pickupOrders.filter((order) => order.merchantId === (state?.merchantId ?? merchantId));
   const arrivalLevel = Math.round(intensity(today(), nowHour()) * 20) / 20;
-  const arrivals = useMemo(() => shopOrders.filter((order) => ['reserved', 'paid'].includes(pickupStatus(order)) && hasFreshLocation(order))
+  const routedArrivals = useMemo(() => shopOrders.filter((order) => ['reserved', 'paid'].includes(pickupStatus(order)) && (order.location || order.journey))
     .map((order) => {
-      const fix = order.location!;
-      const position = toScene(fix.lat, fix.lng);
-      const walk = walkingRoute(position, center, arrivalLevel);
+      const fix = approachLocation(order)!;
+      const position = order.journey?.points[0] ?? toScene(fix.lat, fix.lng);
+      const walk = order.journey ? { points: order.journey.points, seconds: order.journey.durationSeconds, metres: approachAt(order.journey, order.journey.startedAt).metresRemaining }
+        : walkingRoute(position, center, arrivalLevel);
       return { order, position, walk, minutes: walk.metres < 30 ? 0 : Math.ceil(walk.seconds / 60) };
-    }), [pickupOrders, state?.merchantId, merchantId, center, arrivalLevel, now]); // eslint-disable-line react-hooks/exhaustive-deps
+    }), [shopOrders.map((order) => `${order.id}:${order.status}:${order.journey?.startedAt ?? ''}:${order.location ? `${order.location.lat.toFixed(4)},${order.location.lng.toFixed(4)}` : ''}`).join('|'), state?.merchantId, merchantId, center, arrivalLevel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const arrivals = routedArrivals.filter(({ order }) => hasFreshLocation(order, now)).map((arrival) => ({
+    ...arrival,
+    position: (() => { const fix = approachLocation(arrival.order, now); return fix ? toScene(fix.lat, fix.lng) : arrival.position; })(),
+    minutes: arrival.order.journey ? Math.ceil(approachAt(arrival.order.journey, now).secondsRemaining / 60) : arrival.minutes,
+  }));
   const eta = new Map(arrivals.map((arrival) => [arrival.order.id, arrival.minutes]));
   const focusPickup = (id: string) => {
     setFocusedPickup(id);
     const arrival = arrivals.find((arrival) => arrival.order.id === id);
-    setPickupRoute(arrival?.walk.points ?? null);
     if (arrival && window.innerWidth < 1024) merchantMap.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   useEffect(() => {
     if (focusedPickup && !shopOrders.some((order) => order.id === focusedPickup && ['reserved', 'paid'].includes(pickupStatus(order)))) {
-      setFocusedPickup(null); setPickupRoute(null);
+      setFocusedPickup(null);
     }
   }, [pickupOrders, focusedPickup, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const merchant = state?.merchantId ?? merchantId;
+    const previous = seenPickups.current.merchant === merchant ? seenPickups.current.ids : new Set<string>();
+    const incoming = shopOrders.find((order) => !previous.has(order.id) && ['reserved', 'paid'].includes(pickupStatus(order, now)));
+    seenPickups.current = { merchant, ids: new Set(shopOrders.map((order) => order.id)) };
+    if (incoming) setFocusedPickup(incoming.id);
+  }, [pickupOrders, state?.merchantId, merchantId]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickupMarkers = arrivals.map(({ order, position, minutes }) => ({
     id: order.id, position, title: `Pickup #${order.id.slice(-6).toUpperCase()}`,
-    detail: `${minutes === 0 ? 'Arriving' : `${minutes} min`}`,
+    detail: `${minutes === 0 ? 'Arrived' : `${minutes} min away`}`,
     active: focusedPickup === order.id,
   }));
+  // Your own shop is the centre of the circle (drawn with shopLabel); the rest are labelled pins.
+  const shopMarkers = state?.merchantId === '11th-street-cafe' ? [] : Object.values(merchantLocations).filter((merchant) => merchant.id !== state?.merchantId).map((merchant) => {
+    const entry = directory.find((item) => item.id === merchant.id);
+    const listing = entry ? { ...merchant, name: entry.name, lat: entry.location.lat, lng: entry.location.lng,
+      logo: entry.logo ?? merchant.logo } : merchant;
+    return { id: `shop:${merchant.id}`, position: toScene(listing.lat, listing.lng), title: listing.name,
+      detail: merchant.id === state?.merchantId ? 'Your shop' : merchant.neighborhood ?? 'Open shop', logo: listing.logo,
+      active: merchant.id === state?.merchantId };
+  });
+
   // A suggestion link (/?view=merchant&sku=…&discount=…) opens the flow with that item and discount filled in.
   const linked = useRef(false);
   useEffect(() => {
@@ -197,7 +252,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     const sku = params.get('sku'), discount = Number(params.get('discount'));
     if (!sku || !menu.some((i) => i.sku === sku)) return;
     linked.current = true;
-    setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
+    setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : state?.mode === 'staging' ? 0 : 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
   }, [menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Escape backs out of the discount flow, then a focused pickup.
@@ -219,7 +274,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     return <div className="grid h-full place-items-center p-8 text-[14px] text-slate">{server.offline ? 'Bilt Pulse is not responding. Start the server with npm start.' : 'Opening your shop'}</div>;
   }
   if (!state.merchantAccess && state.merchantNeedsCode) return <AccessForm merchantId={merchantId} />;
-  if (analyticsOpen && !draft) return <MerchantAnalytics key={state.merchantId} merchantId={merchantId}
+  if (analyticsOpen && !draft && state.merchantAccess) return <MerchantAnalytics key={state.merchantId} merchantId={merchantId}
     merchantName={location_?.name ?? state.merchantId} memberEnabled={state.memberEnabled} memberConnected={state.memberConnected}
     onBack={() => setAnalyticsOpen(false)}
     onEditSuggestion={({ sku, discount, window, minutes, radius: suggestedRadius, quantity }) => {
@@ -230,30 +285,38 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     }} />;
 
   function startNew() {
-    setDraft({ scope: { kind: 'store' }, discount: 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
-  }
-  function editOffer(offer: ServerOffer) {
-    setDraft({ replacing: offer, scope: { kind: 'items', skus: [offer.sku] }, discount: offer.discount,
-      when: { kind: 'now', minutes: offer.minutes ?? 60 }, radius: offer.radius, limit: Math.max(1, offer.available || offer.quantity) });
+    setDraft({ scope: { kind: 'store' }, discount: state?.mode === 'staging' ? 0 : 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
   }
   async function submit(next: Draft) {
-    const settled = { ...next, radius: snap(next.radius) };
-    if (settled.replacing && settled.when.kind === 'now') {
-      const original = settled.replacing;
-      await act('merchant/relaunch', { id: original.id, sku: original.sku, trigger: original.trigger,
-        discount: settled.discount, quantity: settled.limit, radius: settled.radius, minutes: settled.when.minutes }, merchantId);
+    const settled = { ...next, radius: freeRadius(next.radius) };
+    if (settled.when.kind !== 'now') {
+      if (settled.when.kind === 'once' && !(Date.parse(settled.when.startsAt) > Date.now())) throw new Error('Choose a future date and time.');
+      const when = settled.when.kind === 'once' ? { ...settled.when, startsAt: new Date(settled.when.startsAt).toISOString() } : settled.when;
+      setSchedules((all) => [{ ...settled, when, id: crypto.randomUUID(), on: true, lastRun: null }, ...all]);
       setDraft(null);
-      notify('Offer relaunched successfully.');
+      notify(`Schedule saved. Keep the merchant workspace open to start the offer.`);
       return;
     }
-    if (settled.when.kind === 'schedule') {
-      setSchedules((all) => [{ ...settled, id: Math.random().toString(36).slice(2, 9), on: true, lastRun: null }, ...all]);
-      setDraft(null);
-      notify(`Saved. It starts ${daysLabel(settled.when.days).toLowerCase()} at ${hourLabel(settled.when.start)}.`);
-      return;
+    let count: number;
+    if (settled.replaces?.length) {
+      const { minutes } = settled.when;
+      const items = itemsIn(menu, settled.scope).filter((item) => !tooDeep([item], settled.discount).length)
+        .map((item) => ({ sku: item.sku, trigger: 'Slow foot traffic', discount: settled.discount,
+          quantity: Math.min(settled.limit, item.inventory), minutes, radius: settled.radius }));
+      try {
+        await act('merchant/edit-discount', { replaces: settled.replaces, items }, merchantId);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not update this discount.', true);
+        return;
+      }
+      count = items.length;
+    } else {
+      count = await publish(state!, merchantId, menu, settled);
     }
-    const count = await publish(state!, merchantId, menu, settled);
-    if (count) { setDraft(null); notify(`Launched successfully for ${count} ${count === 1 ? 'item' : 'items'}.`); }
+    if (count) {
+      setDraft(null);
+      notify(settled.replaces?.length ? 'Discount updated.' : `Your discount is live on ${count} ${count === 1 ? 'item' : 'items'}. Nearby customers are being told now.`);
+    }
   }
 
   return (
@@ -263,14 +326,19 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
         <AnimatePresence mode="wait" initial={false}>
           {draft ? (
             <motion.div key="wizard" className="h-full" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
-              <Wizard menu={menu} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} inside={(d) => customers.filter((c) => c.distanceMiles <= d).length} />
+              <Wizard menu={menu} allowFixedPrice={state.mode === 'staging'} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} inside={(d) => customers.filter((c) => c.distanceMiles <= d).length} quiet={busyness <= 0.5} />
             </motion.div>
           ) : (
             <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
-              <section className="border-b border-brand-line bg-linear-to-b from-brand-soft to-paper px-6 pt-6 pb-6">
+              <section className="px-6 pt-6 pb-6">
                 <ShopHeader state={state} />
-                <Button className="mt-3" size="sm" variant="outline" disabled={!state.merchantAccess}
-                  onClick={() => setAnalyticsOpen(true)}><BarChart3 className="size-4" />Sales &amp; insights</Button>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" disabled={!state.merchantAccess}
+                    onClick={() => setAnalyticsOpen(true)}><BarChart3 className="size-4" />Sales &amp; insights</Button>
+                  {alerts.permission === 'default' && <Button size="sm" variant="outline" onClick={() => void alerts.enable()}><Bell className="size-4" />Turn on order alerts</Button>}
+                  {alerts.permission === 'granted' && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-slate"><BellRing className="size-3.5" />Order alerts on</span>}
+                  {alerts.permission === 'denied' && <span className="text-[12.5px] text-slate">Alerts are blocked in this browser’s site settings</span>}
+                </div>
                 <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-[-0.03em]">{busyness > 0.8 ? 'Busy right now' : busyness > 0.5 ? 'Steady right now' : 'Quiet right now'}</h1>
                 <p className="mt-1.5 text-[14.5px] text-graphite">
                   {inside} customers are within {milesLabel(radius)} of your shop. The farthest are about a {reach.edge} minute walk away at {formatHour(hour)}.
@@ -278,17 +346,31 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 {!groups.length && <Button size="lg" className="mt-5 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>}
               </section>
 
-              <IncomingOrders orders={shopOrders} selected={focusedPickup} onSelect={focusPickup} eta={eta} now={Date.now()} />
-              <MerchantBiltPanel key={state.merchantId} state={state} />
-              {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu} />)}
+              {alerts.recent.length > 0 && <details className="mx-6 mb-5 rounded-lg border border-rule px-4 py-3">
+                <summary className="cursor-pointer text-[14px] font-semibold">Order notifications</summary>
+                <ul className="mt-2 divide-y divide-rule">
+                  {alerts.recent.map((event) => {
+                    const message = messageFor(event);
+                    return <li key={event.id} className="py-2.5">
+                      <p className="text-[13px] font-semibold text-ink">{message.title}</p>
+                      <p className="text-[12.5px] text-slate">{message.body}</p>
+                    </li>;
+                  })}
+                </ul>
+              </details>}
+              <IncomingOrders orders={shopOrders} selected={focusedPickup} onSelect={focusPickup} eta={eta} now={now} />
+              {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu}
+                inside={customers.filter((c) => c.distanceMiles <= g.radius).length}
+                onEdit={() => setDraft({ scope: { kind: 'items', skus: g.offers.map((o) => o.sku) }, discount: g.discount, radius: g.radius,
+                  when: { kind: 'now', minutes: Math.min(120, Math.max(30, Math.round((g.expires - now) / 60_000 / 30) * 30)) },
+                  limit: Math.max(1, ...g.offers.map((o) => o.quantity)), replaces: g.offers.map((o) => o.id) })} />)}
               {groups.length > 0 && <div className="px-6 pb-6"><Button variant="outline" className="h-11 w-full" onClick={startNew}><Plus className="size-4" />Start another discount</Button></div>}
 
               {state.merchantAnalytics && (
                 <section className="border-t border-rule px-6 py-5">
-                  <h2 className="text-[15px] font-semibold">Today’s discount orders</h2>
-                  <dl className="mt-3 grid grid-cols-3 gap-4">
-                    <Stat label="On hold" value={String(state.merchantAnalytics.reserved)} />
-                    <Stat label="Completed" value={String(state.merchantAnalytics.completed)} />
+                  <h2 className="text-[15px] font-semibold">Discount orders</h2>
+                  <dl className="mt-3 grid grid-cols-2 gap-4">
+                    <Stat label="Sold" value={String(state.merchantAnalytics.completed)} />
                     <Stat label="Sales" value={money(state.merchantAnalytics.sales)} />
                   </dl>
                   {state.merchantAnalytics.items.length > 0 && (
@@ -301,12 +383,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 </section>
               )}
 
-              <MerchantTransactions merchantId={merchantId} completed={state.merchantAnalytics?.completed ?? 0} />
-              {state.mode === 'staging' && Boolean(state.pendingCheckouts) && <div className="px-6 pb-3">
-                <Button size="sm" variant="outline" onClick={() => void act('merchant/reconcile', {}, merchantId)
-                  .then(() => notify('Checkout status refreshed.')).catch((error: Error) => notify(error.message, true))}>Check pending payments</Button>
-              </div>}
-              <OfferManagement offers={state.merchantOffers} merchantId={merchantId} onEdit={editOffer} />
+              <MerchantTransactions merchantId={merchantId} completed={state.merchantAnalytics?.completed ?? 0} access={state.merchantAccess} reloadKey={alerts.paidAt} />
 
               {schedules.length > 0 && (
                 <section className="border-t border-rule px-6 py-5" aria-labelledby="saved-title">
@@ -317,9 +394,10 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[14px] font-medium text-ink">{s.discount}% off {scopeLabel(menu, s.scope)}</p>
                           {s.when.kind === 'schedule' && <p className="text-[12.5px] text-slate">{daysLabel(s.when.days)}, {hourLabel(s.when.start)} to {hourLabel(s.when.end)}</p>}
+                          {s.when.kind === 'once' && <p className="text-[12.5px] text-slate">{dateTimeLabel(s.when.startsAt)} · {durationLabel(s.when.minutes)}{s.result === 'started' ? ' · Started' : s.result === 'failed' ? ' · Could not start' : s.lastRun ? ' · Starting…' : ''}</p>}
                         </div>
                         <button type="button" onClick={() => setSchedules((all) => all.filter((x) => x.id !== s.id))} className="text-[12.5px] text-slate hover:text-ink">Remove</button>
-                        <Switch on={s.on} label={`${s.discount}% off ${scopeLabel(menu, s.scope)}`} onToggle={() => setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, on: !x.on } : x)))} />
+                        {!(s.when.kind === 'once' && s.lastRun) && <Switch on={s.on} label={`${s.discount}% off ${scopeLabel(menu, s.scope)}`} onToggle={() => setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, on: !x.on } : x)))} />}
                       </li>
                     ))}
                   </ul>
@@ -327,7 +405,15 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
               )}
 
               <BusyHours day={day} hour={hour} preview={previewHour !== null} schedules={schedules} onPick={setPreviewHour} onNow={() => setPreviewHour(null)} />
-              <MenuSection menu={menu} />
+              <MenuSection menu={menu} researched={researchedMenu} />
+              {state.mode === 'demo' && state.demoResetVersion && (
+                <div className="border-t border-rule px-6 py-4">
+                  <button type="button" className="text-[13px] text-slate underline decoration-rule underline-offset-4 hover:text-ink"
+                    onClick={() => act('merchant/reset-demo', { resetVersion: state.demoResetVersion }, merchantId).then(() => notify('Workspace reset. Offers and orders are cleared.')).catch((e: Error) => notify(e.message, true))}>
+                    Reset workspace
+                  </button>
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -339,23 +425,19 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
         {activeView && <CityMap
           className="absolute inset-0" ringCenter={center} radius={radius * MILE}
           onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
-          onRadiusCommit={(m) => setRadius(snap(m / MILE))}
+          onRadiusCommit={(m) => setRadius(freeRadius(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
           customers={showCustomers ? customerPoints : []} customerOutside={customerOutside} shopLabel={`Your shop: ${location_?.name ?? ''}`} customerLabels={showCustomers ? customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : '')) : undefined}
-          markers={pickupMarkers} onSelect={focusPickup} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
+          markers={[...shopMarkers, ...pickupMarkers]} onSelect={(id) => {
+            if (id.startsWith('shop:')) {
+              const merchant = id.slice(5);
+              if (merchant !== state.merchantId) navigate(`/?view=merchant&merchant=${encodeURIComponent(merchant)}`);
+            } else focusPickup(id);
+          }} route={arrivals.find(({ order }) => order.id === focusedPickup)?.walk.points ?? null}
           live={groups.length > 0}
         >
-          <div className="pointer-events-none absolute top-4 left-4 flex items-center gap-3 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-lift">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-soft text-brand-deep" aria-hidden><UserRound className="size-4" strokeWidth={2.25} /></span>
-            <span className="leading-tight">
-              <span className="block text-[14px] text-ink tnum"><span className="font-bold">{inside}</span> customers in your circle</span>
-              <span className="block text-[12px] text-slate">{showCustomers ? 'Minutes show each one’s walk to you' : 'Hidden from the map'}</span>
-            </span>
-            <button type="button" aria-pressed={!showCustomers} onClick={() => setShowCustomers((v) => !v)}
-              className="pointer-events-auto ml-1 h-8 rounded-lg px-3 text-[12.5px] font-semibold text-ink ring-1 ring-rule ring-inset transition-colors hover:bg-mist">
-              {showCustomers ? 'Hide' : 'Show'}
-            </button>
-          </div>
+          <CustomerCircle inside={inside} radiusLabel={milesLabel(radius)} shown={showCustomers} onToggle={() => setShowCustomers((v) => !v)}
+            walks={customerWalks.filter((_, i) => customers[i]?.distanceMiles <= radius)} />
         </CityMap>}
       </section>
     </div>
@@ -374,6 +456,22 @@ function walkAt([x, z]: [number, number], field: Float32Array[]) {
   return Math.max(1, Math.round(best));
 }
 
+/** Nearest point on a walkable street (used to place demo customers on land). */
+let streetPoints: Float32Array | null = null;
+function onStreet([x, z]: [number, number]): [number, number] {
+  if (!streetPoints) {
+    const all: number[] = [];
+    for (const s of streets) if (s.weight >= 0.2) for (let i = 0; i < s.points.length; i += 2) all.push(s.points[i], s.points[i + 1]);
+    streetPoints = Float32Array.from(all);
+  }
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i < streetPoints.length; i += 2) {
+    const d = (streetPoints[i] - x) ** 2 + (streetPoints[i + 1] - z) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return [streetPoints[best], streetPoints[best + 1]];
+}
+
 /** Publish one server offer per item in the scope. Returns how many went live. */
 async function publish(state: ServerState, merchantId: string, menu: MenuEntry[], draft: Draft) {
   if (draft.when.kind !== 'now') return 0;
@@ -385,10 +483,8 @@ async function publish(state: ServerState, merchantId: string, menu: MenuEntry[]
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
       try {
-        await request('merchant/publish', {
-          sku: item.sku, trigger: 'Slow foot traffic', discount: draft.discount,
-          quantity: Math.min(draft.limit, item.inventory), minutes, radius: snap(draft.radius),
-        }, merchantId || undefined);
+        const body = { sku: item.sku, trigger: 'Slow foot traffic', discount: draft.discount, quantity: Math.min(draft.limit, item.inventory), minutes, radius: draft.radius };
+        await request('merchant/publish', body, merchantId || undefined);
         count++;
       } catch { failed++; }
     }
@@ -473,15 +569,16 @@ function groupLabel(group: Group, menu: MenuEntry[]) {
   return names.length <= 2 ? names.join(' and ') : `${names.length} items`;
 }
 
-function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number; merchantId: string; menu: MenuEntry[] }) {
+function LiveCard({ group, now, merchantId, menu, inside, onEdit }: { group: Group; now: number; merchantId: string; menu: MenuEntry[]; inside: number; onEdit: () => void }) {
   const [ending, setEnding] = useState(false);
   const left = Math.max(0, Math.ceil((group.expires - now) / 60_000));
   const sold = group.offers.reduce((sum, o) => sum + (o.completed ?? 0), 0);
-  const held = group.offers.reduce((sum, o) => sum + (o.held ?? 0), 0);
+  const total = group.offers.reduce((sum, o) => sum + o.quantity, 0);
+  const expected = Math.max(sold, predictBuyers(inside, group.discount, total));
   const names = group.offers.map((o) => cleanName(o.name));
   return (
-    <section className="mx-6 mb-6 rounded-lg bg-linear-to-br from-brand-deep to-teal-900 p-5 text-paper" aria-label="Running discount">
-      <p className="flex items-center gap-2 text-[12.5px] font-medium text-fog"><span className="size-2 rounded-full bg-emerald-300" />Running now, {milesLabel(group.radius)}</p>
+    <section className="mx-6 mb-6 rounded-lg bg-ink p-5 text-paper" aria-label="Running discount">
+      <p className="flex items-center gap-2 text-[12.5px] font-medium text-fog"><span className="size-1.5 rounded-full bg-paper" />Running now, {milesLabel(group.radius)}</p>
       <p className="mt-1 text-[20px] leading-snug font-bold tracking-[-0.02em]">{group.discount}% off {groupLabel(group, menu)}</p>
       {names.length > 2 && (
         <details className="mt-1 text-[12.5px] text-fog">
@@ -490,11 +587,13 @@ function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number;
         </details>
       )}
       <div className="mt-4 grid grid-cols-3 gap-3">
-        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{left}</p><p className="mt-1 text-[12px] text-fog">min left</p></div>
-        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{held}</p><p className="mt-1 text-[12px] text-fog">on hold</p></div>
-        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{sold}</p><p className="mt-1 text-[12px] text-fog">sold</p></div>
+        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{left}</p><p className="mt-1 text-[12px] text-fog">minutes left</p></div>
+        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{sold}<span className="text-[16px] font-semibold text-fog"> / {total}</span></p><p className="mt-1 text-[12px] text-fog">sold</p></div>
+        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">~{expected}</p><p className="mt-1 text-[12px] text-fog" title={`${inside} customers within ${milesLabel(group.radius)}, about ${Math.round(takeUp(group.discount) * 100)}% expected to buy at ${group.discount}% off`}>expected buyers</p></div>
       </div>
-      <Button className="mt-5 h-10 w-full bg-paper text-ink hover:bg-mist" disabled={ending}
+      <div className="mt-5 grid grid-cols-[auto_1fr] gap-2">
+      <Button variant="outline" className="h-10 border-white/25 bg-transparent px-4 text-paper hover:border-white/60 hover:bg-white/5" disabled={ending} onClick={onEdit}>Edit</Button>
+      <Button className="h-10 w-full bg-paper text-ink hover:bg-mist" disabled={ending}
         onClick={async () => {
           setEnding(true);
           let failed = 0;
@@ -503,37 +602,12 @@ function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number;
               try { await act('merchant/end', { id: o.id }, merchantId); } catch { failed++; }
             }
             if (failed) notify(`${failed} ${failed === 1 ? 'offer is' : 'offers are'} still running. Try ending them again.`, true);
-            else notify('Discount ended. Orders already placed still count.');
+            else notify('Discount ended.');
           } finally { setEnding(false); }
         }}>{ending ? 'Ending…' : 'End now'}</Button>
+      </div>
     </section>
   );
-}
-
-function OfferManagement({ offers, merchantId, onEdit }: {
-  offers: ServerOffer[]; merchantId: string; onEdit: (offer: ServerOffer) => void;
-}) {
-  const [deleting, setDeleting] = useState<string | null>(null);
-  if (!offers.length) return null;
-  return <section className="border-t border-rule px-6 py-5" aria-label="All launches">
-    <h2 className="text-[15px] font-semibold">All launches</h2>
-    <ul className="mt-2 divide-y divide-rule">
-      {offers.map((offer) => <li key={offer.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-        <div className="min-w-0"><p className="text-[14px] font-medium">{cleanName(offer.name)}</p>
-          <p className="text-[12px] text-slate">{offer.discount}% off · {offer.status.replace('_', ' ')}</p></div>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => onEdit(offer)}>Edit &amp; relaunch</Button>
-          <Button size="sm" variant="ghost" disabled={deleting !== null} onClick={async () => {
-            if (!window.confirm(`Delete the offer for ${cleanName(offer.name)}?`)) return;
-            setDeleting(offer.id);
-            try { await act('merchant/delete', { id: offer.id }, merchantId); notify('Offer deleted.'); }
-            catch (error) { notify((error as Error).message, true); }
-            finally { setDeleting(null); }
-          }}>{deleting === offer.id ? 'Deleting…' : 'Delete'}</Button>
-        </div>
-      </li>)}
-    </ul>
-  </section>;
 }
 
 function AccessForm({ merchantId }: { merchantId: string }) {
@@ -590,57 +664,155 @@ function BusyHours({ day, hour, preview, schedules, onPick, onNow }: {
   );
 }
 
-function MenuSection({ menu }: { menu: MenuEntry[] }) {
+// Icon for a menu block that has no photo, picked from the item and category names.
+function menuIcon(item: MenuEntry) {
+  const text = `${item.name} ${item.category}`.toLowerCase();
+  if (/iced|cold|smoothie|juice|soda|bottled|lemonade/.test(text)) return CupSoda;
+  if (/coffee|espresso|latte|cappuccino|mocha|tea|chai|matcha|hot bev/.test(text)) return Coffee;
+  if (/croissant|pastr|muffin|bun|bread|bagel|scone|cookie|cake|pie/.test(text)) return Croissant;
+  if (/sushi|sashimi|roll|fish|salmon|tuna|cold/.test(text)) return Fish;
+  if (/egg|omelette|breakfast|pancake|waffle/.test(text)) return EggFried;
+  if (/sandwich|burger|wrap|lunch|toast|club/.test(text)) return Sandwich;
+  if (/snack|side|fries|edamame|salad/.test(text)) return Salad;
+  return UtensilsCrossed;
+}
+
+const photoForMenuItem = (item: MenuEntry) => menuPhoto(item) ?? offerPhoto({ id: item.sku, headline: item.name, category: item.category });
+function MenuSection({ menu, researched = [] }: { menu: MenuEntry[]; researched?: ResearchedItem[] }) {
   const categories = [...new Set(menu.map((i) => i.category))];
+  const [category, setCategory] = useState<string | null>(null);
   if (!menu.length) return null;
+  const shown = category ? menu.filter((i) => i.category === category) : menu;
+  const shownPhotos = new Set<string>();
+  let prevPhoto: string | null = null;
   return (
-    <details className="border-t border-rule px-6 py-4">
-      <summary className="cursor-pointer list-none text-[13.5px] font-medium text-slate hover:text-ink">Your menu, {menu.length} items</summary>
-      <div className="mt-2">
-        {categories.map((category) => (
-          <div key={category} className="py-2">
-            <p className="text-[12.5px] font-medium text-slate">{category}</p>
-            <ul>
-              {menu.filter((i) => i.category === category).map((item) => (
-                <li key={item.sku} className="flex justify-between py-1 text-[13.5px]"><span className="text-ink">{cleanName(item.name)}</span><span className="text-slate tnum">{money(item.price)}</span></li>
-              ))}
-            </ul>
-          </div>
+    <details className="group border-t border-rule px-6 py-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold text-ink">
+        <span>Your menu <span className="font-normal text-slate">· {menu.length} items</span></span>
+        <ChevronDown className="size-4 text-slate transition-transform group-open:rotate-180" />
+      </summary>
+      {categories.length > 1 && (
+        <div className="-mx-6 mt-3 flex gap-1.5 overflow-x-auto px-6 pb-1" role="group" aria-label="Filter by category">
+          {[null, ...categories].map((c) => (
+            <button key={c ?? 'all'} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}
+              className={cn('h-8 shrink-0 rounded-full px-3 text-[12.5px] font-medium ring-1 transition-colors ring-inset',
+                category === c ? 'bg-ink text-paper ring-ink' : 'bg-paper text-graphite ring-rule hover:ring-fog')}>
+              {c ?? 'All'}
+            </button>
+          ))}
+        </div>
+      )}
+      <ul className="mt-3 grid grid-cols-2 gap-2.5">
+        {shown.map((item) => {
+          const Icon = menuIcon(item);
+          const actual = researched.find((entry) => entry.name.toLowerCase() === item.name.toLowerCase()
+            && entry.photo && /^\/menu-images\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(entry.photo));
+          const candidates = [...menuPhotoCandidates(item), ...offerPhotoCandidates({ id: item.sku, headline: item.name, category: item.category })];
+          const chosenBundled = candidates.find((k) => hasPhoto(k) && !shownPhotos.has(k))
+            ?? candidates.find((k) => hasPhoto(k) && k !== prevPhoto)
+            ?? photoForMenuItem(item);
+          const source = actual?.photo && !shownPhotos.has(actual.photo) ? actual.photo : chosenBundled;
+          const useActual = Boolean(actual?.photo && source === actual.photo);
+          const useImage = Boolean(source && (useActual || (hasPhoto(source) && source !== prevPhoto)));
+          if (useImage && source) {
+            shownPhotos.add(source);
+            prevPhoto = source;
+          }
+          return (
+            <li key={item.sku} className="overflow-hidden rounded-lg bg-paper ring-1 ring-rule ring-inset">
+              <div className="flex aspect-[4/3] items-center justify-center bg-mist">
+                {useImage && useActual ? <img src={actual!.photo!} alt={cleanName(item.name)} loading="lazy" decoding="async" className="size-full object-cover" />
+                  : useImage && source && hasPhoto(source) ? <Photo id={source} alt={cleanName(item.name)} className="size-full" />
+                  : <span className="flex flex-col items-center gap-2 text-[11px] text-slate"><Icon className="size-8 text-fog" strokeWidth={1.5} aria-hidden /></span>}
+              </div>
+              <div className="px-3 py-2.5">
+                {actual ? <a href={actual.source} target="_blank" rel="noopener noreferrer" className="mb-1 block text-[10px] text-slate underline">Menu photo source</a>
+                  : null}
+                <p className="truncate text-[13.5px] font-semibold text-ink" title={cleanName(item.name)}>{cleanName(item.name)}</p>
+                <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                  <span className="text-[13px] text-ink tnum">{money(item.price)}</span>
+                  {!category && categories.length > 1 && <span className="truncate text-[11.5px] text-slate">{item.category}</span>}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <PhotoCredits keys={[...shownPhotos].filter((k) => hasPhoto(k))} />
+    </details>
+  );
+}
+
+// The licences ask for credit: a quiet, expandable line under the photos that are on screen.
+export function PhotoCredits({ keys }: { keys: string[] }) {
+  const credits = keys.map((k) => photoCredits[k]).filter(Boolean);
+  if (!credits.length) return null;
+  return (
+    <details className="mt-3 text-[11.5px] text-slate">
+      <summary className="cursor-pointer list-none hover:text-ink">Photos from Wikimedia Commons · credits</summary>
+      <ul className="mt-1.5 space-y-0.5">
+        {credits.map((c) => (
+          <li key={c.page}><a href={c.page} target="_blank" rel="noopener noreferrer" className="underline decoration-rule underline-offset-2 hover:text-ink">{c.title}</a> by {c.author}, {c.license} (cropped)</li>
         ))}
-      </div>
+      </ul>
     </details>
   );
 }
 
 // The three-step "Start a discount" flow. Double-click a choice to pick it and move on.
-function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
-  menu: MenuEntry[]; draft: Draft; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: (d: Draft) => void | Promise<void>; inside: (miles: number) => number;
+function recommendSettings(items: MenuEntry[], inside: (miles: number) => number, quiet: boolean, allowFixedPrice: boolean) {
+  if (!items.length) return null;
+  const ceiling = quiet ? 25 : 15;
+  const discount = [25, 20, 15, 10, 5, 4, 3, 2, 1, 0].find((value) => (allowFixedPrice || value > 0) && value <= ceiling && !tooDeep(items, value).length);
+  if (discount === undefined) return null;
+  const radius = areas.find(({ miles }) => inside(miles) >= 25)?.miles ?? 1;
+  const limit = Math.min(50, Math.max(3, Math.ceil(predictBuyers(inside(radius), discount, 999) * 1.25 / items.length)));
+  const when = { kind: 'now' as const, minutes: quiet ? 90 : 60 };
+  return { discount, radius, limit, when };
+}
+
+function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet, allowFixedPrice }: {
+  menu: MenuEntry[]; allowFixedPrice: boolean; draft: Draft; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: (d: Draft) => void | Promise<void>; inside: (miles: number) => number; quiet: boolean;
 }) {
-  const firstStep = draft.replacing ? 1 : 0;
-  const [step, setStep] = useState(firstStep);
+  const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const presets = [10, 15, 20, 25, 30, 40];
+  const minDiscount = allowFixedPrice ? 0 : 1;
+  if (allowFixedPrice) presets.unshift(0);
   const [customDiscount, setCustomDiscount] = useState(!presets.includes(draft.discount));
   const [customValue, setCustomValue] = useState(String(draft.discount));
-  const discountOk = Number.isInteger(draft.discount) && draft.discount >= 0 && draft.discount <= 100
+  const discountOk = Number.isInteger(draft.discount) && draft.discount >= minDiscount && draft.discount <= 100
     && (!customDiscount || (customValue.trim() !== '' && Number(customValue) === draft.discount));
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const items = itemsIn(menu, draft.scope);
   const blocked = tooDeep(items, draft.discount);
   const usable = items.length - blocked.length;
   const when = draft.when;
-  const whenOk = when.kind === 'now' || (when.days.length > 0 && when.end > when.start);
-  const titles = ['What’s on sale?', 'How much, and when?', 'Check and start'];
+  const whenOk = when.kind === 'now' || (when.kind === 'once' ? Date.parse(when.startsAt) > Date.now() : when.days.length > 0 && when.end > when.start);
+  const editing = Boolean(draft.replaces?.length);
+  const titles = [editing ? 'Edit: what’s on sale?' : 'What’s on sale?', 'How much, and when?', editing ? 'Check and save' : 'Check and start'];
+  const people = inside(draft.radius);
+  const cap = draft.limit * Math.max(1, usable);
+  const expected = predictBuyers(people, draft.discount, cap);
+  const suggested = step === 1 ? recommendSettings(items, inside, quiet, allowFixedPrice) : null;
+  function recommend() {
+    if (!suggested) return;
+    setCustomDiscount(!presets.includes(suggested.discount));
+    setCustomValue(String(suggested.discount));
+    set(suggested);
+  }
   const next = () => setStep((s) => Math.min(2, s + 1));
-  const duration = when.kind === 'now' ? (when.minutes >= 60 ? `${when.minutes / 60} hour${when.minutes > 60 ? 's' : ''}` : `${when.minutes} minutes`) : '';
+  const timing = when.kind === 'now' ? `starting now for ${durationLabel(when.minutes)}`
+    : when.kind === 'once' ? `on ${dateTimeLabel(when.startsAt)} for ${durationLabel(when.minutes)}`
+      : `${daysLabel(when.days).toLowerCase()}, ${hourLabel(when.start)} to ${hourLabel(when.end)}`;
 
   return (
     <div className="flex min-h-full flex-col">
       <div className="flex items-center justify-between px-6 pt-5">
-        <button type="button" disabled={busy} onClick={() => (step > firstStep ? setStep(step - 1) : onCancel())} className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate hover:text-ink">
-          <ArrowLeft className="size-4" />{step > firstStep ? 'Back' : 'Cancel'}
+        <button type="button" disabled={busy} onClick={() => (step ? setStep(step - 1) : onCancel())} className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate hover:text-ink">
+          <ArrowLeft className="size-4" />{step ? 'Back' : 'Cancel'}
         </button>
-        <span className="text-[12.5px] text-slate">Step {step + 1 - firstStep} of {3 - firstStep}</span>
+        <span className="text-[12.5px] text-slate">Step {step + 1} of 3</span>
       </div>
       <h1 className="px-6 pt-4 text-[26px] leading-tight font-bold tracking-[-0.03em]">{titles[step]}</h1>
       {step === 0 && <p className="px-6 pt-1 text-[12.5px] text-slate">Tap to choose, or double-click to choose and continue.</p>}
@@ -649,42 +821,51 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
         {step === 0 && <ScopeStep menu={menu} scope={draft.scope} onScope={(scope) => set({ scope })} onConfirm={next} />}
         {step === 1 && (
           <div className="space-y-6">
+            {suggested && <button type="button" onClick={recommend}
+              className="flex w-full items-center justify-between gap-3 rounded-lg bg-mist px-4 py-3 text-left ring-1 ring-rule ring-inset transition-colors hover:bg-rule/60">
+              <span><span className="block text-[14px] font-semibold text-ink">Use recommended settings</span>
+                <span className="block text-[12.5px] text-slate">Gold highlights your suggested discount, timing, reach and order limit.</span></span>
+              <span className="shrink-0 text-[13px] font-medium text-ink">Apply</span>
+            </button>}
             <Field label="How much off?">
               <div className="grid grid-cols-3 gap-2">
-                {presets.map((d) => <Tile key={d} big on={!customDiscount && draft.discount === d} onClick={() => { setCustomDiscount(false); setCustomValue(String(d)); set({ discount: d }); }}>{d}%</Tile>)}
+                {presets.map((d) => <Tile key={d} big suggested={d === suggested?.discount} on={!customDiscount && draft.discount === d} onClick={() => { setCustomDiscount(false); setCustomValue(String(d)); set({ discount: d }); }}>{d === 0 ? 'Fixed price' : `${d}%`}</Tile>)}
               </div>
               <div className="mt-2">
-                <Tile on={customDiscount} onClick={() => { setCustomDiscount(true); setCustomValue(String(draft.discount)); }}>Custom percentage</Tile>
+                <Tile suggested={Boolean(suggested && !presets.includes(suggested.discount))} sub={suggested && !presets.includes(suggested.discount) ? `Suggested: ${suggested.discount}%` : undefined} on={customDiscount} onClick={() => { setCustomDiscount(true); setCustomValue(String(draft.discount)); }}>Custom percentage</Tile>
               </div>
               {customDiscount && (
                 <div className="mt-3 space-y-1.5">
                   <label htmlFor="custom-discount" className="text-[13px] font-medium text-ink">Discount percentage</label>
                   <div className="relative">
-                    <Input id="custom-discount" type="number" inputMode="numeric" min={1} max={100} step={1} autoFocus
+                    <Input id="custom-discount" type="number" inputMode="numeric" min={minDiscount} max={100} step={1} autoFocus
                       value={customValue} aria-invalid={!discountOk} aria-describedby="custom-discount-help"
                       className="h-12 pr-10 text-[16px]" onFocus={(event) => event.target.select()}
                       onChange={(event) => {
                         const value = event.target.value;
                         setCustomValue(value);
                         const discount = Number(value);
-                        if (value.trim() !== '' && Number.isInteger(discount) && discount >= 0 && discount <= 100) set({ discount });
+                        if (value.trim() !== '' && Number.isInteger(discount) && discount >= minDiscount && discount <= 100) set({ discount });
                       }} />
                     <span className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[16px] text-slate" aria-hidden>%</span>
                   </div>
-                  <p id="custom-discount-help" className="text-[12.5px] text-slate">Enter a whole percentage from 0 to 100 within the item’s discount limit.</p>
+                  <p id="custom-discount-help" className="text-[12.5px] text-slate">Enter a whole percentage from {minDiscount} to 100.{discountOk ? ' Item limits and minimum margins still apply.' : ''}</p>
                 </div>
               )}
             </Field>
-            <Field label="When?">
-              <div className="grid grid-cols-2 gap-2">
-                <Tile on={when.kind === 'now'} onClick={() => set({ when: { kind: 'now', minutes: 60 } })}>Right now</Tile>
-                {!draft.replacing && <Tile on={when.kind === 'schedule'} onClick={() => set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}>Every week</Tile>}
+            <Field label="When should it start?">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="Start timing">
+                <Tile suggested={Boolean(suggested)} on={when.kind === 'now'} onClick={() => { if (when.kind !== 'now') set({ when: { kind: 'now', minutes: suggested?.when.minutes ?? 60 } }); }} sub="Go live immediately">Start now</Tile>
+                {!editing && <Tile on={when.kind === 'once'} onClick={() => { if (when.kind !== 'once') set({ when: { kind: 'once', startsAt: '', minutes: when.kind === 'now' ? when.minutes : 60 } }); }} sub="Pick a date and time">Schedule once</Tile>}
+                {!editing && <Tile on={when.kind === 'schedule'} onClick={() => { if (when.kind !== 'schedule') set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } }); }} sub="Repeat on chosen days">Repeat weekly</Tile>}
               </div>
-              {when.kind === 'now' ? (
-                <div className="mt-2 grid grid-cols-4 gap-2">
-                  {([[30, '30 min'], [60, '1 hour'], [90, '90 min'], [120, '2 hours']] as const).map(([m, l]) => (
-                    <Tile key={m} small on={when.minutes === m} onClick={() => set({ when: { kind: 'now', minutes: m } })}>{l}</Tile>
-                  ))}
+              {when.kind === 'once' && <ScheduleStartPicker value={when.startsAt} invalid={Boolean(when.startsAt && !whenOk)} onChange={(startsAt) => set({ when: { ...when, startsAt } })} />}
+              {when.kind !== 'schedule' ? (
+                <div className="mt-3 space-y-2" role="group" aria-label="Offer duration">
+                  <p className="text-[13px] font-semibold text-ink">How long should it run?</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{durationOptions.map(([m, l]) => (
+                    <Tile key={m} small suggested={m === suggested?.when.minutes} on={when.minutes === m} onClick={() => set({ when: { ...when, minutes: m } })}>{l}</Tile>
+                  ))}</div>
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
@@ -705,20 +886,28 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
                   {when.end <= when.start && <p className="text-[12.5px] font-medium text-ink">Pick an end time after the start.</p>}
                 </div>
               )}
+              {when.kind !== 'now' && <p className="mt-2 text-[12px] text-slate">Times use this device’s time zone. Keep the merchant workspace open at the start time.</p>}
             </Field>
             <Field label="Who hears about it?">
               <div className="grid grid-cols-3 gap-2">
-                {areas.map((a) => <Tile key={a.miles} on={Math.abs(snap(draft.radius) - a.miles) < 0.01} onClick={() => set({ radius: a.miles })} sub={`${a.sub}, ${inside(a.miles)} customers`}>{a.label}</Tile>)}
+                {areas.map((a) => <Tile key={a.miles} suggested={a.miles === suggested?.radius} on={Math.abs(draft.radius - a.miles) < 0.01} onClick={() => set({ radius: a.miles })} sub={`${a.sub}, ${inside(a.miles)} customers`}>{a.label}</Tile>)}
               </div>
-              <p className="mt-2 text-[12.5px] text-slate">Or drag the white circle on the map.</p>
+              <p className="mt-2 text-[12.5px] text-slate tnum">Now {milesLabel(draft.radius)}, {people} customers. Drag the circle on the map to set any distance.</p>
+            </Field>
+            <Field label="How many discounted orders?">
+              <div className={cn(suggested && 'rounded-md bg-[#fff7e4] p-1 ring-1 ring-[#a07833] ring-inset')}>
+                <NumberStepper id="limit" label="How many discounted orders" value={draft.limit} min={1} max={50} unit={usable > 1 ? 'of each item' : 'orders'} onChange={(limit) => set({ limit })} />
+                {suggested && <p className="px-2 pt-1 text-[12px] font-medium text-[#694b16]">Suggested: {suggested.limit} {usable > 1 ? 'of each item' : 'orders'}</p>}
+              </div>
+              <p className="mt-2 text-[12.5px] text-slate tnum">Expect about <strong className="font-semibold text-ink">{expected} buyers</strong> from the {people} customers within {milesLabel(draft.radius)}.</p>
             </Field>
           </div>
         )}
         {step === 2 && (
           <div className="space-y-5">
             <p className="text-[16px] leading-relaxed text-ink">
-              <strong>{draft.discount}% off {scopeLabel(menu, draft.scope)}</strong>,{' '}
-              {when.kind === 'now' ? `starting now for ${duration}` : `${daysLabel(when.days).toLowerCase()}, ${hourLabel(when.start)} to ${hourLabel(when.end)}`}, for the {inside(snap(draft.radius))} Pulse customers within {milesLabel(snap(draft.radius))}.
+              <strong>{draft.discount === 0 ? 'Fixed-price offer for' : `${draft.discount}% off`} {scopeLabel(menu, draft.scope)}</strong>,{' '}
+              {timing}, for the {people} Pulse customers within {milesLabel(draft.radius)}. Up to {cap} discounted {cap === 1 ? 'order' : 'orders'}, about {expected} expected.
             </p>
             <div className="rounded-md bg-mist p-4">
               <p className="text-[12.5px] text-slate">Customers see</p>
@@ -734,10 +923,6 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
                 {usable ? 'Left out' : 'Can’t go this low'}: <strong>{blocked.map((i) => cleanName(i.name)).join(', ')}</strong>. At {draft.discount}% off {blocked.length === 1 ? 'it' : 'they'} would sell under your minimum. Pick a smaller discount to include {blocked.length === 1 ? 'it' : 'them'}.
               </p>
             )}
-            <details>
-              <summary className="cursor-pointer list-none text-[13px] font-medium text-slate hover:text-ink">How many of each item can sell</summary>
-              <div className="mt-2"><NumberStepper id="limit" label="How many of each item" value={draft.limit} min={1} max={50} unit="each" onChange={(limit) => set({ limit })} /></div>
-            </details>
           </div>
         )}
       </div>
@@ -748,7 +933,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
         ) : (
           <Button size="lg" className="h-12 w-full text-[15px]" disabled={busy || !usable || !whenOk || !discountOk}
             onClick={async () => { setBusy(true); try { await onSubmit(draft); } catch (error) { notify(error instanceof Error ? error.message : 'Could not start the discount. Try again.', true); } finally { setBusy(false); } }}>
-            {busy ? 'Starting' : draft.replacing ? 'Relaunch offer' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
+            {busy ? (editing ? 'Saving' : 'Starting') : editing ? 'Save changes' : when.kind === 'now' ? 'Start the offer' : 'Save schedule'}
           </Button>
         )}
       </div>
@@ -804,16 +989,17 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <div><p className="mb-2 text-[14px] font-semibold text-ink">{label}</p>{children}</div>;
 }
 
-function Tile({ on, onClick, onDoubleClick, children, sub, big, small }: {
-  on: boolean; onClick: () => void; onDoubleClick?: () => void; children: React.ReactNode; sub?: string; big?: boolean; small?: boolean;
+function Tile({ on, onClick, onDoubleClick, children, sub, big, small, suggested = false }: {
+  on: boolean; onClick: () => void; onDoubleClick?: () => void; children: React.ReactNode; sub?: string; big?: boolean; small?: boolean; suggested?: boolean;
 }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick} onDoubleClick={onDoubleClick}
       className={cn('w-full rounded-md px-3 text-left whitespace-nowrap ring-1 transition-colors ring-inset',
         big ? 'h-14 text-center text-[18px] font-bold' : small ? 'h-10 text-center text-[13px] font-medium' : 'py-3 text-[14.5px] font-semibold',
-        on ? 'bg-ink text-paper ring-ink' : 'bg-paper text-ink ring-rule hover:ring-fog')}>
-      {children}
-      {sub && <span className={cn('block truncate text-[12px] font-normal', on ? 'text-fog' : 'text-slate')}>{sub}</span>}
+        suggested ? on ? 'bg-[#f3dfab] text-ink ring-2 ring-[#8a6322]' : 'bg-[#fff7e4] text-ink ring-[#a07833] hover:ring-[#694b16]'
+          : on ? 'bg-ink text-paper ring-ink' : 'bg-paper text-ink ring-rule hover:ring-fog')}>
+      {children}{suggested && <span className="sr-only"> (suggested)</span>}
+      {sub && <span className={cn('block truncate text-[12px] font-normal', suggested ? 'text-[#694b16]' : on ? 'text-fog' : 'text-slate')}>{sub}</span>}
     </button>
   );
 }

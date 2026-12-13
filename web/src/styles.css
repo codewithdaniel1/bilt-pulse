@@ -8,40 +8,42 @@
   font-display: swap;
 }
 
+/*
+  Monochrome system. One ink, one paper, greys between them measured for contrast.
+  ink      #000000  primary fills, headings, the map slab
+  graphite #3A3A3A  body text on paper (11.4:1)
+  slate    #686868  secondary text (5.6:1 on white, 5.1:1 on mist)
+  rule     #E3E3E3  hairlines
+  mist     #F3F3F3  page ground
+  paper    #FFFFFF  surfaces
+*/
 @theme {
   --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
 
-  --color-ink: #172448;
-  --color-graphite: #354469;
-  --color-slate: #526180;
-  --color-fog: #bcc9e8;
-  --color-rule: #dce3f1;
-  --color-mist: #f1f5ff;
+  --color-ink: #000000;
+  --color-graphite: #3a3a3a;
+  --color-slate: #686868;
+  --color-fog: #a3a3a3;
+  --color-rule: #e3e3e3;
+  --color-mist: #f3f3f3;
   --color-paper: #ffffff;
-  --color-brand: #4338ca;
-  --color-brand-deep: #312e81;
-  --color-brand-soft: #edf0ff;
-  --color-brand-line: #c7d2fe;
-  --color-reward: #946000;
-  --color-reward-soft: #fff2cf;
-  --color-positive: #065f56;
-  --color-positive-soft: #d9faef;
 
+  /* shadcn semantic aliases, mapped onto the same scale */
   --color-background: #ffffff;
-  --color-foreground: var(--color-ink);
-  --color-primary: var(--color-brand);
+  --color-foreground: #000000;
+  --color-primary: #000000;
   --color-primary-foreground: #ffffff;
-  --color-secondary: var(--color-brand-soft);
-  --color-secondary-foreground: var(--color-brand-deep);
-  --color-muted: var(--color-mist);
-  --color-muted-foreground: var(--color-slate);
-  --color-accent: var(--color-brand-soft);
-  --color-accent-foreground: var(--color-brand-deep);
-  --color-destructive: #be123c;
-  --color-border: var(--color-rule);
-  --color-input: var(--color-rule);
-  --color-ring: var(--color-brand);
+  --color-secondary: #f3f3f3;
+  --color-secondary-foreground: #000000;
+  --color-muted: #f3f3f3;
+  --color-muted-foreground: #686868;
+  --color-accent: #f3f3f3;
+  --color-accent-foreground: #000000;
+  --color-destructive: #000000;
+  --color-border: #e3e3e3;
+  --color-input: #d4d4d4;
+  --color-ring: #000000;
 
   --radius-sm: 6px;
   --radius-md: 9px;
@@ -54,21 +56,25 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-html[data-workspace="merchant"] {
-  --color-ink: #142f34;
-  --color-graphite: #294b4f;
-  --color-slate: #4d686c;
-  --color-fog: #b7dbd6;
-  --color-rule: #d4e7e4;
-  --color-mist: #edf7f5;
-  --color-brand: #0f766e;
-  --color-brand-deep: #11534f;
-  --color-brand-soft: #e2f6f1;
-  --color-brand-line: #addfd4;
-}
-
 @keyframes pop-in { 0% { opacity: 0; transform: scale(0.6); } 100% { opacity: 1; } }
-@keyframes marker-pop { 0% { opacity: 0; transform: translateY(calc(-100% - 8px)) scale(0.4); } 100% { opacity: 1; } }
+@keyframes marker-pop { from { opacity: 0; scale: 0.8; } }
+.pulse-mark-wave { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-mark-core, .pulse-mark-wave { transform-box: fill-box; transform-origin: center; }
+  .pulse-mark-core { animation: pulse-core 1.15s both 3; }
+  .pulse-mark-wave { animation: pulse-wave 1.15s both 3; }
+}
+@keyframes pulse-core {
+  0%, 17%, 40%, 100% { transform: scale(1); }
+  8% { transform: scale(1.28); }
+  25% { transform: scale(1.13); }
+}
+@keyframes pulse-wave {
+  0% { opacity: 0; transform: scale(0.65); }
+  8% { opacity: 0.56; }
+  24% { opacity: 0.32; transform: scale(1.06); }
+  63%, 100% { opacity: 0; transform: scale(1.33); }
+}
 
 @layer base {
   html {
@@ -83,13 +89,13 @@ html[data-workspace="merchant"] {
     font-feature-settings: "kern";
   }
   h1, h2, h3 { @apply text-ink; text-wrap: balance; }
-  ::selection { background: var(--color-brand-deep); color: #fff; }
-  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+  ::selection { background: #000; color: #fff; }
+  :focus-visible { outline: 2px solid #000; outline-offset: 2px; }
   input, select, button { font: inherit; }
-  input { caret-color: var(--color-brand); }
+  input { caret-color: #000; }
   a { text-underline-offset: 3px; text-decoration-thickness: 1px; }
   [hidden] { display: none !important; }
-  * { scrollbar-width: thin; scrollbar-color: var(--color-brand-line) transparent; }
+  * { scrollbar-width: thin; scrollbar-color: #c4c4c4 transparent; }
   .tnum { font-variant-numeric: lining-nums; } /* this face's tnum also widens commas and colons */
   dialog::backdrop { background: rgb(0 0 0 / 0.55); }
   @media (prefers-reduced-motion: reduce) {
@@ -136,3 +142,70 @@ textarea {
 [role="tab"] { border-radius: 0; }
 
 
+
+@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse) {
+  .aceternity-3d-card, .aceternity-3d-item {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* Customer map: indeterminate bar while nearby merchants refresh. A sweep plus a soft pulse. */
+.map-progress {
+  position: absolute; inset-inline: 0; top: 0; z-index: 120; height: 3px; overflow: hidden; pointer-events: none;
+  background: rgb(0 0 0 / 0.08);
+}
+.map-progress::before {
+  content: ''; position: absolute; inset-block: 0; left: 0; width: 38%; border-radius: 0 2px 2px 0;
+  background: var(--color-ink);
+  animation: map-progress-sweep 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite, map-progress-pulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes map-progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
+@keyframes map-progress-pulse { from { opacity: 0.45; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .map-progress::before { width: 100%; transform: none; animation: map-progress-pulse 1.2s ease-in-out infinite alternate; }
+}
+
+@keyframes pulse-perimeter { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+.offer-row {
+  box-shadow: var(--shadow-lift);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+@media (hover: hover) {
+  .offer-row:hover, .offer-row[data-on="true"] {
+    border-color: var(--color-fog);
+    box-shadow: 0 2px 3px rgb(0 0 0 / 0.06), 0 8px 16px -10px rgb(0 0 0 / 0.18);
+  }
+}
+.offer-row[aria-pressed="true"] {
+  border-color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-ink);
+}
+.offer-row[data-partner="true"] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--color-paper);
+  border-color: #414145;
+  background: radial-gradient(ellipse at 18% 0%, #36363a, #18181b 58%, #101012 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.13), 0 4px 12px -7px rgb(0 0 0 / 0.55);
+}
+.offer-row[data-partner="true"]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 28%, rgb(255 255 255 / 0.08) 52%, transparent 72%);
+  transform: translateX(-100%);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .offer-row[data-partner="true"]:hover::before { transform: translateX(100%); transition: transform 620ms var(--ease-out-expo); }
+}
+.offer-row[data-partner="true"]:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  border-color: #79797e;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 7px 18px -9px rgb(0 0 0 / 0.6);
+}
+
+@keyframes label-in { from { opacity: 0; } to { opacity: 1; } }

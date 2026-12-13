@@ -4,24 +4,21 @@ import { Button } from '@/components/ui/button';
 import type { MerchantLocation } from '@/lib/api';
 
 export type CustomerShop = MerchantLocation & { offers: number };
-export function CustomerShops({ shops, query = '', onSelect }: {
-  shops: CustomerShop[]; query?: string; onSelect: (id: string) => void;
+export function CustomerShops({ shops, selected, onSelect, onClose }: {
+  shops: CustomerShop[]; selected: string | null; onSelect: (id: string) => void; onClose: () => void;
 }) {
-  const matching = shops.filter((item) => `${item.name} ${item.address}`.toLowerCase().includes(query.toLowerCase()));
-  if (!matching.length) return null;
-  return <section className="border-b border-rule px-5 py-5" aria-labelledby="neighborhood-shops-title">
+  const shop = shops.find((item) => item.id === selected);
+  return <>
+    <section className="border-b border-rule px-5 py-5" aria-labelledby="neighborhood-shops-title">
       <h2 id="neighborhood-shops-title" className="text-[14px] font-semibold">Neighborhood shops</h2>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {matching.map((item) => <button key={item.id} type="button" onClick={() => onSelect(item.id)} className="flex items-center gap-3 border border-rule p-3 text-left hover:bg-mist">
+        {shops.map((item) => <button key={item.id} type="button" onClick={() => onSelect(item.id)} className="flex items-center gap-3 border border-rule p-3 text-left hover:bg-mist">
           {item.logo && <span className="size-11 shrink-0 rounded-md bg-paper bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${item.logo})` }} aria-hidden />}
           <span className="min-w-0"><span className="block truncate text-[13px] font-semibold text-ink">{item.name}</span><span className="mt-1 block text-[12px] text-slate">{item.offers ? `${item.offers} offers available` : 'View shop · No offers right now'}</span></span>
         </button>)}
       </div>
-    </section>;
-}
-
-export function CustomerShopProfile({ shop, onClose }: { shop?: CustomerShop; onClose: () => void }) {
-  return <Dialog.Root open={Boolean(shop)} onOpenChange={(open) => { if (!open) onClose(); }}>
+    </section>
+    <Dialog.Root open={Boolean(shop)} onOpenChange={(open) => { if (!open) onClose(); }}>
       {shop && <Dialog.Portal>
         <Dialog.Overlay data-ui-motion="overlay" className="fixed inset-0 z-[210] bg-ink/40" />
         <Dialog.Content data-ui-motion="sheet" className="fixed inset-y-0 right-0 z-[211] w-full max-w-[560px] overflow-y-auto border-l border-rule bg-paper px-6 py-6 text-ink sm:px-8">
@@ -34,5 +31,6 @@ export function CustomerShopProfile({ shop, onClose }: { shop?: CustomerShop; on
           {shop.mapUrl && <Button asChild className="mt-6"><a href={shop.mapUrl} target="_blank" rel="noopener noreferrer">View merchant listing<ArrowUpRight className="size-4" /></a></Button>}
         </Dialog.Content>
       </Dialog.Portal>}
-    </Dialog.Root>;
+    </Dialog.Root>
+  </>;
 }

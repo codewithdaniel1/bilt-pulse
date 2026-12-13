@@ -46,7 +46,36 @@ function nearest(g: Graph, x: number, z: number) {
   return best;
 }
 
+const OFF_GRID = 250;
+export const WALK_PACE = FREE_PACE;
+
 export type Walk = { points: [number, number][]; metres: number; seconds: number; crowdSeconds: number; busiest: string | null };
+
+// Every shop from the same origin shares a shortest-path tree. Keep only a few
+// origins/traffic levels so a five-mile directory does not retain unbounded data.
+const pathTrees = new Map<string, { dist: Float64Array; prev: Int32Array }>();
+function shortestPaths(g: Graph, start: number, level: number, initial = 0) {
+  const key = `${start}:${level}:${initial}`;
+  const cached = pathTrees.get(key);
+  if (cached) return cached;
+  const dist = new Float64Array(g.xs.length).fill(Infinity);
+  const prev = new Int32Array(g.xs.length).fill(-1);
+  const heap = new MinHeap();
+  heap.push(initial, start);
+  dist[start] = initial;
+  while (heap.size) {
+    const [d, u] = heap.pop();
+    if (d > dist[u]) continue;
+    for (let k = 0; k < g.edges[u].length; k++) {
+      const v = g.edges[u][k], nd = d + g.costs[u][k] / pace(g.weights[u][k], level);
+      if (nd < dist[v]) { dist[v] = nd; prev[v] = u; heap.push(nd, v); }
+    }
+  }
+  if (pathTrees.size >= 4) pathTrees.delete(pathTrees.keys().next().value!);
+  const result = { dist, prev };
+  pathTrees.set(key, result);
+  return result;
+}
 
 /**
  * Fastest walk between two scene points at a foot-traffic level (0-1 of the day's peak).
@@ -56,24 +85,11 @@ export function walkingRoute(from: [number, number], to: [number, number], level
   graph ??= build();
   const g = graph;
   const start = nearest(g, from[0], from[1]), goal = nearest(g, to[0], to[1]);
-  const dist = new Float64Array(g.xs.length).fill(Infinity);
-  const prev = new Int32Array(g.xs.length).fill(-1);
-  const heap = new MinHeap();
-  heap.push(0, start);
-  dist[start] = 0;
-  while (heap.size) {
-    const [d, u] = heap.pop();
-    if (u === goal) break;
-    if (d > dist[u]) continue;
-    for (let k = 0; k < g.edges[u].length; k++) {
-      const v = g.edges[u][k], nd = d + g.costs[u][k] / pace(g.weights[u][k], level);
-      if (nd < dist[v]) { dist[v] = nd; prev[v] = u; heap.push(nd, v); }
-    }
-  }
-  if (!Number.isFinite(dist[goal])) {
-    const metres = Math.hypot(to[0] - from[0], to[1] - from[1]) * 1.3;
-    return { points: [from, to], metres, seconds: metres / FREE_PACE, crowdSeconds: 0, busiest: null };
-  }
+  // Off the mapped street grid, snapping to the nearest mapped node would detour through it.
+  const offGrid = Math.hypot(g.xs[start] - from[0], g.zs[start] - from[1]) > OFF_GRID || Math.hypot(g.xs[goal] - to[0], g.zs[goal] - to[1]) > OFF_GRID;
+  if (offGrid) return straightWalk(from, to);
+  const { dist, prev } = shortestPaths(g, start, level);
+  if (!Number.isFinite(dist[goal])) return straightWalk(from, to);
   const nodes: number[] = [];
   for (let v = goal; v !== -1; v = prev[v]) nodes.push(v);
   nodes.reverse();
@@ -92,7 +108,13 @@ export function walkingRoute(from: [number, number], to: [number, number], level
   return { points, metres, seconds, crowdSeconds: seconds - free, busiest: busiest && busiest[1] > 20 ? busiest[0] : null };
 }
 
-class MinHeap {
+/** Street walking is about 1.3x the crow-flies distance in Manhattan's grid. */
+export function straightWalk(from: [number, number], to: [number, number]): Walk {
+  const metres = Math.hypot(to[0] - from[0], to[1] - from[1]) * 1.3;
+  return { points: [from, to], metres, seconds: metres / FREE_PACE, crowdSeconds: 0, busiest: null };
+}
+
+export class MinHeap {
   private keys: number[] = [];
   private values: number[] = [];
   get size() { return this.keys.length; }
@@ -136,18 +158,7 @@ export function walkMinutesFrom(from: [number, number], level: number): Float32A
   graph ??= build();
   const g = graph;
   const start = nearest(g, from[0], from[1]);
-  const dist = new Float64Array(g.xs.length).fill(Infinity);
-  const heap = new MinHeap();
-  dist[start] = Math.hypot(g.xs[start] - from[0], g.zs[start] - from[1]) / FREE_PACE;
-  heap.push(dist[start], start);
-  while (heap.size) {
-    const [d, u] = heap.pop();
-    if (d > dist[u]) continue;
-    for (let k = 0; k < g.edges[u].length; k++) {
-      const v = g.edges[u][k], nd = d + g.costs[u][k] / pace(g.weights[u][k], level);
-      if (nd < dist[v]) { dist[v] = nd; heap.push(nd, v); }
-    }
-  }
+  const { dist } = shortestPaths(g, start, level, Math.hypot(g.xs[start] - from[0], g.zs[start] - from[1]) / FREE_PACE);
   return streets.map((street) => {
     const out = new Float32Array(street.points.length / 2);
     for (let i = 0; i < out.length; i++) {

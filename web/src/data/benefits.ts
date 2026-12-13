@@ -1,14 +1,11 @@
-// Bilt dining benefits shown next to Pulse offers. Same shape as a member offer card:
-// a benefit "matches" a place when it names the merchant.
+// Bilt member offers come from the server (Member MCP); a benefit "matches" a place when it names the merchant.
 export type MemberOffer = { title: string; description: string; dining: boolean; url: string | null; ends?: string };
+export type BiltRewardType = 'dining' | 'member_offer';
 
-export const memberBenefits: MemberOffer[] = [
-  { title: 'Field & Flour: 5x points', description: '5x Bilt Points on pastry orders at Field & Flour, paid with your Bilt Card.', dining: true, url: null, ends: 'Ends Dec 31' },
-  { title: 'Lune Noodle Bar: $5 off $25', description: 'Take $5 off a $25 order at Lune Noodle Bar once this month.', dining: true, url: null, ends: 'Ends Dec 20' },
-  { title: 'Second Pour: double points on Thursdays', description: 'Double Bilt Points every Thursday at Second Pour.', dining: true, url: null, ends: 'Every Thursday' },
-  { title: '3x points on dining', description: 'Earned on dining paid with your Bilt Card, including Pulse orders.', dining: true, url: null },
-  { title: 'Rent Day bonus', description: 'Points on dining double on the 1st of the month.', dining: true, url: null, ends: 'The 1st of each month' },
-];
+export function hasBiltBenefit(offers: MemberOffer[], merchant: string, partner: { diningPartner: boolean } | null, types: ReadonlySet<BiltRewardType> = new Set(['dining', 'member_offer'])): boolean {
+  return Boolean((types.has('dining') && partner?.diningPartner) || (types.has('member_offer') && benefitFor(offers, merchant)));
+}
+
 
 export function benefitFor(offers: MemberOffer[], merchant: string): MemberOffer | null {
   const name = merchant.trim().toLowerCase();

@@ -14,7 +14,7 @@ export function IncomingOrders({ orders, selected, onSelect, eta, now }: {
     <section className="border-t border-rule px-6 py-5" aria-labelledby="incoming-orders-title">
       <div className="flex items-center justify-between">
         <h2 id="incoming-orders-title" className="text-[15px] font-semibold">Incoming orders</h2>
-        {active.length > 0 && <span className="text-[12.5px] text-slate" aria-live="polite">{active.length} on the way</span>}
+        {active.length > 0 && <span className="text-[12.5px] text-slate" aria-live="polite">{active.length} active</span>}
       </div>
       {!active.length && <p className="mt-4 text-[13px] text-slate">No orders right now. They show up here as soon as a customer reserves.</p>}
       <ul className="mt-3 space-y-3">
@@ -26,7 +26,7 @@ export function IncomingOrders({ orders, selected, onSelect, eta, now }: {
               <button type="button" onClick={() => onSelect(order.id)} aria-pressed={selected === order.id} className="w-full p-3 text-left">
                 <span className="flex items-start justify-between gap-3 text-[14px] font-semibold"><span>{order.item}</span><span className="tnum">{money(order.total)}</span></span>
                 <span className="mt-1 block text-[12px] text-slate">Pickup #{order.id.slice(-6).toUpperCase()} · {time.format(order.created)} · {order.status === 'paid' ? 'Order complete' : 'Reserved, awaiting payment'}</span>
-                <span className="mt-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ink"><MapPin className="size-3.5" />{fresh ? `On the way · ${minutes === 0 ? 'Arriving' : `about ${minutes ?? '—'} min away`}` : order.location ? 'Waiting for a route update' : 'Approach not started'}</span>
+                <span className="mt-2 flex items-center gap-1.5 text-[12.5px] font-medium text-ink"><MapPin className="size-3.5" />{fresh ? minutes === 0 ? 'Arrived at the shop' : `On the way · about ${minutes ?? '—'} min away` : order.location || order.journey ? 'Waiting for a route update' : 'Approach not started'}</span>
               </button>
               <div className="border-t border-rule px-3 py-2">
                 <Button size="sm" variant="outline" disabled={order.status !== 'paid'} onClick={() => updatePickupOrder(order.id, { status: 'collected' })}><Check className="size-3.5" />Mark collected</Button>

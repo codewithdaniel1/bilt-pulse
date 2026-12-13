@@ -4,44 +4,41 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { clearPickupOrders, updatePickupOrder } from '@/lib/orders';
 
 export type ServerOffer = {
-  id: string; merchant: string; name: string; sku: string; category?: string; trigger: string; discount: number;
+  id: string; merchant: string; name: string; sku: string; trigger: string; discount: number;
   price: number; original: number; quantity: number; available: number; held?: number; completed?: number;
-  radius: number; expires: number; status: 'live' | 'ended' | 'expired' | 'sold_out';
-  minutes?: number;
+  radius: number; expires: number; category?: string; status: 'live' | 'ended' | 'expired' | 'sold_out';
 };
-export type CustomerLaunch = ServerOffer & { availability: 'available' | 'fully_reserved' | 'discovery_off' | 'out_of_range' | 'purchased' };
 export type MenuEntry = { sku: string; name: string; category: string; price: number; cost: number; minimumContribution: number; inventory: number; maxDiscount: number };
 export type MerchantLocation = { id: string; name: string; address: string; neighborhood?: string; lat: number; lng: number; mapUrl?: string; logo?: string; gpsSource?: string };
 export type ServerState = {
-  mode: 'demo' | 'staging'; memberEnabled: boolean; merchantAccess: boolean; merchantNeedsCode: boolean;
+  mode: 'demo' | 'staging'; memberEnabled: boolean; checkoutEnabled?: boolean; sampleCheckoutEnabled?: boolean;
+  sampleOrder?: { id: string; status: 'held' | 'checkout'; merchant: string; order: { total: number; lines: { name: string; price: number; quantity: number }[] } } | null;
+  merchantAccess: boolean; merchantNeedsCode: boolean;
   demoResetVersion: string | null; merchantId: string; merchants: { id: string; name: string }[];
   merchantLocation: MerchantLocation | null; menu: MenuEntry[];
   merchantOffers: ServerOffer[];
   merchantAnalytics: { reserved: number; completed: number; sales: number; liveOffers: number; items: { name: string; orders: number; sales: number }[] } | null;
   demoCustomers?: { id: number; lat: number; lng: number; distanceMiles: number }[];
-  pendingCheckouts?: number;
   discovery: { source: 'gps' | 'hq' | 'nearby' | 'far'; radius: number } | null;
   demoDiscoveryOff: boolean;
   customerOffers: ServerOffer[];
-  customerLaunches?: CustomerLaunch[];
   offer: ServerOffer | null;
-  claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean } | null;
+  claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean; order?: { total: number; lines: { name: string; price: number; quantity: number }[] } } | null;
   memberConnected: boolean;
-  memberRevision?: string | number | null;
+  memberRevision?: string | null;
 };
-export type ServerTransaction = { merchant: string; item: string; amount: number; completedAt: number | null;
-  paymentMethod?: { brand: string; cardholderName: string; last4: string; simulated: boolean } };
+export type ServerTransaction = {
+  merchant: string; item: string; amount: number; savings?: number; completedAt: number | null;
+  /** The card that paid. `simulated` marks Bilt's public test card used by demo checkout. */
+  paymentMethod?: { brand: string; cardholderName?: string; last4: string; simulated?: boolean };
+};
+export const cardLabel = (t: ServerTransaction) => t.paymentMethod ? `${t.paymentMethod.brand} ending ${t.paymentMethod.last4}${t.paymentMethod.simulated ? ', Bilt test card' : ''}` : null;
 
 const getState = (merchant = '') => states.get(merchant) ?? null;
-function query(merchant?: string, offer?: string) {
-  const params = new URLSearchParams();
-  if (merchant) params.set('merchant', merchant);
-  if (offer) params.set('offer', offer);
-  return params.size ? `?${params}` : '';
-}
+const query = (merchant?: string) => (merchant ? `?merchant=${encodeURIComponent(merchant)}` : '');
 
-export async function request<T>(path: string, body?: unknown, merchant?: string, offer?: string): Promise<T> {
-  const response = await fetch(`/api/${path}${query(merchant, offer)}`, body === undefined ? {} : {
+export async function request<T>(path: string, body?: unknown, merchant?: string): Promise<T> {
+  const response = await fetch(`/api/${path}${merchant ? `${path.includes('?') ? '&' : '?'}merchant=${encodeURIComponent(merchant)}` : ''}`, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
@@ -91,17 +88,13 @@ async function readState(merchant: string) {
 /** Post an action to a workspace, then refresh it. Returns the server's response. */
 export async function act<T = ServerState & Record<string, unknown>>(path: string, body: unknown, merchant = ''): Promise<T> {
   const data = await request<T>(path, body, merchant || undefined);
-  if (path === 'merchant/reset-demo') clearPickupOrders();
+  if (path === 'merchant/reset-demo' && data && typeof data === 'object' && 'merchantId' in data && typeof data.merchantId === 'string') clearPickupOrders(data.merchantId);
   if ((path === 'claims/demo-complete' || path === 'checkout/status') && data && typeof data === 'object'
     && 'claim' in data && data.claim && typeof data.claim === 'object' && 'id' in data.claim && typeof data.claim.id === 'string'
     && 'status' in data.claim && data.claim.status === 'completed') updatePickupOrder(data.claim.id, { status: 'paid' });
   if (data && typeof data === 'object' && 'merchantId' in (data as object)) {
     states.set(merchant, data as unknown as ServerState);
     states.set((data as unknown as ServerState).merchantId, data as unknown as ServerState);
-    if (states.get('')?.merchantId === (data as unknown as ServerState).merchantId) {
-      states.set('', data as unknown as ServerState);
-      lastText.delete('');
-    }
     lastText.delete(merchant);
     emit();
   } else {

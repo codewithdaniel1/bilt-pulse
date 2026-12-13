@@ -16,11 +16,11 @@ export function Toast({ message, onDismiss }: { message: ToastMessage; onDismiss
             animate={{ opacity: 1, transform: 'translateY(0) scale(1)' }}
             exit={{ opacity: 0, transform: 'translateY(-4px) scale(0.98)', transition: { duration: 0.12 } }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`pointer-events-auto flex max-w-xl items-center gap-3 rounded-xl py-3 pr-3 pl-4 text-[15px] text-paper shadow-sheet ${message.error ? 'bg-rose-800' : 'bg-positive'}`}
+            className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-xl bg-ink py-3 pr-3 pl-4 text-[15px] text-paper shadow-sheet"
           >
             {message.error ? <CircleAlert className="size-4 shrink-0" /> : <CircleCheck className="size-4 shrink-0" />}
             <span className={message.error ? 'font-medium' : undefined}>{message.text}</span>
-            <button type="button" onClick={onDismiss} aria-label="Dismiss" className="grid size-7 shrink-0 place-items-center rounded-[4px] text-paper transition-colors hover:bg-white/15">
+            <button type="button" onClick={onDismiss} aria-label="Dismiss" className="grid size-7 shrink-0 place-items-center rounded-[4px] text-fog transition-colors hover:bg-white/15 hover:text-paper">
               <X className="size-3.5" />
             </button>
           </motion.div>

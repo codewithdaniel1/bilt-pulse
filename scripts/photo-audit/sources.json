@@ -1,0 +1,346 @@
+[
+  {
+    "key": "verified-11th-street-cafe-croissant-breakfast-sandwich",
+    "merchant": "11th-street-cafe",
+    "aliases": [
+      "11th Street Cafe",
+      "11th Street Caf\u00e9"
+    ],
+    "kind": "dish",
+    "label": "Croissant Breakfast Sandwich",
+    "dishes": [
+      "Croissant Breakfast Sandwich"
+    ],
+    "page": "https://www.11thstcafe.com/",
+    "image": "https://image-cdn.chowlyinc.com/650%2Cfit/https%3A%2F%2Fitems-images-production.s3.us-west-2.amazonaws.com%2Ffiles%2F2fc08a49a4c70a617144edab9ee1ae6ba9d68b30%2Foriginal.png",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-11th-street-cafe-salmon-bagel",
+    "merchant": "11th-street-cafe",
+    "aliases": [
+      "11th Street Cafe",
+      "11th Street Caf\u00e9"
+    ],
+    "kind": "dish",
+    "label": "Salmon Bagel",
+    "dishes": [
+      "Salmon Bagel"
+    ],
+    "page": "https://www.11thstcafe.com/",
+    "image": "https://image-cdn.chowlyinc.com/650%2Cfit/https%3A%2F%2Fitems-images-production.s3.us-west-2.amazonaws.com%2Ffiles%2F7acf11c1b8999ece0e2e7fcecb2d55bd67389444%2Foriginal.jpeg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-11th-street-cafe-iced-lavender-oat-matcha",
+    "merchant": "11th-street-cafe",
+    "aliases": [
+      "11th Street Cafe",
+      "11th Street Caf\u00e9"
+    ],
+    "kind": "dish",
+    "label": "ICED Lavender Oat Matcha",
+    "dishes": [
+      "ICED Lavender Oat Matcha"
+    ],
+    "page": "https://www.11thstcafe.com/",
+    "image": "https://image-cdn.chowlyinc.com/650%2Cfit/https%3A%2F%2Fitems-images-production.s3.us-west-2.amazonaws.com%2Ffiles%2F77c1c11e3f3fef9c7ad7a0f9d348c6a9ffe5a9e2%2Foriginal.jpeg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-11th-street-cafe-madeleine-latte",
+    "merchant": "11th-street-cafe",
+    "aliases": [
+      "11th Street Cafe",
+      "11th Street Caf\u00e9"
+    ],
+    "kind": "dish",
+    "label": "Madeleine Latte",
+    "dishes": [
+      "Madeleine Latte"
+    ],
+    "page": "https://www.11thstcafe.com/",
+    "image": "https://image-cdn.chowlyinc.com/650%2Cfit/https%3A%2F%2Fitems-images-production.s3.us-west-2.amazonaws.com%2Ffiles%2F6ada6262ba4f7edebf6d70414354adf57ba16e34%2Foriginal.jpeg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-11th-street-cafe-pressed-wrap",
+    "merchant": "11th-street-cafe",
+    "aliases": [
+      "11th Street Cafe",
+      "11th Street Caf\u00e9"
+    ],
+    "kind": "dish",
+    "label": "Pressed Wrap",
+    "dishes": [
+      "Pressed Wrap"
+    ],
+    "page": "https://www.11thstcafe.com/",
+    "image": "https://image-cdn.chowlyinc.com/650%2Cfit/https%3A%2F%2Fitems-images-production.s3.us-west-2.amazonaws.com%2Ffiles%2Fdf3629b6481c29f946376ed8d14d91379e145c41%2Foriginal.jpeg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-11th-street-cafe-store",
+    "merchant": "11th-street-cafe",
+    "aliases": [
+      "11th Street Cafe",
+      "11th Street Caf\u00e9"
+    ],
+    "kind": "store",
+    "label": "11th Street Cafe storefront",
+    "dishes": [],
+    "page": "https://www.11thstcafe.com/",
+    "image": "https://www.11thstcafe.com/maglev/assets/55cdb450-4e65-46b7-9789-7e95fb9a0c38-image-1158192.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-kobrick-coffee-store",
+    "merchant": "kobrick-coffee",
+    "aliases": [
+      "Kobrick Coffee Co.",
+      "Kobrick Coffee",
+      "Kobrick Coffee Co"
+    ],
+    "kind": "store",
+    "label": "Kobrick Coffee storefront",
+    "dishes": [],
+    "page": "https://www.kobricks.com/Cafe.aspx",
+    "image": "https://www.kobricks.com/artwork/Kobrick-Coffee-24-Ninth-Ave-Outside.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-kobrick-coffee-latte",
+    "merchant": "kobrick-coffee",
+    "aliases": [
+      "Kobrick Coffee Co.",
+      "Kobrick Coffee",
+      "Kobrick Coffee Co"
+    ],
+    "kind": "dish",
+    "label": "Latte",
+    "dishes": [
+      "Latte",
+      "Caffe Latte",
+      "Caff\u00e8 Latte"
+    ],
+    "page": "https://www.kobricks.com/Cafe.aspx",
+    "image": "https://www.kobricks.com/artwork/Swan-Latte-Art-At-24-Ninth-Ave.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-pastis-store",
+    "merchant": "pastis",
+    "aliases": [
+      "Pastis",
+      "Pastis NYC"
+    ],
+    "kind": "store",
+    "label": "Pastis NYC dining room",
+    "dishes": [],
+    "page": "https://pastisnyc.com/",
+    "image": "https://pastisnyc.com/wp-content/uploads/2026/05/Pastis___NYC_Hero_Image_Desktop.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-pastis-profiteroles",
+    "merchant": "pastis",
+    "aliases": [
+      "Pastis",
+      "Pastis NYC"
+    ],
+    "kind": "dish",
+    "label": "Profiteroles",
+    "dishes": [
+      "Profiteroles"
+    ],
+    "page": "https://pastisnyc.com/",
+    "image": "https://pastisnyc.com/wp-content/uploads/2026/05/Pastis___NYC_Concept_2.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-pastis-moules-frites",
+    "merchant": "pastis",
+    "aliases": [
+      "Pastis",
+      "Pastis NYC"
+    ],
+    "kind": "dish",
+    "label": "Moules Frites",
+    "dishes": [
+      "Moules Frites"
+    ],
+    "page": "https://pastisnyc.com/",
+    "image": "https://pastisnyc.com/wp-content/uploads/2026/05/Pastis___NYC_Cuisine_1.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-pastis-chicken-sandwich",
+    "merchant": "pastis",
+    "aliases": [
+      "Pastis",
+      "Pastis NYC"
+    ],
+    "kind": "dish",
+    "label": "Chicken Sandwich",
+    "dishes": [
+      "Chicken Sandwich"
+    ],
+    "page": "https://pastisnyc.com/",
+    "image": "https://pastisnyc.com/wp-content/uploads/2026/05/Pastis___NYC_Cuisine_2.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-pastis-escargots",
+    "merchant": "pastis",
+    "aliases": [
+      "Pastis",
+      "Pastis NYC"
+    ],
+    "kind": "dish",
+    "label": "Escargots",
+    "dishes": [
+      "Escargots",
+      "Escargots de Bourgogne"
+    ],
+    "page": "https://pastisnyc.com/",
+    "image": "https://pastisnyc.com/wp-content/uploads/2026/05/Pastis___NYC_Menu_1.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-buddakan-store",
+    "merchant": "buddakan",
+    "aliases": [
+      "Buddakan",
+      "Buddakan NYC"
+    ],
+    "kind": "store",
+    "label": "Buddakan NYC dining room",
+    "dishes": [],
+    "page": "https://buddakannyc.com/",
+    "image": "https://buddakannyc.com/wp-content/uploads/2026/05/Buddakan_New_York_Hero_Image_Desktop.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-catch-nyc-store",
+    "merchant": "catch-nyc",
+    "aliases": [
+      "Catch NYC",
+      "Catch",
+      "CATCH New York",
+      "Catch New York"
+    ],
+    "kind": "store",
+    "label": "Catch NYC dining table",
+    "dishes": [],
+    "page": "https://www.catchrestaurants.com/location/catch-nyc/",
+    "image": "https://images.getbento.com/accounts/725231f634a05302aa9e40b8c2886927/media/images/81884CATCH_Tablescape_1.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-catch-nyc-catch-roll",
+    "merchant": "catch-nyc",
+    "aliases": [
+      "Catch NYC",
+      "Catch",
+      "CATCH New York",
+      "Catch New York"
+    ],
+    "kind": "dish",
+    "label": "Catch Roll",
+    "dishes": [
+      "Catch Roll"
+    ],
+    "page": "https://www.catchrestaurants.com/location/catch-nyc/",
+    "image": "https://images.getbento.com/accounts/725231f634a05302aa9e40b8c2886927/media/images/27369CATCH_Catch_Roll.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-catch-nyc-wagyu-hot-rock",
+    "merchant": "catch-nyc",
+    "aliases": [
+      "Catch NYC",
+      "Catch",
+      "CATCH New York",
+      "Catch New York"
+    ],
+    "kind": "dish",
+    "label": "Wagyu Hot Rock",
+    "dishes": [
+      "Wagyu Hot Rock",
+      "A5 Wagyu Hot Rock"
+    ],
+    "page": "https://www.catchrestaurants.com/location/catch-nyc/",
+    "image": "https://images.getbento.com/accounts/725231f634a05302aa9e40b8c2886927/media/images/97295CATCH_Wagyu_Hot_Rock.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-catch-nyc-truffle-sashimi",
+    "merchant": "catch-nyc",
+    "aliases": [
+      "Catch NYC",
+      "Catch",
+      "CATCH New York",
+      "Catch New York"
+    ],
+    "kind": "dish",
+    "label": "Truffle Sashimi",
+    "dishes": [
+      "Truffle Sashimi"
+    ],
+    "page": "https://www.catchrestaurants.com/location/catch-nyc/",
+    "image": "https://images.getbento.com/accounts/725231f634a05302aa9e40b8c2886927/media/images/44785Truffle_Sashimi_CJ6A4053.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-catch-nyc-truffle-mushroom-spaghetti",
+    "merchant": "catch-nyc",
+    "aliases": [
+      "Catch NYC",
+      "Catch",
+      "CATCH New York",
+      "Catch New York"
+    ],
+    "kind": "dish",
+    "label": "Truffle Mushroom Spaghetti",
+    "dishes": [
+      "Truffle Mushroom Spaghetti"
+    ],
+    "page": "https://www.catchrestaurants.com/location/catch-nyc/",
+    "image": "https://images.getbento.com/accounts/725231f634a05302aa9e40b8c2886927/media/images/5562CATCH_Truffle_Mushroom_Spaghetti.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-catch-nyc-hit-me-cake",
+    "merchant": "catch-nyc",
+    "aliases": [
+      "Catch NYC",
+      "Catch",
+      "CATCH New York",
+      "Catch New York"
+    ],
+    "kind": "dish",
+    "label": "Hit Me Cake",
+    "dishes": [
+      "Hit Me Cake",
+      "Hit Me Chocolate Cake"
+    ],
+    "page": "https://www.catchrestaurants.com/location/catch-nyc/",
+    "image": "https://images.getbento.com/accounts/725231f634a05302aa9e40b8c2886927/media/images/69095CATCH_Hit_Me_Cake.jpg",
+    "checkedAt": "2026-12-13"
+  },
+  {
+    "key": "verified-la-devozione-store",
+    "merchant": "la-devozione",
+    "aliases": [
+      "La Devozione",
+      "La Devozione: The Oval",
+      "La Devozione - The Oval"
+    ],
+    "kind": "store",
+    "label": "La Devozione official gallery",
+    "dishes": [],
+    "page": "https://www.ladevozionenyc.com/",
+    "image": "https://images.getbento.com/accounts/bb760d3020527a49ae840082055ae203/media/images/28880PDM-23213_copy.jpg",
+    "checkedAt": "2026-12-13"
+  }
+]

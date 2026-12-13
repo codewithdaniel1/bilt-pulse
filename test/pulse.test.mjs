@@ -80,6 +80,26 @@ test('one item yields one hold and one completion through retries', (t) => {
   assert.equal(store.merchantView().completed, 1);
 });
 
+test('nearby and paid alerts follow one customer order and produce one merchant sale', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const offer = store.publish({ ...launch, radius: 0.35 });
+  const claim = store.reserve(offer, 'buyer', site);
+  assert.throws(() => store.nearby(claim.id, 'someone-else'), /Reservation not found/);
+  store.nearby(claim.id, 'buyer');
+  store.nearby(claim.id, 'buyer');
+  store.completeDemo(claim.id, 'buyer');
+  store.completeDemo(claim.id, 'buyer');
+  assert.deepEqual(store.merchantEvents(0).map((event) => event.type).sort(), ['nearby', 'paid']);
+  const sales = store.merchantTransactions();
+  assert.equal(sales.length, 1);
+  assert.equal(sales[0].source, 'pulse');
+  assert.equal(sales[0].total, 9);
+  store.resetDemo();
+  assert.deepEqual(store.merchantEvents(0), []);
+  assert.deepEqual(store.merchantTransactions(), []);
+});
+
 test('the same customer can complete two demo purchases on one offer without duplicating retries', (t) => {
   const store = open();
   t.after(() => store.close());
@@ -113,8 +133,8 @@ test('transaction history keeps completed orders across offers and isolates cust
   store.completeDemo(second.id, 'buyer');
   const paymentMethod = { brand: 'Mastercard', cardholderName: 'John Smith', last4: '1111', simulated: true };
   assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
-    { merchant: product.merchant, item: product.name, amount: 1200, completedAt: startTime + 1000, paymentMethod },
-    { merchant: product.merchant, item: product.name, amount: 900, completedAt: startTime, paymentMethod },
+    { merchant: product.merchant, item: product.name, amount: 1200, savings: 0, completedAt: startTime + 1000, paymentMethod },
+    { merchant: product.merchant, item: product.name, amount: 900, savings: 300, completedAt: startTime, paymentMethod },
   ]);
   assert.deepEqual(store.transactions('another-customer'), []);
 });
@@ -130,6 +150,7 @@ test('existing completed orders migrate without inventing completion times', (t)
 
   const legacy = new DatabaseSync(path);
   legacy.exec(`
+    DROP TABLE claim_items;
     ALTER TABLE claims RENAME TO modern_claims;
     CREATE TABLE claims (
       id TEXT PRIMARY KEY, offer_id TEXT NOT NULL REFERENCES offers(id), customer TEXT NOT NULL,
@@ -145,7 +166,7 @@ test('existing completed orders migrate without inventing completion times', (t)
   const reopened = openStore(path, product, 'demo', () => startTime);
   try {
     assert.deepEqual(reopened.transactions('buyer').map((row) => ({ ...row })), [
-      { merchant: product.merchant, item: product.name, amount: 900, completedAt: null },
+      { merchant: product.merchant, item: product.name, amount: 900, savings: 300, completedAt: null },
     ]);
     assert.equal(reopened.merchantView().discount, 25);
     assert.equal(reopened.merchantView().minutes, 15);
@@ -342,7 +363,7 @@ test('a pending stage checkout survives restart and applies completion once', (t
     store.finishCheckout(hold.id, 'session-a', 'completed');
     assert.equal(store.readClaim(hold.id, 'buyer').offer.completed, 1);
     assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
-      { merchant: product.merchant, item: product.name, amount: 900, completedAt: now },
+      { merchant: product.merchant, item: product.name, amount: 900, savings: 300, completedAt: now },
     ]);
   } finally {
     store.close();
@@ -360,8 +381,8 @@ test('Bilt member auth binds the exact callback with PKCE and state', () => {
 });
 
 test('live Member MCP can be checked independently of the staging Checkout configuration', () => {
-  assert.equal(readConfig({}).memberEnabled, false);
-  const config = readConfig({ BILT_MEMBER_ENABLED: '1' });
+  assert.equal(readConfig({ BILT_MEMBER_ENABLED: '0' }).memberEnabled, false);
+  const config = readConfig({});
   assert.equal(config.mode, 'demo');
   assert.equal(config.memberEnabled, true);
 });
@@ -493,7 +514,7 @@ test('staging checkout builds a cart from the approved item and a dummy customer
     integratorSkuId: 'test-coffee', title: 'Demo coffee', lineItemType: 'PRODUCT',
     quantity: 1, unitPriceCents: 900, amountCents: 900, currency: 'USD',
   }]);
-  assert.equal(payload.redirectOverrides.paymentSuccess, 'http://localhost:45454/?view=customer&checkout=return');
+  assert.equal(payload.redirectOverrides.paymentSuccess, 'http://localhost:45454/checkout/return?id=sample-order');
   assert.equal(buildStagingCheckoutRequest({ ...input, testCustomerId: 'sponsor-fixture' }).integratorCustomerId, 'sponsor-fixture');
 });
 

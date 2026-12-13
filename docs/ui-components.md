@@ -1,0 +1,11 @@
+# Metric cards and customer location
+
+The project uses the shadcn/ui component convention (`components.json`, TSX and the `@/components/ui` alias), Tailwind CSS v4 via its Vite plugin, and strict TypeScript.
+
+The metric cards adapt [Aceternity's 3d-card-demo](https://ui.aceternity.com/registry/3d-card-demo.json) and its [3d-card dependency](https://ui.aceternity.com/registry/3d-card.json). The order action uses [Aceternity's stateful-button-demo](https://ui.aceternity.com/registry/stateful-button-demo.json): `web/src/components/ui/stateful-button.tsx` adapts its loading and success states to the existing shared button styling and reduced-motion behavior. Both components reuse installed React, Motion, class utilities and Lucide; no new package is needed. `web/src/components/3d-card-demo.tsx` replaces the promotional example with revenue, profit, order and average-ticket data. The 3D card pointer tilt is capped, animation-frame throttled, and disabled for coarse pointers and reduced motion. Values remain ordinary accessible definition-list content. No external image or script requests are needed.
+
+The customer sidebar's **Location** control opens a keyboard-accessible chooser for Bilt HQ, a browser location, or a searched NYC borough/neighborhood. Search matches a local list and sends no query to a geocoding service; it changes the local browsing origin without claiming device GPS or changing server discovery location. Device location is requested only after pressing **Use current location** and must satisfy the server's freshness and accuracy checks. Location selection is held in component memory; reloading the page returns the local view to Bilt HQ. The browsing directory still covers the existing New York area.
+
+The customer map stays visible before connection, with no shop markers, selected-shop panels or offer previews. Map pins and routes appear only after the signed-in Bilt state is connected; the current radius filters the pins. Its city overview loads separately from the app bundle and shows buildings and streets across the five boroughs when zoomed out. The overview source and regeneration steps are in `docs/city-overview.md`.
+
+Verification: `npm test`, `npm run typecheck`, `npm run build`. Browser access was unavailable for a visual hover or permission-dialog check.

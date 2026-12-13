@@ -1,26 +1,19 @@
 // Bilt partner rewards for places, from the server's Member MCP merchant directory
 // (`diningRewards`). Bonus points come with any card linked to Bilt, not only the Bilt Card.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export type Bonus = { text: string | null; description: string | null; disclaimer: string | null; earnedWith: string | null; multiplier: number | null };
 export type Partner = {
   name: string; distanceMeters: number | null; diningPartner: boolean; address: string | null;
   /** Restaurant bonus rate when Bilt gives one clear, single rate (e.g. 3 for 3x). */
   multiplier: number | null; bonuses: Bonus[];
+  id: string; lat: number | null; lng: number | null; cuisine: string | null; category: string | null;
+  rating: number | null; priceRange: string | null; description: string | null; website: string | null; mapUrl: string | null; logo: string | null;
 };
-export type DirectoryMerchant = Partner & { id: string; lat: number; lng: number; source: 'bilt_mcp' | 'public';
-  cuisine: string | null; category: string | null; priceRange: string | null; description: string | null; rating: number | null;
-  website: string | null };
-type Directory = { biltStatus?: string; merchants?: Record<string, unknown>[] };
+type Directory = { biltStatus?: string; loading?: boolean; merchants?: Record<string, unknown>[] };
 
 const norm = (name: string) => name.toLowerCase().normalize('NFKD').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-const webLink = (v: unknown) => {
-  try {
-    const url = new URL(str(v) ?? '');
-    return ['https:', 'http:'].includes(url.protocol) ? url.href : null;
-  } catch { return null; }
-};
 
 function rewardsOf(m: Record<string, unknown>) {
   const r = m.diningRewards as { multiplier?: unknown; bonuses?: unknown[] } | null | undefined;
@@ -33,59 +26,78 @@ function rewardsOf(m: Record<string, unknown>) {
   return { multiplier: Number.isFinite(rate) && rate > 0 ? rate : null, bonuses };
 }
 
-export function usePartners(enabled: boolean, memberRevision: string | number | null | undefined, region: 'bilt-hq-local' | 'bilt-hq') {
-  const [result, setResult] = useState<{ key: string; merchants: DirectoryMerchant[]; status: string }>();
-  const key = enabled ? `${memberRevision ?? 'guest'}:${region}` : null;
+export function usePartners(memberRevision: string | null | undefined) {
+  const [partners, setPartners] = useState<Map<string, Partner>>(new Map());
+  const [needsConnect, setNeedsConnect] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  // Without a Bilt account the directory still lists public shops; Bilt adds member merchants and rewards.
   useEffect(() => {
-    if (!key) return;
     const controller = new AbortController();
-    fetch(`/api/merchants/${region}`, { credentials: 'same-origin', signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) {
-          if (!controller.signal.aborted) setResult({ key, merchants: [], status: response.status === 401 ? 'connect_bilt' : 'unavailable' });
-          return;
-        }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async (refresh = false) => {
+      try {
+        const response = await fetch(`/api/merchants/bilt-hq?incremental=1${refresh ? '&refresh=1' : ''}`, {
+          credentials: 'same-origin', signal: controller.signal,
+        });
+        if (response.status === 401) { setNeedsConnect(true); setPartners(new Map()); setLoading(false); return; }
+        if (!response.ok) throw new Error('Nearby Bilt shops could not be loaded. Please retry.');
         const data = (await response.json()) as Directory;
-        const merchants: DirectoryMerchant[] = [];
+        if (controller.signal.aborted) return;
+        const map = new Map<string, Partner>();
         for (const m of data.merchants ?? []) {
-          const loc = m.location as { lat?: unknown; lng?: unknown } | null;
-          if ((m.source !== 'bilt_mcp' && m.source !== 'public') || typeof m.id !== 'string' || typeof m.name !== 'string'
-            || typeof loc?.lat !== 'number' || typeof loc?.lng !== 'number') continue;
-          const rewards = m.source === 'bilt_mcp' ? rewardsOf(m) : { multiplier: null, bonuses: [] };
-          merchants.push({
-            id: m.id, lat: loc.lat, lng: loc.lng, source: m.source,
-            name: m.name, diningPartner: m.source === 'bilt_mcp' && (m.diningPartner === true || rewards.bonuses.length > 0), ...rewards,
+          if (!['bilt_mcp', 'public'].includes(String(m.source)) || typeof m.name !== 'string') continue;
+          const rewards = rewardsOf(m);
+          const at = m.location as { lat?: unknown; lng?: unknown } | null | undefined;
+          const rating = Number(m.rating);
+          map.set(String(m.id ?? m.biltMerchantId ?? m.name), {
+            id: String(m.id ?? m.biltMerchantId ?? m.name), name: m.name, diningPartner: m.diningPartner === true || (m.diningPartner == null && rewards.bonuses.length > 0), ...rewards,
             distanceMeters: typeof m.distanceMeters === 'number' ? m.distanceMeters : null, address: str(m.address),
-            cuisine: str(m.cuisine), category: str(m.category), priceRange: str(m.priceRange), description: str(m.description),
-            rating: typeof m.rating === 'number' && m.rating > 0 && m.rating <= 5 ? m.rating : null,
-            website: webLink(m.website ?? m.mapUrl),
+            lat: typeof at?.lat === 'number' ? at.lat : null, lng: typeof at?.lng === 'number' ? at.lng : null,
+            cuisine: str(m.cuisine), category: str(m.category), rating: Number.isFinite(rating) && rating > 0 ? rating : null,
+            priceRange: str(m.priceRange), description: str(m.description), website: str(m.website), mapUrl: str(m.mapUrl), logo: str(m.logo),
           });
         }
-        if (!controller.signal.aborted) setResult({ key, merchants, status: data.biltStatus ?? 'unavailable' });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setResult({ key, merchants: [], status: 'unavailable' });
-      });
-    return () => controller.abort();
-  }, [key, region]);
-  const current = result?.key === key ? result : undefined;
-  const merchants = current?.merchants ?? [];
-  const partners = merchants.filter((p) => p.diningPartner);
+        // Without a signed-in Bilt account the directory only has public listings.
+        setNeedsConnect(data.biltStatus === 'connect_bilt' || data.biltStatus === 'disabled');
+        if (!data.loading && (data.biltStatus === 'unavailable' || data.biltStatus === 'partial')) {
+          setError('Bilt returned an incomplete shop directory. Retry to check again.');
+        }
+        setPartners(map);
+        setLoading(Boolean(data.loading));
+        if (data.loading) timer = setTimeout(() => void load(), 1200);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        setError(error instanceof Error ? error.message : 'Nearby Bilt shops could not be loaded.');
+      }
+    };
+    setLoading(true);
+    setError(null);
+    void load(attempt > 0);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [memberRevision, attempt]);
+  const places = useMemo(() => [...partners.values()].filter((p) => p.lat !== null && p.lng !== null), [partners]);
+  const diningPartners = useMemo(() => [...partners.values()].filter((p) => p.diningPartner)
+    .sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0) || (a.distanceMeters ?? 9e9) - (b.distanceMeters ?? 9e9)), [partners]);
+  const byName = useMemo(() => new Map([...partners.values()].map((p) => [norm(p.name), p])), [partners]);
+  const partnerFor = useCallback((name: string) => byName.get(norm(name)) ?? null, [byName]);
   return {
-    partnerFor: (name: string, id?: string, address?: string) => partners.find((merchant) => merchant.id === id)
-      ?? partners.find((merchant) => norm(merchant.name) === norm(name)
-        && (!address || norm(merchant.address ?? '').split(' new york')[0] === norm(address).split(' new york')[0])) ?? null,
-    partners: partners.sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0) || (a.distanceMeters ?? 9e9) - (b.distanceMeters ?? 9e9)),
-    merchants,
-    status: current?.status ?? (key ? 'loading' : 'connect_bilt'),
-    needsConnect: memberRevision == null || current?.status === 'connect_bilt',
+    /** Every Bilt merchant from the directory that has a location. */
+    places,
+    partnerFor,
+    partners: diningPartners,
+    needsConnect,
+    loading, error, retry,
   };
 }
 
 /** "Earn 3x Bilt Points with any linked card", using Bilt's own wording where it gives one. */
 export const earnLine = (p: Partner) => {
   const who = p.bonuses.find((b) => b.earnedWith)?.earnedWith ?? 'with any linked card';
-  return p.multiplier ? `Earn +${p.multiplier}× Bilt Points ${who}` : p.bonuses[0]?.text ?? 'Bilt dining partner';
+  return p.multiplier ? `Earn ${p.multiplier}x Bilt Points ${who}` : p.bonuses[0]?.text ?? `Earn Bilt Points ${who}`;
 };
 /** The conditions Bilt attaches to the bonus; shown next to the rate. */
 export const termsOf = (p: Partner) => p.bonuses.map((b) => b.disclaimer ?? b.description).find(Boolean) ?? null;
