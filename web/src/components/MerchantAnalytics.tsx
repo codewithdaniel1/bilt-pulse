@@ -529,7 +529,7 @@ function Trend({ current, compare, closedDays }: { current: Period; compare: Com
           const bw = slot * 0.3;
           return <g key={d.date}>
             <rect x={x(i) - bw - 2} width={bw} y={Math.min(y(base[i]), y(0))} height={Math.abs(y(base[i]) - y(0))} fill="none" stroke="#000" strokeOpacity="0.45" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
-            <motion.rect x={x(i) + 2} width={bw} fill={i === shown ? 'var(--color-brass)' : '#3a3a3a'} initial={{ y: y(0), height: 0 }}
+            <motion.rect x={x(i) + 2} width={bw} fill={i === shown ? '#000' : '#3a3a3a'} initial={{ y: y(0), height: 0 }}
               animate={{ y: Math.min(y(values[i]), y(0)), height: Math.abs(y(values[i]) - y(0)) }} transition={{ duration: 0.5, delay: i * 0.03, ease }} />
           </g>;
         }) : <>
@@ -538,7 +538,7 @@ function Trend({ current, compare, closedDays }: { current: Period; compare: Com
             initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.7, ease }} />
           {day && <>
             <line x1={x(shown)} x2={x(shown)} y1="0" y2={H} stroke="#000" strokeOpacity="0.2" vectorEffect="non-scaling-stroke" />
-            <circle cx={x(shown)} cy={y(values[shown])} r="3.5" fill="var(--color-brass)" stroke="#fff" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+            <circle cx={x(shown)} cy={y(values[shown])} r="3.5" fill="#fff" stroke="#000" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
           </>}
         </>}
       </svg>
