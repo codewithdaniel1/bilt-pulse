@@ -11,6 +11,35 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 </div>
 
+## Team
+
+<table>
+  <tr>
+    <td width="25%" align="center">
+      <a href="https://www.linkedin.com/in/maksym-yemelianenko/"><img src="docs/images/maksym-yemelianenko.jpg" alt="" width="100" /><br /><strong>Maksym Yemelianenko</strong></a><br />
+      <sub>Product Manager</sub>
+    </td>
+    <td width="25%" align="center">
+      <a href="https://www.linkedin.com/in/david-ren-cse/?skipRedirect=true"><img src="docs/images/david-ren.jpg" alt="" width="100" /><br /><strong>David Ren</strong></a><br />
+      <sub>Engineer</sub>
+    </td>
+    <td width="25%" align="center">
+      <a href="https://www.linkedin.com/in/d-p-/"><img src="https://avatars.githubusercontent.com/u/55808718?v=4&amp;s=200" alt="" width="100" /><br /><strong>Daniel Peng</strong></a><br />
+      <sub>Engineer</sub>
+    </td>
+    <td width="25%" align="center">
+      <a href="https://www.linkedin.com/in/moralesjd/"><img src="docs/images/jonathan-morales.png" alt="" width="100" /><br /><strong>Jonathan Morales</strong></a><br />
+      <sub>Engineer</sub>
+    </td>
+  </tr>
+</table>
+
+## Demo video
+
+<p align="center">
+  <a href="https://youtu.be/9HJUObbGPak"><img src="https://i.ytimg.com/vi/9HJUObbGPak/maxres3.jpg" alt="Video frame showing the Pulse merchant dashboard and its neighborhood map during the demo" width="640" /><br /><strong>▶ SOTA - NYU EEG Hackathon</strong></a>
+</p>
+
 <p align="center">
   <img src="docs/images/merchant.webp" alt="Merchant workspace: shop overview, live discount and the neighborhood map with nearby customers" width="100%" />
 </p>
@@ -118,6 +147,8 @@ flowchart LR
 - [Design system](#design-system)
 - [Testing](#testing)
 - [Further docs](#further-docs)
+- [Team](#team)
+- [Additional videos](#additional-videos)
 
 ---
 
@@ -467,3 +498,12 @@ Test files cover `pulse`, `insights`, `server-http`, `member-offers`, `bilt-merc
 | [pulse-motion.md](docs/pulse-motion.md) | Logo motion |
 
 <sub>Data sources: menus from each shop's public ordering page. Buildings from the DAO city model, pedestrian counts from NYC DOT, land outlines from Natural Earth, photos from Wikimedia Commons (credits in `web/src/data/photo-credits.ts`). Order history, inventory and costs in local mode are simulated.</sub>
+
+## Additional videos
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="https://youtu.be/WhDUgXaTI8s"><img src="https://i.ytimg.com/vi/WhDUgXaTI8s/hqdefault.jpg" alt="" /><br /><strong>Coffee Shop Interview EEG Hackathon</strong></a></td>
+    <td width="50%" align="center"><a href="https://youtu.be/LjHF5X9uUwE"><img src="https://i.ytimg.com/vi/LjHF5X9uUwE/hqdefault.jpg" alt="" /><br /><strong>Daniel Investor Meeting NYU EEG Hackathon</strong></a></td>
+  </tr>
+</table>
