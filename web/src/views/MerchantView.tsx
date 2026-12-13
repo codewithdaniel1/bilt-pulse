@@ -3,7 +3,8 @@ import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Select } from 'radix-ui';
-import { ArrowLeft, Check, ChevronDown, MapPin, Plus, Search, UserRound } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Coffee, Croissant, CupSoda, EggFried, Fish, MapPin, Plus, Salad, Sandwich, Search, UserRound, UtensilsCrossed } from 'lucide-react';
+import { menuPhoto } from '@/data/menu-photos';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -559,24 +560,62 @@ function BusyHours({ day, hour, preview, schedules, onPick, onNow }: {
   );
 }
 
+// Icon for a menu block that has no photo, picked from the item and category names.
+function menuIcon(item: MenuEntry) {
+  const text = `${item.name} ${item.category}`.toLowerCase();
+  if (/iced|cold|smoothie|juice|soda|bottled|lemonade/.test(text)) return CupSoda;
+  if (/coffee|espresso|latte|cappuccino|mocha|tea|chai|matcha|hot bev/.test(text)) return Coffee;
+  if (/croissant|pastr|muffin|bun|bread|bagel|scone|cookie|cake|pie/.test(text)) return Croissant;
+  if (/sushi|sashimi|roll|fish|salmon|tuna|cold/.test(text)) return Fish;
+  if (/egg|omelette|breakfast|pancake|waffle/.test(text)) return EggFried;
+  if (/sandwich|burger|wrap|lunch|toast|club/.test(text)) return Sandwich;
+  if (/snack|side|fries|edamame|salad/.test(text)) return Salad;
+  return UtensilsCrossed;
+}
+
 function MenuSection({ menu }: { menu: MenuEntry[] }) {
   const categories = [...new Set(menu.map((i) => i.category))];
+  const [category, setCategory] = useState<string | null>(null);
   if (!menu.length) return null;
+  const shown = category ? menu.filter((i) => i.category === category) : menu;
   return (
-    <details className="border-t border-rule px-6 py-4">
-      <summary className="cursor-pointer list-none text-[13.5px] font-medium text-slate hover:text-ink">Your menu, {menu.length} items</summary>
-      <div className="mt-2">
-        {categories.map((category) => (
-          <div key={category} className="py-2">
-            <p className="text-[12.5px] font-medium text-slate">{category}</p>
-            <ul>
-              {menu.filter((i) => i.category === category).map((item) => (
-                <li key={item.sku} className="flex justify-between py-1 text-[13.5px]"><span className="text-ink">{cleanName(item.name)}</span><span className="text-slate tnum">{money(item.price)}</span></li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+    <details className="group border-t border-rule px-6 py-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold text-ink">
+        <span>Your menu <span className="font-normal text-slate">· {menu.length} items</span></span>
+        <ChevronDown className="size-4 text-slate transition-transform group-open:rotate-180" />
+      </summary>
+      {categories.length > 1 && (
+        <div className="-mx-6 mt-3 flex gap-1.5 overflow-x-auto px-6 pb-1" role="group" aria-label="Filter by category">
+          {[null, ...categories].map((c) => (
+            <button key={c ?? 'all'} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}
+              className={cn('h-8 shrink-0 rounded-full px-3 text-[12.5px] font-medium ring-1 transition-colors ring-inset',
+                category === c ? 'bg-ink text-paper ring-ink' : 'bg-paper text-graphite ring-rule hover:ring-fog')}>
+              {c ?? 'All'}
+            </button>
+          ))}
+        </div>
+      )}
+      <ul className="mt-3 grid grid-cols-2 gap-2.5">
+        {shown.map((item) => {
+          const Icon = menuIcon(item);
+          const photo = menuPhoto(item);
+          return (
+            <li key={item.sku} className="overflow-hidden rounded-lg bg-paper ring-1 ring-rule ring-inset">
+              <div className="flex aspect-[4/3] items-center justify-center bg-mist">
+                {photo ? <img src={photo} alt="" className="size-full object-cover" loading="lazy" />
+                  : <Icon className="size-8 text-fog" strokeWidth={1.5} aria-hidden />}
+              </div>
+              <div className="px-3 py-2.5">
+                <p className="truncate text-[13.5px] font-semibold text-ink" title={cleanName(item.name)}>{cleanName(item.name)}</p>
+                <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                  <span className="text-[13px] text-ink tnum">{money(item.price)}</span>
+                  {!category && categories.length > 1 && <span className="truncate text-[11.5px] text-slate">{item.category}</span>}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </details>
   );
 }

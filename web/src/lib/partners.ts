@@ -7,6 +7,8 @@ export type Partner = {
   name: string; distanceMeters: number | null; diningPartner: boolean; address: string | null;
   /** Restaurant bonus rate when Bilt gives one clear, single rate (e.g. 3 for 3x). */
   multiplier: number | null; bonuses: Bonus[];
+  id: string; lat: number | null; lng: number | null; cuisine: string | null; category: string | null;
+  rating: number | null; priceRange: string | null; description: string | null; website: string | null; mapUrl: string | null; logo: string | null;
 };
 type Directory = { biltStatus?: string; merchants?: Record<string, unknown>[] };
 
@@ -38,9 +40,14 @@ export function usePartners(memberRevision: number | null | undefined) {
         for (const m of data.merchants ?? []) {
           if (m.source !== 'bilt_mcp' || typeof m.name !== 'string') continue;
           const rewards = rewardsOf(m);
+          const at = m.location as { lat?: unknown; lng?: unknown } | null | undefined;
+          const rating = Number(m.rating);
           map.set(norm(m.name), {
-            name: m.name, diningPartner: m.diningPartner === true || rewards.bonuses.length > 0, ...rewards,
+            id: String(m.id ?? m.biltMerchantId ?? m.name), name: m.name, diningPartner: m.diningPartner === true || rewards.bonuses.length > 0, ...rewards,
             distanceMeters: typeof m.distanceMeters === 'number' ? m.distanceMeters : null, address: str(m.address),
+            lat: typeof at?.lat === 'number' ? at.lat : null, lng: typeof at?.lng === 'number' ? at.lng : null,
+            cuisine: str(m.cuisine), category: str(m.category), rating: Number.isFinite(rating) && rating > 0 ? rating : null,
+            priceRange: str(m.priceRange), description: str(m.description), website: str(m.website), mapUrl: str(m.mapUrl), logo: str(m.logo),
           });
         }
         // Without a signed-in Bilt account the directory only has public listings.
@@ -51,6 +58,8 @@ export function usePartners(memberRevision: number | null | undefined) {
     return () => controller.abort();
   }, [memberRevision]);
   return {
+    /** Every Bilt merchant from the directory that has a location. */
+    places: [...partners.values()].filter((p) => p.lat !== null && p.lng !== null),
     partnerFor: (name: string) => partners.get(norm(name)) ?? null,
     partners: [...partners.values()].filter((p) => p.diningPartner).sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0) || (a.distanceMeters ?? 9e9) - (b.distanceMeters ?? 9e9)),
     needsConnect,
