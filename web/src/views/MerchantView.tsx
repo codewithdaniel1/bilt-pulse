@@ -63,7 +63,9 @@ export const cleanName = (name: string) => {
 type Scope = { kind: 'store' } | { kind: 'category'; category: string } | { kind: 'items'; skus: string[] };
 type When = { kind: 'now'; minutes: number } | { kind: 'once'; startsAt: string; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
 const durationOptions = [[30, '30 min'], [60, '1 hour'], [90, '90 min'], [120, '2 hours']] as const;
-const durationLabel = (minutes: number) => durationOptions.find(([value]) => minutes === value)?.[1] ?? `${minutes} min`;
+const DURATION_MIN = 5, DURATION_MAX = 120; // the server accepts whole minutes in this range
+const durationLabel = (minutes: number) => durationOptions.find(([value]) => minutes === value)?.[1]
+  ?? (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60} min` : ''}`);
 const dateTimeLabel = (date: string) => new Date(date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number; replaces?: string[] };
 type Schedule = Draft & { id: string; on: boolean; lastRun: string | null; result?: 'started' | 'failed' };
@@ -88,7 +90,7 @@ function scheduledMinutes(when: When, now: number) {
   if (when.kind === 'now') return 0;
   if (when.kind === 'once') {
     const start = Date.parse(when.startsAt);
-    if (!Number.isFinite(start) || now < start || !durationOptions.some(([minutes]) => minutes === when.minutes)) return 0;
+    if (!Number.isFinite(start) || now < start || !(when.minutes >= DURATION_MIN && when.minutes <= DURATION_MAX)) return 0;
     const remaining = Math.floor((start + when.minutes * 60_000 - now) / 60_000);
     return remaining >= 5 ? remaining : 0;
   }
@@ -361,7 +363,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
               {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu}
                 inside={customers.filter((c) => c.distanceMiles <= g.radius).length}
                 onEdit={() => setDraft({ scope: { kind: 'items', skus: g.offers.map((o) => o.sku) }, discount: g.discount, radius: g.radius,
-                  when: { kind: 'now', minutes: Math.min(120, Math.max(30, Math.round((g.expires - now) / 60_000 / 30) * 30)) },
+                  when: { kind: 'now', minutes: Math.min(DURATION_MAX, Math.max(DURATION_MIN, Math.round((g.expires - now) / 60_000 / 5) * 5)) },
                   limit: Math.max(1, ...g.offers.map((o) => o.quantity)), replaces: g.offers.map((o) => o.id) })} />)}
               {groups.length > 0 && <div className="px-6 pb-6"><Button variant="outline" className="h-11 w-full" onClick={startNew}><Plus className="size-4" />Start another discount</Button></div>}
 
@@ -779,6 +781,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet, allo
   const minDiscount = allowFixedPrice ? 0 : 1;
   if (allowFixedPrice) presets.unshift(0);
   const [customDiscount, setCustomDiscount] = useState(!presets.includes(draft.discount));
+  const [customDuration, setCustomDuration] = useState(draft.when.kind !== 'schedule' && !durationOptions.some(([m]) => m === (draft.when as { minutes: number }).minutes));
   const [customValue, setCustomValue] = useState(String(draft.discount));
   const discountOk = Number.isInteger(draft.discount) && draft.discount >= minDiscount && draft.discount <= 100
     && (!customDiscount || (customValue.trim() !== '' && Number(customValue) === draft.discount));
@@ -862,9 +865,18 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet, allo
               {when.kind !== 'schedule' ? (
                 <div className="mt-3 space-y-2" role="group" aria-label="Offer duration">
                   <p className="text-[13px] font-semibold text-ink">How long should it run?</p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{durationOptions.map(([m, l]) => (
-                    <Tile key={m} small suggested={m === suggested?.when.minutes} on={when.minutes === m} onClick={() => set({ when: { ...when, minutes: m } })}>{l}</Tile>
-                  ))}</div>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{durationOptions.map(([m, l]) => (
+                    <Tile key={m} small suggested={m === suggested?.when.minutes} on={!customDuration && when.minutes === m} onClick={() => { setCustomDuration(false); set({ when: { ...when, minutes: m } }); }}>{l}</Tile>
+                  ))}
+                    <Tile small on={customDuration} onClick={() => setCustomDuration(true)}>Custom</Tile>
+                  </div>
+                  {customDuration && (
+                    <div className="pt-1">
+                      <NumberStepper id="custom-duration" label="Custom length in minutes" value={when.minutes} min={DURATION_MIN} max={DURATION_MAX} step={5} unit="minutes"
+                        onChange={(minutes) => set({ when: { ...when, minutes } })} />
+                      <p className="mt-1.5 text-[12.5px] text-slate">Anywhere from {DURATION_MIN} minutes to 2 hours. Runs for {durationLabel(when.minutes)}.</p>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">

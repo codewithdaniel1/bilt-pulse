@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { MerchantView } from '@/views/MerchantView';
 import { CustomerView } from '@/views/CustomerView';
 import { BusinessSetup } from '@/views/BusinessSetup';
+import { ResetMenu } from '@/components/ResetMenu';
 
 function Mark() {
   return (
@@ -32,10 +33,10 @@ export function App() {
     <MotionConfig reducedMotion="user">
     <div onClickCapture={handleAppNavigation} className={cn("flex min-h-dvh flex-col lg:h-dvh", view === "customer" && "h-dvh overflow-hidden")}>
       <header className="flex h-12 shrink-0 items-center gap-4 border-b border-rule bg-paper px-4 sm:px-5">
-        <a href="/" className="flex items-center gap-2 text-ink" aria-label="Bilt Pulse home">
+        <ResetMenu>
           <Mark />
           <span className="text-[15px] font-bold tracking-[-0.02em]">Pulse</span>
-        </a>
+        </ResetMenu>
         <div className="ml-auto flex items-center gap-3 text-[12.5px] text-slate sm:gap-5">
           {view === 'merchant' && <a href="/?view=business" className="font-medium text-ink hover:underline">Set up a business</a>}
           <span>{view === 'customer' ? 'Nearby offers' : 'My shop'}</span>
