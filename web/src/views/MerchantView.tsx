@@ -151,13 +151,17 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const busyness = intensity(day, nowHour()) / Math.max(...hourly[day]);
   const shopOrders = pickupOrders.filter((order) => order.merchantId === (state?.merchantId ?? merchantId));
   const arrivalLevel = Math.round(intensity(today(), nowHour()) * 20) / 20;
-  const arrivals = useMemo(() => shopOrders.filter((order) => ['reserved', 'paid'].includes(pickupStatus(order)) && hasFreshLocation(order))
+  const routedArrivals = useMemo(() => shopOrders.filter((order) => ['reserved', 'paid'].includes(pickupStatus(order)) && order.location)
     .map((order) => {
       const fix = order.location!;
       const position = toScene(fix.lat, fix.lng);
       const walk = walkingRoute(position, center, arrivalLevel);
       return { order, position, walk, minutes: walk.metres < 30 ? 0 : Math.ceil(walk.seconds / 60) };
-    }), [pickupOrders, state?.merchantId, merchantId, center, arrivalLevel, now]); // eslint-disable-line react-hooks/exhaustive-deps
+    }), [shopOrders.map((order) => `${order.id}:${order.status}:${order.location ? `${order.location.lat.toFixed(4)},${order.location.lng.toFixed(4)}` : ''}`).join('|'), state?.merchantId, merchantId, center, arrivalLevel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const arrivals = routedArrivals.filter(({ order }) => hasFreshLocation(order, now)).map((arrival) => ({
+    ...arrival,
+    position: arrival.order.location ? toScene(arrival.order.location.lat, arrival.order.location.lng) : arrival.position,
+  }));
   const eta = new Map(arrivals.map((arrival) => [arrival.order.id, arrival.minutes]));
   const focusPickup = (id: string) => {
     setFocusedPickup(id);
