@@ -25,7 +25,12 @@ export type ServerState = {
   memberConnected: boolean;
   memberRevision?: number | null;
 };
-export type ServerTransaction = { merchant: string; item: string; amount: number; completedAt: number | null };
+export type ServerTransaction = {
+  merchant: string; item: string; amount: number; completedAt: number | null;
+  /** The card that paid. `simulated` marks Bilt's public test card used by demo checkout. */
+  paymentMethod?: { brand: string; cardholderName?: string; last4: string; simulated?: boolean };
+};
+export const cardLabel = (t: ServerTransaction) => t.paymentMethod ? `${t.paymentMethod.brand} ending ${t.paymentMethod.last4}${t.paymentMethod.simulated ? ', Bilt test card' : ''}` : null;
 
 const getState = (merchant = '') => states.get(merchant) ?? null;
 const query = (merchant?: string) => (merchant ? `?merchant=${encodeURIComponent(merchant)}` : '');

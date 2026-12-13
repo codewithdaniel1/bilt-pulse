@@ -1,0 +1,22 @@
+// Openly licensed photos from Wikimedia Commons, shown with their credit as the licences require.
+export const photoCredits: Record<string, { title: string; author: string; license: string; page: string }> = {
+  'cat-breakfast': { title: 'Pancakes for Breakfast - Oxkutzkab Yucatan', author: 'Bernard DUPONT', license: 'CC BY-SA 2.0', page: 'https://commons.wikimedia.org/wiki/File:Pancakes_for_Breakfast_-_Oxkutzkab_Yucatan.jpg' },
+  'cat-eggs': { title: 'Scrambled Eggs at Cracker Barrel', author: 'Studio Sarah Lou', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Scrambled_Eggs_at_Cracker_Barrel.jpg' },
+  'cat-omelette': { title: 'Omelette on a plate', author: 'Infrogmation of New Orleans', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Omelette_on_a_plate.jpg' },
+  'cat-bagel': { title: 'NCI cream cheese bagel', author: 'Renee Comet', license: 'Public domain', page: 'https://commons.wikimedia.org/wiki/File:NCI_cream_cheese_bagel.jpg' },
+  'cat-lunch': { title: 'Club Sandwich Toast and Tea', author: 'Mayejiro', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Club_Sandwich_Toast_and_Tea.jpg' },
+  'cat-sides': { title: 'Fried egg surrounded by French fries on a white plate', author: 'Horacio Cambeiro', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:Fried_egg_surrounded_by_French_fries_on_a_white_plate.jpg' },
+  'cat-brewed': { title: 'A small cup of coffee', author: 'Julius Schorzman', license: 'CC BY-SA 2.0', page: 'https://commons.wikimedia.org/wiki/File:A_small_cup_of_coffee.JPG' },
+  'cat-iced-coffee': { title: 'Iced Coffee in Glass - Sunshine Coffee - Laramie Cafe (53838344552)', author: 'Tony Webster', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Iced_Coffee_in_Glass_-_Sunshine_Coffee_-_Laramie_Cafe_(53838344552).jpg' },
+  'cat-smoothie': { title: 'A glass of hyderabad smoothie', author: 'Queen Asali', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:A_glass_of_hyderabad_smoothie.jpg' },
+  'cat-bottled': { title: 'Frugo drinks 3', author: 'Mx. Granger', license: 'CC0', page: 'https://commons.wikimedia.org/wiki/File:Frugo_drinks_3.jpg' },
+  'item-croissant': { title: 'MOR Bakery croissant, Bell Court, Stratford upon Avon', author: 'Acabashi', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:MOR_Bakery_croissant,_Bell_Court,_Stratford_upon_Avon.jpg' },
+  'cat-pastries': { title: "Bakery products on the counter of Jacob's Bakery + Cafe 2024-04-15", author: 'Andy Li', license: 'CC0', page: 'https://commons.wikimedia.org/wiki/File:Bakery_products_on_the_counter_of_Jacob%27s_Bakery_%2B_Cafe_2024-04-15.jpg' },
+  'cat-espresso': { title: 'Cup of coffee with latte art 2016', author: 'Abdulrohmatt', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Cup_of_coffee_with_latte_art_2016.jpg' },
+  'cat-iced-espresso': { title: 'Iced caffe latte in a glass with a black straw', author: 'Aos.1905', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Iced_caffe_latte_in_a_glass_with_a_black_straw.jpg' },
+  'cat-seasonal': { title: 'Pumpkin Spice Latte for Halloween', author: 'さえぼー', license: 'CC0', page: 'https://commons.wikimedia.org/wiki/File:Pumpkin_Spice_Latte_for_Halloween.jpg' },
+  'item-edamame': { title: 'Bowl of Edamame', author: 'ShakataGaNai', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:Bowl_of_Edamame.jpg' },
+  'item-maki': { title: 'Vegetarian maki sushi - Sushiko (2649806884)', author: 'Alpha from Melbourne, Australia', license: 'CC BY-SA 2.0', page: 'https://commons.wikimedia.org/wiki/File:Vegetarian_maki_sushi_-_Sushiko_(2649806884).jpg' },
+  'item-sashimi': { title: 'Sashimi plate - Massachusetts', author: 'Daderot', license: 'CC0', page: 'https://commons.wikimedia.org/wiki/File:Sashimi_plate_-_Massachusetts.jpg' },
+  'item-espresso': { title: 'Double espresso (2259728230)', author: 'Ruth Hartnup from Vancouver, Canada', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Double_espresso_(2259728230).jpg' },
+};

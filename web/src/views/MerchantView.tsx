@@ -5,6 +5,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Select } from 'radix-ui';
 import { ArrowLeft, Check, ChevronDown, Coffee, Croissant, CupSoda, EggFried, Fish, MapPin, Plus, Salad, Sandwich, Search, UserRound, UtensilsCrossed } from 'lucide-react';
 import { menuPhoto } from '@/data/menu-photos';
+import { photoCredits } from '@/data/photo-credits';
+import { Photo, hasPhoto } from '@/components/ui/photo';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -606,7 +608,7 @@ function MenuSection({ menu }: { menu: MenuEntry[] }) {
           return (
             <li key={item.sku} className="overflow-hidden rounded-lg bg-paper ring-1 ring-rule ring-inset">
               <div className="flex aspect-[4/3] items-center justify-center bg-mist">
-                {photo ? <img src={photo} alt="" className="size-full object-cover" loading="lazy" />
+                {photo && hasPhoto(photo) ? <Photo id={photo} alt="" className="size-full" />
                   : <Icon className="size-8 text-fog" strokeWidth={1.5} aria-hidden />}
               </div>
               <div className="px-3 py-2.5">
@@ -619,6 +621,23 @@ function MenuSection({ menu }: { menu: MenuEntry[] }) {
             </li>
           );
         })}
+      </ul>
+      <PhotoCredits keys={[...new Set(shown.map(menuPhoto).filter((k): k is string => Boolean(k && hasPhoto(k))))]} />
+    </details>
+  );
+}
+
+// The licences ask for credit: a quiet, expandable line under the photos that are on screen.
+function PhotoCredits({ keys }: { keys: string[] }) {
+  const credits = keys.map((k) => photoCredits[k]).filter(Boolean);
+  if (!credits.length) return null;
+  return (
+    <details className="mt-3 text-[11.5px] text-slate">
+      <summary className="cursor-pointer list-none hover:text-ink">Photos from Wikimedia Commons · credits</summary>
+      <ul className="mt-1.5 space-y-0.5">
+        {credits.map((c) => (
+          <li key={c.page}><a href={c.page} target="_blank" rel="noopener noreferrer" className="underline decoration-rule underline-offset-2 hover:text-ink">{c.title}</a> by {c.author}, {c.license}</li>
+        ))}
       </ul>
     </details>
   );
