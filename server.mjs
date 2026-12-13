@@ -13,6 +13,10 @@ import { distanceMeters, HttpError, locationLifetime, mile, openStore } from './
 import { createDemoCustomers } from './lib/demo-customers.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
 import { merchantLocations } from './lib/merchant-locations.mjs';
+import { cleanText, computeAnalytics, finalizeRecommendations, MILE_M, openInsights, ordersCsv, recommendationInput, seedDemoOrders, transactions as transactionRecord } from './lib/insights.mjs';
+import { addCompetitor, discoverCompetitors, importScrape, listCompetitors, refreshCompetitors, removeCompetitor, seedDemoCompetitors, setMatch } from './lib/competitors.mjs';
+import { scrapeList } from './lib/scrape-list.mjs';
+import { askForRecommendations, llmConfig } from './lib/llm.mjs';
 
 const cafeLocation = merchantLocations['11th-street-cafe'];
 function priceDemoMenu(location, items) {
@@ -78,6 +82,8 @@ export function readConfig(env) {
   const common = {
     mode, origin, database: env.PULSE_DB_PATH ?? (mode === 'demo' ? 'data/11th-street-cafe.sqlite' : 'data/pulse.sqlite'),
     memberEnabled: mode === 'staging' || env.BILT_MEMBER_ENABLED === '1',
+    llm: llmConfig(env),
+    stringKey: env.STRING_API_KEY?.trim() || null,
   };
   if (mode === 'demo') return { ...common, product: demoMenu[0], menu: demoMenu, merchantLocation: cafeLocation, merchantCode: null };
   const config = {
@@ -124,16 +130,16 @@ function json(response, status, data) {
   response.end(JSON.stringify(data));
 }
 
-async function readBody(request) {
+async function readBody(request, limit = 8192) {
   if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
     throw new HttpError(415, 'Send a JSON request.');
   }
-  if (Number(request.headers['content-length']) > 8192) throw new HttpError(413, 'Request is too large.');
+  if (Number(request.headers['content-length']) > limit) throw new HttpError(413, 'Request is too large.');
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 8192) throw new HttpError(413, 'Request is too large.');
+    if (size > limit) throw new HttpError(413, 'Request is too large.');
     chunks.push(chunk);
   }
   try {
@@ -180,6 +186,8 @@ export function createPulseServer(config, services = {}) {
     ['/api/merchants/bilt-hq-local', { fallback: biltHqLocalDirectory, check: services.checkBiltHqLocalMerchants ?? checkBiltHqLocalMerchants }],
     ['/api/merchants/bilt-hq', { fallback: biltHqDirectory, check: services.checkBiltHqMerchants ?? checkBiltHqMerchants }],
   ]);
+  const outbound = services.fetch ?? fetch;
+  const insightsCacheMs = 10 * 60_000;
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
   function openWorkspace(location, product, menu, database) {
     return {
@@ -187,7 +195,72 @@ export function createPulseServer(config, services = {}) {
       location: location ? { gpsSource: 'Café website', ...location } : null,
       demoCustomers: mode === 'demo' ? createDemoCustomers(location ?? product) : [],
       store: openStore(database, product, mode, Date.now, menu),
+      ...openWorkspaceInsights(location, menu ?? [product], database),
     };
+  }
+  function openWorkspaceInsights(location, menu, database) {
+    const db = openInsights(database === ':memory:' ? ':memory:' : `${database}.insights.sqlite`);
+    if (mode === 'demo' && !services.skipDemoOrders) {
+      seedDemoOrders(db, menu, { seed: location?.id ?? 'staging', profile: location?.id === 'catch-nyc' ? 'dinner' : 'cafe' });
+      // Placeholder competitors until a real String area search or a manual add replaces them.
+      if (location) seedDemoCompetitors(db, menu, location, { seed: location.id });
+    }
+    return { insights: db, insightsCache: null, analyticsRadius: 1.5, profile: location?.id === 'catch-nyc' ? 'dinner' : 'cafe' };
+  }
+  function analyticsRadius(workspace, value) {
+    const radius = Number(value);
+    if (value === undefined || value === null || value === '') return workspace.analyticsRadius;
+    // The owner picks the search range. Up to 2 miles keeps the String search and menu fetches small.
+    if (!Number.isFinite(radius) || radius < 0.1 || radius > 2) throw new HttpError(422, 'Choose a radius between 0.1 and 2 miles.');
+    return radius;
+  }
+  function workspaceAnalytics(workspace, radius = workspace.analyticsRadius) {
+    return computeAnalytics(workspace.insights, workspace.menu ?? [workspace.product], { competitors: true, radiusMeters: radius * MILE_M });
+  }
+  function gpsPoint(input) {
+    if (input.lat === undefined && input.lng === undefined) return null;
+    const lat = Number(input.lat);
+    const lng = Number(input.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      throw new HttpError(422, 'Send lat and lng as numbers.');
+    }
+    return { lat, lng };
+  }
+  function requireMerchant(session) {
+    if (!session?.merchant) throw new HttpError(403, 'Merchant access is required.');
+  }
+  function throttle(session, key, ms, message) {
+    session.throttles ??= {};
+    if ((session.throttles[key] ?? 0) > Date.now() - ms) throw new HttpError(429, message);
+    session.throttles[key] = Date.now();
+  }
+  async function recommendations(workspace, radius) {
+    const analytics = workspaceAnalytics(workspace, radius);
+    const facts = recommendationInput(analytics, radius);
+    const key = JSON.stringify(facts);
+    const cached = workspace.insightsCache;
+    if (cached?.key === key && cached.until > Date.now()) return cached.value;
+    // Discounts come only from the model's analysis. Without a model there are no discounts, just the facts.
+    let value;
+    if (!facts.business.slowWindows.length || !facts.business.items.length) {
+      value = { source: 'none', recommendations: [], note: 'There is not enough order history to find slow hours yet.' };
+    } else if (!config.llm) {
+      value = { source: 'none', recommendations: [], note: 'No model key is set (LLM_API_KEY). Discounts are only suggested by the model.' };
+    } else {
+      try {
+        const picks = finalizeRecommendations(await askForRecommendations(config.llm, facts, outbound), analytics);
+        value = picks.length ? { source: 'model', model: config.llm.model, recommendations: picks }
+          : { source: 'model', model: config.llm.model, recommendations: [], note: 'The model suggested no offers that pass the margin checks.' };
+      } catch (error) {
+        console.error('Insights model call failed:', error.message);
+        value = { source: 'error', recommendations: [], note: error instanceof HttpError ? error.message : 'The model is unavailable. Try again shortly.' };
+      }
+    }
+    // The facts the model analyzed (or would analyze), so the screen can show them either way.
+    value.facts = facts;
+    value.generatedAt = Date.now();
+    workspace.insightsCache = { key, value, until: Date.now() + (value.source === 'model' ? insightsCacheMs : 60_000) };
+    return value;
   }
   const primary = openWorkspace(config.merchantLocation, product, config.menu, config.database);
   const store = primary.store;
@@ -510,9 +583,54 @@ export function createPulseServer(config, services = {}) {
         .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0)).slice(0, 10) : [];
       return json(response, 200, { transactions });
     }
+    if (request.method === 'GET' && path === '/api/merchant/orders.csv') {
+      requireMerchant(sessionFor(request, response, false));
+      response.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${workspace.id}-orders.csv"` });
+      return response.end(ordersCsv(workspace.insights, workspace.menu ?? [workspace.product]));
+    }
+    if (request.method === 'GET' && path === '/api/merchant/transactions') {
+      requireMerchant(sessionFor(request, response, false));
+      // ?date=YYYY-MM-DD for one business day; without it, the whole record.
+      const date = url.searchParams.get('date');
+      if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(422, 'Use date=YYYY-MM-DD.');
+      const record = transactionRecord(workspace.insights, workspace.menu ?? [workspace.product]);
+      const rows = date ? record.filter((t) => t.local_date === date) : record;
+      return json(response, 200, { merchant: workspace.product.merchant, count: rows.length, transactions: rows });
+    }
+    if (request.method === 'GET' && path === '/api/merchant/scrape-list') {
+      requireMerchant(sessionFor(request, response, false));
+      const center = workspace.location ?? workspace.product;
+      return json(response, 200, {
+        center: { lat: center.lat, lng: center.lng, address: workspace.location?.address ?? null },
+        radiusMiles: workspace.analyticsRadius,
+        rowFormat: { store_name: 'string', store_id: 'string', store_address: 'string', item_name: 'string', price: 'dollars', search: 'one of items[].search', source: 'grubhub, doordash, ...' },
+        items: scrapeList(workspace.menu ?? [workspace.product]),
+      });
+    }
+    if (request.method === 'GET' && path === '/api/merchant/analytics') {
+      const session = sessionFor(request, response, false);
+      requireMerchant(session);
+      const radius = analyticsRadius(workspace, url.searchParams.get('radius'));
+      const center = workspace.location ?? workspace.product;
+      return json(response, 200, {
+        merchantId: workspace.id, merchants, merchant: workspace.product.merchant, mode,
+        location: { lat: center.lat, lng: center.lng, address: workspace.location?.address ?? null },
+        radiusMiles: radius,
+        analytics: workspaceAnalytics(workspace, radius),
+        pulse: workspace.store.analytics(),
+        ...listCompetitors(workspace.insights),
+        competitorsSimulated: Boolean(workspace.insights.prepare("SELECT 1 FROM competitors WHERE source = 'simulated' LIMIT 1").get()),
+        stringReady: Boolean(config.stringKey), modelReady: Boolean(config.llm), model: config.llm?.model ?? null,
+      });
+    }
     if (request.method !== 'POST' || !path.startsWith('/api/')) throw new HttpError(404, 'Page not found.');
     if (request.headers.origin !== origin) throw new HttpError(403, 'This request must come from Bilt Pulse.');
-    const input = await readBody(request);
+    // Scrape imports carry up to a few thousand rows. Every other request stays under 8 KB.
+    const input = await readBody(request, path === '/api/merchant/competitors/import' ? 1_000_000 : 8192);
+    if (['/api/claims/demo-complete', '/api/checkout/open', '/api/checkout/status'].includes(path)
+      && (typeof input.id !== 'string' || !input.id || Object.keys(input).length !== 1)) {
+      throw new HttpError(400, 'Send only the reservation ID. Enter test card details on Bilt’s staging checkout page.');
+    }
     const session = sessionFor(request, response);
     let extra = {};
     if (path === '/api/merchant/access') {
@@ -526,6 +644,48 @@ export function createPulseServer(config, services = {}) {
       else if (path.endsWith('/relaunch')) store.publish(input, input.id ?? null, workspace.location);
       else if (path.endsWith('/end')) store.end(input.id);
       else store.deleteOffer(input.id);
+    } else if (path === '/api/merchant/insights') {
+      requireMerchant(session);
+      throttle(session, 'insights', 5000, 'Wait a moment before asking again.');
+      return json(response, 200, await recommendations(workspace, analyticsRadius(workspace, input.radius)));
+    } else if (path.startsWith('/api/merchant/competitors/')) {
+      requireMerchant(session);
+      const action = path.slice('/api/merchant/competitors/'.length);
+      if (action === 'add') addCompetitor(workspace.insights, input);
+      else if (action === 'remove') removeCompetitor(workspace.insights, input.id);
+      else if (action === 'match') setMatch(workspace.insights, input.sku, input.competitorItemId, input.status);
+      else if (action === 'import') {
+        const center = workspace.location ?? workspace.product;
+        const records = Array.isArray(input.records) ? input.records : null;
+        const result = await importScrape(workspace.insights, records, {
+          center, list: scrapeList(workspace.menu ?? [workspace.product]), menu: workspace.menu ?? [workspace.product], fetcher: outbound,
+        });
+        workspace.insightsCache = null;
+        return json(response, 200, { import: result, ...listCompetitors(workspace.insights) });
+      } else if (action === 'discover') {
+        throttle(session, 'discover', 60_000, 'The area was just searched. Try again in a minute.');
+        const radius = analyticsRadius(workspace, input.radius ?? workspace.analyticsRadius);
+        // The business GPS fix can be sent as { lat, lng }. Otherwise the workspace location is the center.
+        const gps = gpsPoint(input);
+        const center = gps ?? workspace.location ?? workspace.product;
+        const near = gps ? `${gps.lat.toFixed(5)},${gps.lng.toFixed(5)}` : workspace.location?.address ?? `${center.lat},${center.lng}`;
+        const kind = cleanText(input.query, 60) || (workspace.profile === 'dinner' ? 'restaurants' : 'coffee shops');
+        const discovery = await discoverCompetitors(workspace.insights, {
+          center, radiusMeters: radius * MILE_M, query: `${kind} near ${near}`, merchantName: workspace.product.merchant,
+          key: config.stringKey, fetcher: outbound,
+        });
+        workspace.analyticsRadius = radius;
+        if (input.fetchMenus !== false && discovery.kept) {
+          await refreshCompetitors(workspace.insights, workspace.menu ?? [workspace.product], config.stringKey, { fetcher: outbound });
+        }
+        workspace.insightsCache = null;
+        return json(response, 200, { radiusMiles: radius, discovery, ...listCompetitors(workspace.insights) });
+      } else if (action === 'refresh') {
+        throttle(session, 'competitors', 30_000, 'Competitor menus were just fetched. Try again in 30 seconds.');
+        await refreshCompetitors(workspace.insights, workspace.menu ?? [workspace.product], config.stringKey, { fetcher: outbound });
+      } else throw new HttpError(404, 'This action is unavailable.');
+      workspace.insightsCache = null;
+      return json(response, 200, listCompetitors(workspace.insights));
     } else if (path === '/api/merchant/reset-demo' && mode === 'demo') {
       if (config.merchantCode && !session.merchant) throw new HttpError(403, 'Merchant access is required.');
       if (input.resetVersion !== demoResetVersion) throw new HttpError(409, 'The demo has changed. Try again.');
@@ -639,7 +799,10 @@ export function createPulseServer(config, services = {}) {
   });
   server.once('close', () => {
     clearInterval(cleanup);
-    for (const workspace of workspaces.values()) workspace.store.close();
+    for (const workspace of workspaces.values()) {
+      workspace.store.close();
+      workspace.insights.close();
+    }
   });
   return server;
 }

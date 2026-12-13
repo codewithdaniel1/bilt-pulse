@@ -86,6 +86,29 @@ test('directory keeps verified nearby pins, identifies their sources, and drops 
   assert.equal(directory.merchants.find((merchant) => merchant.id === 'catch-nyc').source, 'public');
 });
 
+test('dining rewards expose the restaurant bonus separately from card and combined earn rates', () => {
+  const [merchant, conditional, cardOnly] = readDirectoryListings(makePayload(
+    { name: 'With restaurant bonus', merchant_catalog_id: 'one', offers: {
+      total_value: '4X',
+      components: [
+        { value: '1X', value_type: 'EARN_POINTS', text: 'Earn 1X Bilt Points', earned_with: 'with any linked card', benefit_disclaimer: 'Eligible linked card required.' },
+        { value: '3X', value_type: 'EARN_POINTS', text: 'Earn 3X Bilt Points', is_member_card_rate: true },
+      ],
+    } },
+    { name: 'With variable offer', merchant_catalog_id: 'two', offers: [
+      { value: '3X', value_type: 'EARN_POINTS', text: 'Earn up to 3X Bilt Points', is_member_card_rate: false },
+    ] },
+    { name: 'Card rate only', merchant_catalog_id: 'three', offers: {
+      total_value: '3X', components: [{ value: '3X', value_type: 'EARN_POINTS', is_member_card_rate: true }],
+    } },
+  ));
+  assert.equal(merchant.diningRewards.multiplier, 1);
+  assert.equal(merchant.diningRewards.bonuses.length, 1);
+  assert.equal(merchant.diningRewards.bonuses[0].disclaimer, 'Eligible linked card required.');
+  assert.equal(conditional.diningRewards.multiplier, null);
+  assert.equal(cardOnly.diningRewards, null);
+});
+
 test('area discovery combines restaurant, café and bakery queries and caps merged live listings at 150', async () => {
   const centers = [];
   const queries = new Set();
@@ -117,7 +140,7 @@ test('area discovery combines restaurant, café and bakery queries and caps merg
   assert.ok(live.every((merchant) => merchant.distanceMeters <= chelseaMarket.radiusMeters));
   assert.deepEqual(result.coverage, {
     searchedAreas: 7, plannedAreas: 7, searchedQueries: 13, plannedQueries: 13, listingLimit: 150,
-    liveListings: 150, moreAvailable: true, rateLimited: false,
+    liveListings: 150, withDiningMultiplier: 0, moreAvailable: true, rateLimited: false,
   });
 });
 
@@ -208,7 +231,10 @@ test('the local HQ directory retains Bilt merchants beyond Chelsea Market and en
           return makePayload({ name: 'Local fitness studio', merchant_catalog_id: 'fitness', coordinates: coordinatesAt(1.2) });
         }
         return makePayload(
-          { name: 'At the edge', merchant_catalog_id: 'edge', coordinates: coordinatesAt(1.4995) },
+          {
+            name: 'At the edge', merchant_catalog_id: 'edge', category: 'DINING', coordinates: coordinatesAt(1.4995),
+            offers: [{ value: '3X', value_type: 'EARN_POINTS', earned_with: 'with any linked card' }],
+          },
           { name: 'Outside the circle', merchant_catalog_id: 'outside', coordinates: coordinatesAt(1.5005) },
           { name: 'Across the Hudson', merchant_catalog_id: 'hoboken', coordinates: { lat: 40.7373, lng: -74.0303 } },
         );
@@ -226,6 +252,8 @@ test('the local HQ directory retains Bilt merchants beyond Chelsea Market and en
   assert.deepEqual(live.map(({ id }) => id), ['bilt:fitness', 'bilt:edge']);
   assert.ok(live.every(({ distanceMeters }) => distanceMeters > chelseaMarket.radiusMeters));
   assert.equal(result.coverage.liveListings, 2);
+  assert.equal(result.coverage.withDiningMultiplier, 1);
+  assert.equal(live.find(({ id }) => id === 'bilt:edge').diningRewards.multiplier, 3);
 });
 
 test('Census fallback requires the merchant street and New York or New Jersey locality to match', () => {

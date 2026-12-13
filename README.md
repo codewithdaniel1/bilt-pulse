@@ -11,33 +11,41 @@ npm install
 BILT_MEMBER_ENABLED=1 npm start
 ```
 
-Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Open **Nearby offers** in a second window. The customer starts at a simulated location at Bilt HQ, 837 Washington Street. Launch the offer, reserve it and complete the demo checkout. Choose **Buy again** while the offer is live, in range, and has stock. Each purchase has its own receipt. [Bilt HQ announcement](https://esd.ny.gov/esd-media-center/press-releases/governor-hochul-announces-fintech-leader-bilt-expand-new-manhattan)
+Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Select **Customer** from the top navigation or use **Open customer view** to keep both views open for the demo. On phones, **View map** jumps to the map. The customer starts at a simulated location at Bilt HQ, 837 Washington Street. Launch the offer, reserve it and complete the demo checkout. Choose **Buy again** while the offer is live, in range, and has stock. Each purchase has its own receipt. [Bilt HQ announcement](https://esd.ny.gov/esd-media-center/press-releases/governor-hochul-announces-fintech-leader-bilt-expand-new-manhattan)
 
 The demo menu and prices are a snapshot of the café’s public ordering page. Optional add-ons are outside the demo checkout. Inventory and cost assumptions are simulated. The café workspace uses `data/11th-street-cafe.sqlite` by default. [Official café site](https://www.11thstcafe.com/) · [Online menu](https://www.11thstcafe.com/store/20529)
 
-Use the workspace switch in the sidebar to open **11th Street Cafe**, **Catch NYC**, or **Customer**. Each merchant has its own offers, analytics, and demo reset. Customer opens the selected merchant’s nearby offers and keeps the browser’s checkout history across both merchants. Catch NYC is in the Meatpacking District near Chelsea Market. Its demo menu uses three items from its published dinner menu. [Catch NYC address and menu](https://www.catchrestaurants.com/location/catch-nyc/) · [Bilt partnership announcement](https://newsroom.biltrewards.com/CatchHospitalityGroup-neighborhoodOS)
+Use the sidebar to switch between **11th Street Cafe**, **Kobrick Coffee Co.**, **Catch NYC**, and **Customer**. Each merchant has its own offers and analytics. Customer opens the selected merchant’s nearby offers and keeps the browser’s checkout history across merchants.
+
+Kobrick Coffee Co. is at 24 Ninth Avenue, near Chelsea Market. Its demo menu samples six items from the café’s online ordering menu. Catch NYC’s demo menu samples three items from its published dinner menu. [Kobrick café](https://www.kobricks.com/Cafe.aspx) · [Kobrick ordering menu](https://order.online/en-US/store/28106611) · [Catch NYC address and menu](https://www.catchrestaurants.com/location/catch-nyc/)
 
 The merchant dashboard shows the café’s GPS coordinates and a link to its map listing. Offer discovery uses the same location from `lib/merchant-locations.mjs`. [11th Street Cafe on Google Maps](https://maps.app.goo.gl/3JCMQdJPCcDHvhZv8)
 
-**Nearby customers** counts simulated GPS locations within the selected offer radius using their distance from the café. Expand **View simulated GPS locations** to see each demo customer’s latitude, longitude, and distance. The panel uses synthetic locations only.
+**Nearby customers** counts simulated GPS locations within the selected offer radius using their distance from the café. Expand **View simulated GPS locations** to see each demo customer’s latitude, longitude, and distance. The demo places those points on mapped streets inside the Manhattan shoreline. [NYC Planning borough boundaries](https://data.cityofnewyork.us/City-Government/Borough-Boundaries/gthc-hcne/data)
 
 **Offer analytics** summarizes live offers, active reservations, completed checkouts, and order subtotals across the workspace. Top items are ranked by completed checkouts. Demo sales are simulated, and staging totals are limited to verified test checkouts.
 
 After checkout, **Transactions** shows the recent completed Pulse orders for that browser session. Each entry lists the item, merchant, amount and checkout mode. New orders include the time Pulse recorded completion.
 
-Use **New offer** while another offer is live. **Active offers** lists the current launches with their prices, remaining quantities, and radii. Choose **Manage** on a launch to edit, relaunch, end, or delete it. Customers can choose among eligible nearby offers and hold one reservation at a time per merchant workspace. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
+Use **New offer** while another offer is live. **Active offers** lists the current launches with their prices, remaining quantities, and radii. Choose **Manage** on a launch to edit, relaunch, end, or delete it. The customer’s **Live offers** list shows all active launches from the selected merchant, including offers outside the discovery radius. Customers can reserve eligible nearby offers and hold one reservation at a time per merchant workspace. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
 
-Choose **Reset demo** below the merchant profile to clear local demo offers, reservations, and transactions and restore the sample inventory for another rehearsal.
+Choose **Reset demo** in the sidebar from any demo view. After confirmation, Pulse clears local offers, reservations, and transactions for every merchant and restores sample inventory and default discovery.
 
-**Use my location** uses foreground browser geolocation. The simulated shop is in New York City. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
+Open **Location** above the customer map to switch between simulated locations, turn discovery off, or use foreground browser geolocation. A fresh, sufficiently accurate fix must be within both the merchant and customer radii. The server holds only the latest location in memory and clears it after five minutes or when discovery is turned off. The demo completion simulates checkout without any payment.
 
-The hackathon app runs on localhost using Node, SQLite, and the React frontend built into `public/`. SQLite persists offers, reservations, and checkout idempotency keys. Bilt tokens stay in the server session. To run an offline rehearsal, use `npm start`. To use a fresh inventory batch, run `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
+The hackathon app runs on localhost using Node, SQLite, and the frontend in `public/`. SQLite persists offers, reservations, and checkout idempotency keys. Bilt tokens stay in the server session. To run an offline rehearsal, use `npm start`. To use a fresh inventory batch, run `PULSE_DB_PATH=data/rehearsal-2.sqlite npm start`.
 
-### Frontend
+### Map prototype
 
-The frontend is React, Vite, Tailwind CSS 4 and Three.js, in `web/`. `npm run build` compiles it into `public/` (`index.html`, `app.js`, `style.css`), the files `server.mjs` serves; the built files are committed so `npm start` works without a build. Run `npm run dev` beside `npm start` for hot reload at http://localhost:5173 (it proxies `/api` to the server).
+Both views include David’s interactive neighborhood map. The merchant map shows simulated customer markers within the offer radius, plus traffic and walk-time layers. The customer map can switch between the 1.5-mile and five-mile Bilt HQ directories. It shows searchable Bilt merchant pins, groups nearby results in the five-mile view, and can draw a modeled walking route from Bilt HQ in the local view.
 
-The map uses building tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`. The UI typeface is Schibsted Grotesk (OFL); it ships at `/fonts/geist.woff2` because that is the font path `server.mjs` serves. Place photos are openly licensed images from Wikimedia Commons (CC0, public domain, CC BY and CC BY-SA), converted to small grayscale WebP files in `web/src/assets/photos/`. Each store panel's Info tab credits its photo, and the full list is in `web/src/data/photo-credits.ts`. They are bundled into `app.js` and drawn on a canvas, because the server's content policy only allows images from its own origin.
+Drag the customer map circle or use the distance slider to filter Bilt pins and set the customer’s offer discovery distance. On the merchant map, drag the circle or choose a preset while drafting or editing an offer. The radius settles on ¼, ½, or 1 mile and updates the offer form.
+
+Run `npm run dev` to open the standalone React and Three.js prototype at http://localhost:5173. `npm run build` outputs the prototype and the shared map to `web/dist/`. `npm start` builds the map before serving the integrated app.
+
+The map uses building and street tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`). Both write to `web/src/data/city/`.
+
+The five-mile overview uses clipped land outlines. [Natural Earth land dataset](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/)
 
 ### Working with collaborators
 
@@ -45,22 +53,38 @@ Create a feature branch for each change and merge through a pull request.
 
 Each collaborator signs in with their own Bilt account on their own localhost instance. Keep credentials in your local `.env` and commit only the blank `.env.example` template. Keep local databases, private keys, logs and real account exports out of commits, issues and screenshots. Review changes to dependencies and server code before running a collaborator’s branch with live credentials.
 
+## Merchant analytics
+
+The backend computes sales, profit, slow hours and item performance, finds nearby competitors with String, compares their menu prices, and suggests discounts for slow hours. See [docs/merchant-analytics-api.md](docs/merchant-analytics-api.md) for every route and field.
+
+- **Order data.** The local demo seeds a fixed two-month transaction record (Oct 14 to Dec 12, 2026) per workspace into `<database>.insights.sqlite`: receipt number, time, channel, payment method, Bilt member flag, line items, tax, tip and total. It is a coffee shop with labor and fixed costs, so it reports net profit, and it has slow stretches on Mondays 7am to 9am, Thursdays 1pm to 3pm and Saturdays 3pm to 5pm. Responses flag it with `simulated: true`. Until a real area search runs, five invented competitors stand in (`competitorsSimulated: true`). Read it with `GET /api/merchant/transactions` or export it with `GET /api/merchant/orders.csv`.
+- **Area competitors.** `POST /api/merchant/competitors/discover` searches String places around the business, keeps businesses with their own website inside the radius the owner picks (0.1 to 2 miles), centered on the business GPS fix when the request sends `lat` and `lng`, and fetches their menus through String. Only item names and prices are stored.
+- **Scraped prices.** `GET /api/merchant/scrape-list` gives the items and search terms to scrape. `POST /api/merchant/competitors/import` takes the scraped rows as JSON.
+- **Suggestions.** `POST /api/merchant/insights` sends computed numbers and your own menu names to the model, which picks up to three offers and explains them. Competitor names and page text never reach the model. Every pick is checked against the item's maximum discount and minimum contribution, and comes with the weekly break-even.
+- **Keys.** Set `STRING_API_KEY` and the `LLM_*` values in `.env` (see `.env.example`). Discounts are only suggested by the model; without a model key the insights route returns the analyzed facts and no discounts.
+
 ## Bilt staging
+
+### Merchant directory API
+
+The customer map uses `GET /api/merchants/bilt-hq-local` for 1.5 miles and `GET /api/merchants/bilt-hq` for five miles. The original 800-meter Chelsea Market directory is available at `GET /api/merchants/chelsea-market`. These endpoints load Bilt listings with a signed-in session. See the [merchant directory API handoff](docs/merchant-directory-api.md) for local setup, a frontend fetch example, response fields, and status handling.
 
 ### Verify Member MCP on its own
 
-Run `BILT_MEMBER_ENABLED=1 npm start` and open [Nearby offers](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. The customer view loads your Bilt Points balance from Member MCP and has a **Refresh points** button. Click **Find my Bilt benefits** to see dining benefits from the live `get_offers` result alongside the local offer. Pulse highlights any benefit text that names that merchant. Bilt’s benefit terms apply. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard. The demo needs no card details.
+Run `BILT_MEMBER_ENABLED=1 npm start` and open [Customer](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. Pulse automatically loads your Bilt Points balance and dining benefits from Member MCP. **Refresh points** reloads the balance. Pulse highlights benefit text that names the selected merchant. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard.
 
 If you have a Bilt Card, the total credit limit loads automatically alongside your points. It is displayed in whole dollars in your signed-in customer view and clears when you disconnect.
 
-In the signed-in customer view, **Look up merchant on Bilt** calls the read-only `get_restaurant_by_name` tool for the selected merchant. Live lookups returned no matching listings for 11th Street Cafe and Catch NYC, so both demo workspaces use public GPS pins and published menus. If Bilt returns a matching name and street address with a GPS pin within 150 meters of the public location, Pulse uses that pin for new and relaunched offers during the current server run. The merchant dashboard shows the GPS source.
+The customer map loads the local Bilt HQ merchant directory after sign-in. Demo workspaces use published menus, and the merchant dashboard shows each workspace’s GPS source.
 
 ### Verify Checkout and run the integrated flow
 
 1. Copy `.env.example` to `.env` and enter the sponsor staging credential. Run `npm run check:checkout` to check token issuance and session-read access independently of the catalog. The command uses a fresh order ID for its read and creates no checkout session.
 2. Switch to `PULSE_MODE=staging` and fill in the confirmed merchant, item, coordinates and price. Set a private merchant workspace access code.
-3. Launch the supported item. The customer uses location discovery, reserves the offer, connects their own Bilt account, and checks Bilt member offers before opening hosted guest checkout. The member connection uses the exact localhost OAuth callback, PKCE and the documented read-only `get_offers` tool. The app checks the live tool schema before calling it and shows the returned data to the member.
-4. Use a Bilt staging test card from the official quick start and dummy contact details on the hosted page, such as `Demo Customer` and `pulse-demo@example.com`. Pulse sends a generated test customer ID or the sponsor’s configured dummy ID. On return, the app checks the hosted session server-side. The merchant can also check pending sessions from the dashboard. Completion counts update when Bilt reports a completed session with a payment reference and matching offer amount. The browser return is a prompt to check status.
+3. Launch the supported item. The customer uses location discovery, reserves the offer, and connects their own Bilt account. Once member offers load, the customer can open hosted guest checkout. The member connection uses the exact localhost OAuth callback, PKCE and the documented read-only `get_offers` tool.
+4. On Bilt’s hosted staging page, enter the Mastercard ending in `1111` from the official quick start with the dummy name `John Smith` and test ZIP code `10011`. Use a dummy email such as `pulse-demo@example.com` if prompted. Pulse sends a generated test customer ID or the sponsor’s configured dummy ID. On return, the app checks the hosted session server-side. The merchant can also check pending sessions from the dashboard. Completion counts update when Bilt reports a completed session with a payment reference and matching offer amount.
+
+The checkout endpoints take only the reservation ID. Local demo checkout automatically uses the fixed John Smith test card. In `GET /api/customer/transactions`, demo receipts include the dummy cardholder name, brand, last four digits and simulated status. The database stores only the last four digits of the fixed demo card.
 
 The Bilt track calls for live Member MCP and Bilt Checkout. Use the sponsor’s single supported staging merchant and item for the end-to-end guest checkout. The local dummy checkout is a rehearsal path for the same launch, discovery, reservation, and receipt flow.
 
@@ -79,3 +103,9 @@ npm test
 ```
 
 Tests cover proximity, discount constraints, reservation expiry, inventory contention, idempotency, and the documented staging request and status contract using a fixture. The local journey was also checked in Chrome with separate desktop merchant and mobile customer sessions.
+
+### Frontend
+
+The frontend is React, Vite, Tailwind CSS 4 and Three.js, in `web/`. `npm run build` compiles it into `public/` (`index.html`, `app.js`, `style.css`), the files `server.mjs` serves; the built files are committed so `npm start` works without a build. Run `npm run dev` beside `npm start` for hot reload at http://localhost:5173 (it proxies `/api` to the server).
+
+The map uses building tiles from the DAO city model (`npm run import:city`) and NYC DOT pedestrian demand and hourly counter data (`node scripts/import-foot-traffic.mjs`), both in `web/src/data/city/`. Bilt partner rewards (`diningRewards.multiplier` and bonus terms) come from `/api/merchants/bilt-hq-local` once Bilt is connected. Place photos are openly licensed Wikimedia Commons images, credited in `web/src/data/photo-credits.ts`. The UI typeface is Schibsted Grotesk (OFL), served at `/fonts/geist.woff2` because that is the font path `server.mjs` serves.

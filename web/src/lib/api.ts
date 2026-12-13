@@ -108,7 +108,8 @@ export async function act<T = ServerState & Record<string, unknown>>(path: strin
 
 /** Subscribe to workspaces and keep them fresh while the tab is visible. */
 export function useServer(merchants: string[], every = 3000) {
-  const key = merchants.join('|');
+  // JSON keeps [''] (the default workspace) distinct from [] (nothing to load).
+  const key = merchants.length ? JSON.stringify(merchants) : '';
   useEffect(() => {
     if (!key) return;
     const run = () => { if (!document.hidden) merchants.forEach((m) => void refresh(m)); };

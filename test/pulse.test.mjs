@@ -111,9 +111,10 @@ test('transaction history keeps completed orders across offers and isolates cust
   store.completeDemo(first.id, 'buyer');
   const second = store.reserve(store.publish({ ...launch, discount: 0 }), 'buyer', site);
   store.completeDemo(second.id, 'buyer');
+  const paymentMethod = { brand: 'Mastercard', cardholderName: 'John Smith', last4: '1111', simulated: true };
   assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
-    { merchant: product.merchant, item: product.name, amount: 1200, completedAt: startTime + 1000 },
-    { merchant: product.merchant, item: product.name, amount: 900, completedAt: startTime },
+    { merchant: product.merchant, item: product.name, amount: 1200, completedAt: startTime + 1000, paymentMethod },
+    { merchant: product.merchant, item: product.name, amount: 900, completedAt: startTime, paymentMethod },
   ]);
   assert.deepEqual(store.transactions('another-customer'), []);
 });
@@ -254,6 +255,7 @@ test('reset clears demo offers, holds, and transactions and restores inventory w
   try {
     const stagingOffer = staging.publish(launch);
     const stagingClaim = staging.reserve(stagingOffer, 'test-customer', site);
+    assert.throws(() => staging.completeDemo(stagingClaim.id, 'test-customer'), /only available in demo mode/);
     const demoOffer = demo.publish({ ...launch, quantity: 2 });
     const order = demo.reserve(demoOffer, 'buyer', site);
     demo.completeDemo(order.id, 'buyer');
