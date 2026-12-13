@@ -16,7 +16,19 @@ function decode(ring: number[]) {
   return out;
 }
 
+// City data is immutable. Reuse CPU geometry when switching between workspaces;
+// disposing it on unmount still releases the renderer's GPU buffers.
+const tileGeometry = new Map<string, BufferGeometry>();
 export function buildTile(key: string): BufferGeometry {
+  let geometry = tileGeometry.get(key);
+  if (!geometry) {
+    geometry = buildTileGeometry(key);
+    tileGeometry.set(key, geometry);
+  }
+  return geometry;
+}
+
+function buildTileGeometry(key: string): BufferGeometry {
   const b = cityData.tiles[key].b.map((building) => ({ h: building.h, p: building.p.map((polygon) => polygon.map(decode)) }));
   let vertices = 0, indices = 0;
   for (const building of b) for (const polygon of building.p) {

@@ -7,7 +7,7 @@ import { notify } from '@/lib/toast';
 
 export function CustomerApproaches({ routeFor }: { routeFor: (merchantId: string) => [number, number][] | null }) {
   const orders = usePickupOrders();
-  const now = useNow(1000);
+  const now = useNow(15_000, orders.some((order) => isOwnPickup(order) && order.status === 'reserved'));
   const active = orders.filter((order) => isOwnPickup(order) && ['reserved', 'paid'].includes(pickupStatus(order, now)));
   if (!active.length) return null;
   return (
@@ -34,7 +34,7 @@ export function CustomerApproaches({ routeFor }: { routeFor: (merchantId: string
 
 export function ApproachSharing({ orderId, route }: { orderId: string; route: [number, number][] | null }) {
   const order = usePickupOrders().find((item) => item.id === orderId);
-  const now = useNow(5000);
+  const now = useNow(5000, Boolean(order?.location));
   if (!order) return null;
   const sharing = Boolean(order.location);
   return (

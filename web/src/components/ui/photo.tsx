@@ -26,17 +26,26 @@ export function Photo({ id, alt, className }: { id: string; alt: string; classNa
   useEffect(() => {
     if (!hasPhoto(id)) return;
     let alive = true;
-    void decode(id).then((image) => {
-      const el = canvas.current;
-      if (!alive || !el) return;
+    let image: ImageBitmap | null = null;
+    const el = canvas.current;
+    let drawn = false;
+    const draw = () => {
+      if (!alive || !el || !image) return;
       const scale = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(1, Math.round(el.clientWidth * scale)), h = Math.max(1, Math.round(el.clientHeight * scale));
+      // Skip only a same-size redraw of the same photo; a new photo always draws.
+      if (drawn && el.width === w && el.height === h) return;
+      drawn = true;
       el.width = w; el.height = h;
       const ratio = Math.max(w / image.width, h / image.height);
       const dw = image.width * ratio, dh = image.height * ratio;
       el.getContext('2d')?.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
-    });
-    return () => { alive = false; };
+    };
+    void decode(id).then((bitmap) => { image = bitmap; draw(); });
+    // Redraw at the new size when the box grows (e.g. a card expanding), so photos stay sharp.
+    const observer = new ResizeObserver(() => draw());
+    if (el) observer.observe(el);
+    return () => { alive = false; observer.disconnect(); };
   }, [id]);
   if (!hasPhoto(id)) return null;
   return <canvas ref={canvas} role="img" aria-label={alt} className={cn('block bg-mist', className)} />;
