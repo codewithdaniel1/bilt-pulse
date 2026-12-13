@@ -35,7 +35,7 @@ test('a new pickup is visible to the merchant without sharing location', () => {
   }));
   assert.match(html, /Coffee and pastry/);
   assert.match(html, /\$7.50/);
-  assert.match(html, /Location not shared/);
+  assert.match(html, /Approach not started/);
   assert.match(html, /Reserved, awaiting payment/);
 });
 
@@ -80,26 +80,20 @@ test('expired reservations cannot start an approach preview', () => {
   assert.throws(() => orders.previewApproach('expired-order', [[0, 0], [100, 0]]), /no longer available/);
 });
 
-test('GPS starts only on request and stopping clears the watch and location', () => {
+test('preset routes never request device location', () => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-  let callback;
   let starts = 0;
-  let cleared = null;
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { geolocation: {
-    watchPosition(success) { starts++; callback = success; return 42; },
-    clearWatch(id) { cleared = id; },
+    watchPosition() { starts++; throw new Error('Device location must not be requested'); },
+    getCurrentPosition() { starts++; throw new Error('Device location must not be requested'); },
   } } });
   try {
-    add('gps-order');
+    add('preset-order');
+    orders.previewApproach('preset-order', [[0, 0], [100, 0]]);
+    assert.equal(get('preset-order').location.source, 'demo');
     assert.equal(starts, 0);
-    orders.shareApproach('gps-order', (message) => assert.fail(message));
-    assert.equal(starts, 1);
-    callback({ coords: { latitude: 40.74, longitude: -74.005, accuracy: 12 }, timestamp: Date.now() });
-    assert.equal(get('gps-order').location.source, 'gps');
-    assert.equal(get('gps-order').location.accuracy, 12);
-    orders.stopApproach('gps-order');
-    assert.equal(cleared, 42);
-    assert.equal(get('gps-order').location, null);
+    orders.stopApproach('preset-order');
+    assert.equal(get('preset-order').location, null);
   } finally {
     if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor); else delete globalThis.navigator;
   }
@@ -107,12 +101,20 @@ test('GPS starts only on request and stopping clears the watch and location', ()
 
 test('storage events reflect another customer tab and stale locations are rejected', () => {
   const external = { ...get('new-order'), id: 'other-tab-order', clientId: 'another-tab', status: 'paid',
-    location: { lat: 40.74, lng: -74.005, accuracy: 10, updated: Date.now(), source: 'gps' } };
+    location: { lat: 40.74, lng: -74.005, accuracy: 0, updated: Date.now(), source: 'demo' } };
   handlers.get('storage')({ key: 'bilt-pulse:pickup-order:v1:other-tab-order', newValue: JSON.stringify(external) });
   assert.equal(get('other-tab-order').status, 'paid');
   assert.equal(orders.isOwnPickup(get('other-tab-order')), false);
   assert.equal(orders.hasFreshLocation(get('other-tab-order')), true);
   assert.equal(orders.hasFreshLocation(get('other-tab-order'), Date.now() + 60_001), false);
+});
+
+test('previous device-location data is discarded on storage updates', () => {
+  const previous = { ...get('new-order'), id: 'old-location', location: {
+    lat: 40.74, lng: -74.005, accuracy: 10, updated: Date.now(), source: 'gps',
+  } };
+  handlers.get('storage')({ key: 'bilt-pulse:pickup-order:v1:old-location', newValue: JSON.stringify(previous) });
+  assert.equal(get('old-location').location, null);
 });
 
 test('resetting one merchant clears only that merchant’s frontend orders', () => {
@@ -122,4 +124,16 @@ test('resetting one merchant clears only that merchant’s frontend orders', () 
   assert.equal(get('reset-a'), undefined);
   assert.ok(get('reset-b'));
   assert.equal(storage.has('bilt-pulse:pickup-order:v1:reset-a'), false);
+});
+
+
+test('removing a pickup stops tracking and keeps it out of active orders', () => {
+  add('removed-pickup');
+  orders.updatePickupOrder('removed-pickup', { status: 'paid' });
+  orders.previewApproach('removed-pickup', [[0, 0], [50, 50]]);
+  orders.updatePickupOrder('removed-pickup', { status: 'cancelled' });
+  assert.equal(get('removed-pickup').status, 'cancelled');
+  assert.equal(get('removed-pickup').location, null);
+  add('removed-pickup');
+  assert.equal(get('removed-pickup').status, 'cancelled');
 });

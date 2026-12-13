@@ -19,13 +19,13 @@ const server = await createServer({
   plugins: [{
     name: 'expose-ui-flow-checks', enforce: 'pre',
     transform(code, id) {
-      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail };`;
+      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail, carouselIndex };`;
       if (id.endsWith('/src/lib/member.ts')) return `${code}\nexport const getMemberSnapshot = () => state;`;
     },
   }],
 });
 after(() => server.close());
-const { pickupFor, PickupPanel, OfferThumbnail } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+const { pickupFor, PickupPanel, OfferThumbnail, carouselIndex } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
 const store = await server.ssrLoadModule('/src/lib/store.ts');
 const member = await server.ssrLoadModule('/src/lib/member.ts');
 const expires = Date.now() + 1_200_000;
@@ -58,13 +58,16 @@ test('checking pending payment does not report order completion', async () => {
   } finally { globalThis.fetch = previousFetch; }
 });
 
-test('checkout panel asks for payment status instead of claiming pickup', () => {
+test('inline order action checks pending payment without a checkout screen', () => {
   const html = renderToStaticMarkup(createElement(PickupPanel, {
     row, pickup: pickupFor(row, state, []), walk: { seconds: 120, metres: 150 },
     directions: 'https://example.com', onClose() {},
   }));
   assert.match(html, /Check payment status/);
-  assert.match(html, /awaiting payment confirmation/);
+
+
+
+
   assert.doesNotMatch(html, /I’ve picked it up|with your Bilt Card/);
 });
 
@@ -134,4 +137,73 @@ test('failed disconnect keeps the account connected and displays an error', asyn
     assert.equal(member.getMemberSnapshot().error, 'Please retry disconnecting.');
     assert.equal(member.getMemberSnapshot().busy, false);
   } finally { member.syncMember(true, false); globalThis.fetch = previousFetch; }
+});
+
+
+test('radius updates preserve the displayed offer across insertions and reordering', () => {
+  assert.equal(carouselIndex(['a', 'b', 'c'], 'b'), 1);
+  assert.equal(carouselIndex(['new', 'c', 'b', 'a'], 'b'), 2);
+  assert.equal(carouselIndex(['c', 'a'], 'b'), 0);
+  assert.equal(carouselIndex([], 'b'), 0);
+});
+
+
+test('inline order confirmation completes without collecting card details', async () => {
+  const previewState = { ...state, mode: 'demo', claim: { ...state.claim, status: 'held' } };
+  const pickup = pickupFor(row, previewState, []);
+  const html = renderToStaticMarkup(createElement(PickupPanel, {
+    row, pickup, walk: { seconds: 120, metres: 150 }, directions: 'https://example.com', onClose() {},
+  }));
+
+
+
+
+  assert.match(html, /Place order/);
+  assert.doesNotMatch(html, /Card number|Name on card|Security code|Order summary|role="dialog"/);
+  const previousFetch = globalThis.fetch;
+  const posted = [];
+  try {
+    globalThis.fetch = async (url, options) => {
+      if (options?.method === 'POST') posted.push({ url, body: JSON.parse(options.body) });
+      return new Response(JSON.stringify({ ...previewState, claim: { ...previewState.claim, status: 'completed' } }));
+    };
+    assert.equal(await pickup.confirm(), true);
+    assert.deepEqual(posted, [{ url: '/api/claims/demo-complete?merchant=cafe', body: { id: 'claim-1' } }]);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+
+test('workspace and shop switching use history instead of reloading the document', async () => {
+  const { navigate } = await server.ssrLoadModule('/src/lib/navigation.ts');
+  const previousLocation = globalThis.location;
+  const previousHistory = globalThis.history;
+  const navigations = [];
+  const reloads = [];
+  globalThis.location = Object.assign(new URL('http://localhost:45454/?view=merchant&merchant=catch-nyc'), { assign: (url) => reloads.push(url) });
+  globalThis.history = { pushState(_state, _title, url) {
+    navigations.push(url);
+    globalThis.location = Object.assign(new URL(url), { assign: (next) => reloads.push(next) });
+  } };
+  try {
+    navigate('/?view=customer');
+    assert.equal(new URL(navigations[0]).searchParams.get('view'), 'customer');
+    assert.equal(new URL(navigations[0]).searchParams.get('merchant'), 'catch-nyc');
+    navigate('/?view=merchant&merchant=11th-street-cafe');
+    assert.equal(new URL(navigations[1]).searchParams.get('merchant'), '11th-street-cafe');
+    assert.deepEqual(reloads, []);
+    navigate('https://www.bilt.com/');
+    assert.deepEqual(reloads, ['https://www.bilt.com/']);
+  } finally { globalThis.location = previousLocation; globalThis.history = previousHistory; }
+});
+
+
+test('11th Street Cafe remains discoverable when it has no available offer', async () => {
+  const { CustomerShops } = await server.ssrLoadModule('/src/components/CustomerShops.tsx');
+  const html = renderToStaticMarkup(createElement(CustomerShops, {
+    shops: [{ id: '11th-street-cafe', name: '11th Street Cafe', address: '327 W 11th St', lat: 40.7357905, lng: -74.0075879, offers: 0 }],
+    selected: null, onSelect() {}, onClose() {},
+  }));
+  assert.match(html, /11th Street Cafe/);
+  assert.match(html, /No offers right now/);
+  assert.doesNotMatch(html, /Reserve for|% off/);
 });

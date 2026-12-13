@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { fromScene } from '@/lib/geo';
 
-export type Approach = { lat: number; lng: number; accuracy: number; updated: number; source: 'gps' | 'demo' };
+export type Approach = { lat: number; lng: number; accuracy: number; updated: number; source: 'demo' };
 export type PickupOrder = {
   id: string; merchantId: string; merchant: string; item: string; total: number;
   created: number; expires: number; clientId: string; mode: 'demo' | 'staging';
@@ -41,7 +41,7 @@ function parse(text: string | null): PickupOrder | null {
         && typeof fix.lng === 'number' && Number.isFinite(fix.lng) && Math.abs(fix.lng) <= 180
         && typeof fix.accuracy === 'number' && Number.isFinite(fix.accuracy) && fix.accuracy >= 0
         && typeof fix.updated === 'number' && Number.isFinite(fix.updated)
-        && (fix.source === 'gps' || fix.source === 'demo')) {
+        && fix.source === 'demo') {
         location = { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, updated: fix.updated, source: fix.source };
       }
     }
@@ -97,9 +97,9 @@ export const usePickupOrders = () => useSyncExternalStore(
   () => snapshot, () => empty,
 );
 export const getPickupOrders = () => snapshot;
-export function clearPickupOrders(merchantId: string) {
+export function clearPickupOrders(merchantId?: string) {
   for (const order of [...orders.values()]) {
-    if (order.merchantId !== merchantId) continue;
+    if (merchantId && order.merchantId !== merchantId) continue;
     stopApproach(order.id);
     orders.delete(order.id);
     try { localStorage.removeItem(PREFIX + order.id); } catch { /* The local view still resets. */ }
@@ -119,19 +119,6 @@ function begin(id: string) {
   if (!order || !isOwnPickup(order) || !['reserved', 'paid'].includes(pickupStatus(order))) throw new Error('This order is no longer available for location sharing.');
   if (activeId) stopApproach(activeId);
   activeId = id;
-}
-export function shareApproach(id: string, onError: (message: string) => void) {
-  if (!navigator.geolocation) throw new Error('Location sharing is unavailable in this browser.');
-  begin(id);
-  const watch = navigator.geolocation.watchPosition((position) => {
-    if (activeId !== id) return;
-    const order = orders.get(id);
-    if (!order || !['reserved', 'paid'].includes(pickupStatus(order))) { stopApproach(id); return; }
-    updatePickupOrder(id, { location: { lat: position.coords.latitude, lng: position.coords.longitude,
-      accuracy: position.coords.accuracy, updated: position.timestamp, source: 'gps' } });
-  }, (error) => { stopApproach(id); onError(error.code === 1 ? 'Location permission was denied. You can still collect your order.' : 'Could not update your location. Try sharing again.'); },
-  { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
-  stopWatching = () => navigator.geolocation.clearWatch(watch);
 }
 export function previewApproach(id: string, points: [number, number][]) {
   if (points.length < 2) throw new Error('No approach route is available.');

@@ -86,3 +86,58 @@
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
 }
+
+/* Keep action controls consistent across shared and view-specific components. */
+button,
+[role="button"],
+[data-slot="button"],
+summary,
+input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+select,
+textarea {
+  border-radius: 8px;
+}
+
+@media (pointer: coarse) {
+  button, [role="button"], [data-slot="button"], summary {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@keyframes sheet-enter { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes sheet-exit { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes surface-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes surface-exit { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(6px); } }
+@keyframes overlay-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes overlay-exit { from { opacity: 1; } to { opacity: 0; } }
+
+[data-ui-motion="sheet"][data-state="open"] { animation: sheet-enter 260ms var(--ease-out-expo) both; }
+[data-ui-motion="sheet"][data-state="closed"] { animation: sheet-exit 180ms var(--ease-out-expo) both; }
+[data-ui-motion="surface"][data-state="open"] { animation: surface-enter 180ms var(--ease-out-expo) both; }
+[data-ui-motion="surface"][data-state="closed"] { animation: surface-exit 120ms var(--ease-out-expo) both; }
+[data-ui-motion="overlay"][data-state="open"] { animation: overlay-enter 180ms ease-out both; }
+[data-ui-motion="overlay"][data-state="closed"] { animation: overlay-exit 150ms var(--ease-out-expo) both; }
+
+[data-ui-motion="surface"] { transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-select-content-transform-origin, center)); }
+
+
+/* Native scroll timelines keep emphasis off the JavaScript scroll path. */
+.offer-catalogue { scroll-behavior: auto; }
+.offer-catalogue-item { view-timeline: --offer-focus block; }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .offer-catalogue-card {
+      animation: catalogue-focus linear both;
+      animation-timeline: --offer-focus;
+      animation-range: contain 0% contain 100%;
+    }
+  }
+}
+@keyframes catalogue-focus {
+  from { transform: scale(0.96); opacity: 0.82; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* Tab indicators meet the baseline without inheriting action-button rounding. */
+[role="tab"] { border-radius: 0; }

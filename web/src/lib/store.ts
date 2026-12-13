@@ -60,6 +60,10 @@ function commit(next: Partial<Shared>) {
 }
 addEventListener('storage', (event) => { if (event.key === KEY) { state = load(); emit(); } });
 
+export function clearOrderHistory() {
+  commit({ reservations: [], transactions: [], claimedNearby: {} });
+}
+
 export function useWorkspace() {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => state);
 }
