@@ -31,7 +31,7 @@ export function App() {
       <header className="flex h-12 shrink-0 items-center gap-4 border-b border-rule bg-paper px-4 sm:px-5">
         <a href="/" className="flex items-center gap-2 text-ink" aria-label="Bilt Pulse home">
           <Mark />
-          <span className="text-[15px] font-bold tracking-[-0.02em]">Bilt Pulse</span>
+          <span className="text-[15px] font-bold tracking-[-0.02em]">Pulse</span>
         </a>
         <nav aria-label="Workspace" className="flex h-full items-stretch gap-1 sm:ml-4">
           {nav.map(({ id, label, href }) => (
