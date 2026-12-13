@@ -32,64 +32,14 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ```mermaid
 flowchart LR
-  MERCHANT(["Merchant"])
-  CUSTOMER(["Customer"])
+  STRING["<b>String</b><br/>menus, prices and images<br/>merchant onboarding"]
+  PULSE(["<b>Bilt Pulse</b><br/>pricing and discounts<br/>nearby offers"])
+  BILT["<b>Bilt</b><br/>Member MCP sign-in<br/>Checkout SDK"]
+  NETLIFY["<b>Netlify</b><br/>serverless function<br/>CDN"]
 
-  subgraph PRODUCT["Product engineering"]
-    direction TB
-    P1["Merchant dashboard<br/>profitability analytics"]
-    P2["Consumer marketplace<br/>time-sensitive offers"]
-    P3["Promotion lifecycle<br/>margins and discount constraints"]
-  end
-
-  subgraph CORE["Core technology: yield engine"]
-    direction TB
-    C1["Demand forecasting<br/>slow business hours"]
-    C2["Margin-aware<br/>constrained optimization"]
-    C3["Automated discounts<br/>demand, costs, capacity"]
-    C4["Geolocation-based<br/>offer discovery"]
-    C5["Closed-loop feedback<br/>purchase behavior"]
-    C1 --> C2 --> C3 --> C4
-    C5 --> C1
-  end
-
-  subgraph STRING["String"]
-    direction TB
-    S1["Agentic browser automation"] --> S2["Extract menus, names,<br/>prices and images"] --> S3["Structured catalog<br/>merchant onboarding"]
-  end
-
-  subgraph BILT["Bilt"]
-    direction TB
-    B1["Member MCP<br/>OAuth 2.0 + PKCE"] --> B2["Member-aware<br/>personalization"]
-    B3["Checkout SDK<br/>dynamic carts, guest checkout"]
-  end
-
-  subgraph NETLIFY["Netlify"]
-    direction TB
-    N1["Serverless Function<br/>runs the backend"]
-    N2["CDN<br/>static app and assets"]
-  end
-
-  subgraph PLANNED["Planned on Netlify"]
-    direction TB
-    F1["Scheduled Functions<br/>periodic optimization"]
-    F2["Background Functions<br/>async processing"]
-    F3["Edge Functions<br/>location-aware personalization"]
-    F4["Image CDN<br/>product imagery"]
-  end
-
-  MERCHANT --> P1 & P3
-  CUSTOMER --> P2
-  S3 --> P1
-  P3 --> C2
-  C4 --> P2
-  B2 --> C4
-  P2 --> B3
-  B3 -- "purchases" --> C5
-  NETLIFY -. "hosts" .-> PRODUCT & CORE
-  PLANNED -.- NETLIFY
-
-  style PLANNED stroke-dasharray: 5 5
+  STRING -- "catalog" --> PULSE
+  PULSE <-- "members and payments" --> BILT
+  NETLIFY -. "hosts" .-> PULSE
 ```
 
 ### System diagram
