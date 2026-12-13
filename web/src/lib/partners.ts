@@ -8,11 +8,19 @@ export type Partner = {
   /** Restaurant bonus rate when Bilt gives one clear, single rate (e.g. 3 for 3x). */
   multiplier: number | null; bonuses: Bonus[];
 };
-export type DirectoryMerchant = Partner & { id: string; lat: number; lng: number; source: 'bilt_mcp' | 'public' };
+export type DirectoryMerchant = Partner & { id: string; lat: number; lng: number; source: 'bilt_mcp' | 'public';
+  cuisine: string | null; category: string | null; priceRange: string | null; description: string | null; rating: number | null;
+  website: string | null };
 type Directory = { biltStatus?: string; merchants?: Record<string, unknown>[] };
 
 const norm = (name: string) => name.toLowerCase().normalize('NFKD').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const webLink = (v: unknown) => {
+  try {
+    const url = new URL(str(v) ?? '');
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : null;
+  } catch { return null; }
+};
 
 function rewardsOf(m: Record<string, unknown>) {
   const r = m.diningRewards as { multiplier?: unknown; bonuses?: unknown[] } | null | undefined;
@@ -48,6 +56,9 @@ export function usePartners(enabled: boolean, memberRevision: string | number | 
             id: m.id, lat: loc.lat, lng: loc.lng, source: m.source,
             name: m.name, diningPartner: m.source === 'bilt_mcp' && (m.diningPartner === true || rewards.bonuses.length > 0), ...rewards,
             distanceMeters: typeof m.distanceMeters === 'number' ? m.distanceMeters : null, address: str(m.address),
+            cuisine: str(m.cuisine), category: str(m.category), priceRange: str(m.priceRange), description: str(m.description),
+            rating: typeof m.rating === 'number' && m.rating > 0 && m.rating <= 5 ? m.rating : null,
+            website: webLink(m.website ?? m.mapUrl),
           });
         }
         if (!controller.signal.aborted) setResult({ key, merchants, status: data.biltStatus ?? 'unavailable' });

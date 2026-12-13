@@ -4,7 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { clearPickupOrders, updatePickupOrder } from '@/lib/orders';
 
 export type ServerOffer = {
-  id: string; merchant: string; name: string; sku: string; trigger: string; discount: number;
+  id: string; merchant: string; name: string; sku: string; category?: string; trigger: string; discount: number;
   price: number; original: number; quantity: number; available: number; held?: number; completed?: number;
   radius: number; expires: number; status: 'live' | 'ended' | 'expired' | 'sold_out';
   minutes?: number;

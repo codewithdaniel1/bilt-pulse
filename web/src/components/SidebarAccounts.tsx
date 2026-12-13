@@ -11,7 +11,7 @@ export function SidebarAccounts({ view, enabled, connected, onSettings }: {
   const member = useMember();
   const { accounts, setAccounts } = useCustomerAccounts();
   useEffect(() => { syncMember(enabled, connected); }, [enabled, connected]);
-  const signedIn = enabled ? member.connected : accounts.member;
+  const signedIn = enabled ? member.connected : view === 'merchant' && accounts.member;
   const itemClass = 'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-[13px] text-ink outline-none data-[highlighted]:bg-mist data-[disabled]:opacity-50';
   return <footer className="z-20 mt-auto shrink-0 border-t border-rule bg-paper p-3">
     <div className="flex items-stretch gap-2">
@@ -31,10 +31,10 @@ export function SidebarAccounts({ view, enabled, connected, onSettings }: {
             </a>
           </DropdownMenu.Item>)}
           <DropdownMenu.Separator className="my-1 h-px bg-rule" />
-          <DropdownMenu.Item disabled={member.busy} className={itemClass} onSelect={() => {
+          <DropdownMenu.Item disabled={member.busy || (!enabled && view === 'customer')} className={itemClass} onSelect={() => {
             if (enabled) void (signedIn ? disconnect() : connect());
             else setAccounts(signedIn ? { member: false, card: false } : { member: true, card: false });
-          }}>{signedIn ? <LogOut className="size-4" /> : <LogIn className="size-4" />}{signedIn ? 'Log out' : 'Sign in'}</DropdownMenu.Item>
+          }}>{signedIn ? <LogOut className="size-4" /> : <LogIn className="size-4" />}{!enabled && view === 'customer' ? 'Bilt sign-in unavailable' : signedIn ? 'Log out' : 'Sign in'}</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

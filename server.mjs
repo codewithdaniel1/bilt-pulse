@@ -159,7 +159,7 @@ function safeOffer(offer, merchant = false) {
     delete details.completed;
     delete details.held;
   }
-  return { ...details, merchant: product.merchant, name: product.name, sku: product.sku };
+  return { ...details, merchant: product.merchant, name: product.name, sku: product.sku, category: product.category };
 }
 
 function safeClaim(claim) {
