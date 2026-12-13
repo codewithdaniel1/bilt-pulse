@@ -24,7 +24,7 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
       <sub>Engineer</sub>
     </td>
     <td width="25%" align="center">
-      <a href="https://www.linkedin.com/in/d-p-/"><img src="https://avatars.githubusercontent.com/u/55808718?v=4&amp;s=200" alt="" width="100" /><br /><strong>Daniel Peng</strong></a><br />
+      <a href="https://www.linkedin.com/in/d-p-/"><img src="docs/images/daniel-peng.png" alt="" width="100" /><br /><strong>Daniel Peng</strong></a><br />
       <sub>Engineer</sub>
     </td>
     <td width="25%" align="center">
