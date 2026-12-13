@@ -1,7 +1,6 @@
-import { useEffect } from 'react';
 import { DropdownMenu } from 'radix-ui';
 import { Check, ChevronUp, LogIn, LogOut, Settings2, Store, UserRound } from 'lucide-react';
-import { connect, disconnect, syncMember, useMember } from '@/lib/member';
+import { connect, disconnect, useMember } from '@/lib/member';
 import { notify } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 
@@ -9,8 +8,7 @@ export function SidebarAccounts({ view, enabled, connected, onSettings }: {
   view: 'customer' | 'merchant'; enabled: boolean; connected: boolean; onSettings?: () => void;
 }) {
   const member = useMember();
-  useEffect(() => { syncMember(enabled, connected); }, [enabled, connected]);
-  const signedIn = member.connected;
+  const signedIn = connected;
   const itemClass = 'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-[13px] text-ink outline-none data-[highlighted]:bg-mist data-[disabled]:opacity-50';
   return <footer className="z-20 mt-auto shrink-0 border-t border-rule bg-paper p-3">
     <div className="flex items-stretch gap-2">

@@ -3,7 +3,7 @@ import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Select } from 'radix-ui';
-import { ArrowLeft, Check, ChevronDown, Coffee, Croissant, CupSoda, EggFried, Fish, MapPin, Plus, Salad, Sandwich, Search, UserRound, UtensilsCrossed } from 'lucide-react';
+import { ArrowLeft, BarChart3, Check, ChevronDown, Coffee, Croissant, CupSoda, EggFried, Fish, MapPin, Plus, Salad, Sandwich, Search, UserRound, UtensilsCrossed } from 'lucide-react';
 import { menuPhoto } from '@/data/menu-photos';
 import { photoCredits } from '@/data/photo-credits';
 import { Photo, hasPhoto } from '@/components/ui/photo';
@@ -16,8 +16,10 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { IncomingOrders } from '@/components/IncomingOrders';
 import { MerchantTransactions } from '@/components/MerchantTransactions';
-import { MerchantBiltPanel } from '@/components/MerchantBiltPanel';
-import { hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
+import { MerchantAnalytics } from '@/components/MerchantAnalytics';
+import { syncMember } from '@/lib/member';
+import { approachLocation, hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
+import { approachAt } from '@/lib/approach';
 import { merchantLocations } from '@/data/locations';
 import { act, refresh, request, useServer, type MenuEntry, type ServerOffer, type ServerState } from '@/lib/api';
 import { MILE, toScene } from '@/lib/geo';
@@ -37,7 +39,7 @@ export const milesLabel = (miles: number) => (Math.abs(miles - 0.25) < 0.005 ? '
 const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 const today = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' : 'weekday');
 const discounted = (price: number, discount: number) => price - Math.round((price * discount) / 100);
-const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 || h === 24 ? 'am' : 'pm'}`;
+const hourLabel = (h: number) => `${Math.floor(h) % 12 || 12}${h % 1 ? ':30' : ''}${h < 12 || h === 24 ? 'am' : 'pm'}`;
 /** The server accepts these offer radii; the map drags freely and settles on the nearest. */
 const RADII = [0.25, 0.5, 1];
 const snap = (miles: number) => RADII.reduce((best, r) => (Math.abs(r - miles) < Math.abs(best - miles) ? r : best), RADII[0]);
@@ -80,6 +82,9 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const merchantId = new URLSearchParams(location.search).get('merchant') ?? '';
   const server = useServer(activeView ? [merchantId] : []);
   const backendState = server.get(merchantId);
+  useEffect(() => {
+    if (activeView && backendState) syncMember(backendState.memberEnabled, backendState.memberConnected, backendState.memberRevision);
+  }, [activeView, backendState?.memberEnabled, backendState?.memberConnected, backendState?.memberRevision]); // eslint-disable-line react-hooks/exhaustive-deps
   const research = useShopResearch(activeView ? backendState?.memberRevision : null);
   const researchedMenu = research.shops.find((shop) => shop.id === backendState?.merchantId)?.menu ?? [];
   const [directory, setDirectory] = useState<DirectoryListing[]>([]);
@@ -101,12 +106,13 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
       logo: listing.logo ?? backendState.merchantLocation.logo,
       mapUrl: listing.mapUrl ?? backendState.merchantLocation.mapUrl },
   } : backendState;
-  const now = useNow(15_000, activeView);
   const pickupOrders = usePickupOrders();
+  const now = useNow(pickupOrders.some((order) => order.journey && !approachAt(order.journey).arrived && ['reserved', 'paid'].includes(pickupStatus(order))) ? 1000 : 15_000, activeView);
   const [focusedPickup, setFocusedPickup] = useState<string | null>(null);
-  const [pickupRoute, setPickupRoute] = useState<[number, number][] | null>(null);
+  const seenPickups = useRef<{ merchant: string; ids: Set<string> }>({ merchant: '', ids: new Set() });
   const merchantMap = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [analyticsOpen, setAnalyticsOpen] = useState(() => new URLSearchParams(location.search).get('panel') === 'analytics');
   const [mapRadius, setMapRadius] = useState(0.5);
   const [previewHour, setPreviewHour] = useState<number | null>(null);
   const [schedules, setSchedules] = useState<Schedule[]>(() => loadSchedules(merchantId));
@@ -157,32 +163,40 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const busyness = intensity(day, nowHour()) / Math.max(...hourly[day]);
   const shopOrders = pickupOrders.filter((order) => order.merchantId === (state?.merchantId ?? merchantId));
   const arrivalLevel = Math.round(intensity(today(), nowHour()) * 20) / 20;
-  const routedArrivals = useMemo(() => shopOrders.filter((order) => ['reserved', 'paid'].includes(pickupStatus(order)) && order.location)
+  const routedArrivals = useMemo(() => shopOrders.filter((order) => ['reserved', 'paid'].includes(pickupStatus(order)) && (order.location || order.journey))
     .map((order) => {
-      const fix = order.location!;
-      const position = toScene(fix.lat, fix.lng);
-      const walk = walkingRoute(position, center, arrivalLevel);
+      const fix = approachLocation(order)!;
+      const position = order.journey?.points[0] ?? toScene(fix.lat, fix.lng);
+      const walk = order.journey ? { points: order.journey.points, seconds: order.journey.durationSeconds, metres: approachAt(order.journey, order.journey.startedAt).metresRemaining }
+        : walkingRoute(position, center, arrivalLevel);
       return { order, position, walk, minutes: walk.metres < 30 ? 0 : Math.ceil(walk.seconds / 60) };
-    }), [shopOrders.map((order) => `${order.id}:${order.status}:${order.location ? `${order.location.lat.toFixed(4)},${order.location.lng.toFixed(4)}` : ''}`).join('|'), state?.merchantId, merchantId, center, arrivalLevel]); // eslint-disable-line react-hooks/exhaustive-deps
+    }), [shopOrders.map((order) => `${order.id}:${order.status}:${order.journey?.startedAt ?? ''}:${order.location ? `${order.location.lat.toFixed(4)},${order.location.lng.toFixed(4)}` : ''}`).join('|'), state?.merchantId, merchantId, center, arrivalLevel]); // eslint-disable-line react-hooks/exhaustive-deps
   const arrivals = routedArrivals.filter(({ order }) => hasFreshLocation(order, now)).map((arrival) => ({
     ...arrival,
-    position: arrival.order.location ? toScene(arrival.order.location.lat, arrival.order.location.lng) : arrival.position,
+    position: (() => { const fix = approachLocation(arrival.order, now); return fix ? toScene(fix.lat, fix.lng) : arrival.position; })(),
+    minutes: arrival.order.journey ? Math.ceil(approachAt(arrival.order.journey, now).secondsRemaining / 60) : arrival.minutes,
   }));
   const eta = new Map(arrivals.map((arrival) => [arrival.order.id, arrival.minutes]));
   const focusPickup = (id: string) => {
     setFocusedPickup(id);
     const arrival = arrivals.find((arrival) => arrival.order.id === id);
-    setPickupRoute(arrival?.walk.points ?? null);
     if (arrival && window.innerWidth < 1024) merchantMap.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   useEffect(() => {
     if (focusedPickup && !shopOrders.some((order) => order.id === focusedPickup && ['reserved', 'paid'].includes(pickupStatus(order)))) {
-      setFocusedPickup(null); setPickupRoute(null);
+      setFocusedPickup(null);
     }
   }, [pickupOrders, focusedPickup, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const merchant = state?.merchantId ?? merchantId;
+    const previous = seenPickups.current.merchant === merchant ? seenPickups.current.ids : new Set<string>();
+    const incoming = shopOrders.find((order) => !previous.has(order.id) && ['reserved', 'paid'].includes(pickupStatus(order, now)));
+    seenPickups.current = { merchant, ids: new Set(shopOrders.map((order) => order.id)) };
+    if (incoming) setFocusedPickup(incoming.id);
+  }, [pickupOrders, state?.merchantId, merchantId]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickupMarkers = arrivals.map(({ order, position, minutes }) => ({
     id: order.id, position, title: `Pickup #${order.id.slice(-6).toUpperCase()}`,
-    detail: `${minutes === 0 ? 'Arriving' : `${minutes} min`}`,
+    detail: `${minutes === 0 ? 'Arrived' : `${minutes} min away`}`,
     active: focusedPickup === order.id,
   }));
   // Your own shop is the centre of the circle (drawn with shopLabel); the rest are labelled pins.
@@ -212,6 +226,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if ((event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (draft) setDraft(null);
+      else if (analyticsOpen) setAnalyticsOpen(false);
       else if (focusedPickup) setFocusedPickup(null);
       else return;
       event.preventDefault();
@@ -224,6 +239,15 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     return <div className="grid h-full place-items-center p-8 text-[14px] text-slate">{server.offline ? 'Bilt Pulse is not responding. Start the server with npm start.' : 'Opening your shop'}</div>;
   }
   if (!state.merchantAccess && state.merchantNeedsCode) return <AccessForm merchantId={merchantId} />;
+  if (analyticsOpen && !draft && state.merchantAccess) return <MerchantAnalytics key={state.merchantId} merchantId={merchantId}
+    merchantName={location_?.name ?? state.merchantId} memberEnabled={state.memberEnabled} memberConnected={state.memberConnected}
+    onBack={() => setAnalyticsOpen(false)}
+    onEditSuggestion={({ sku, discount, window, minutes, radius: suggestedRadius, quantity }) => {
+      const when: When = window.isNow ? { kind: 'now', minutes }
+        : { kind: 'schedule', days: window.days, start: window.start, end: window.start + minutes / 60 };
+      setAnalyticsOpen(false);
+      setDraft({ scope: { kind: 'items', skus: [sku] }, discount, when, radius: suggestedRadius, limit: quantity });
+    }} />;
 
   function startNew() {
     setDraft({ scope: { kind: 'store' }, discount: 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
@@ -253,6 +277,8 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
             <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
               <section className="px-6 pt-6 pb-6">
                 <ShopHeader state={state} />
+                <Button className="mt-3" size="sm" variant="outline" disabled={!state.merchantAccess}
+                  onClick={() => setAnalyticsOpen(true)}><BarChart3 className="size-4" />Sales &amp; insights</Button>
                 <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-[-0.03em]">{busyness > 0.8 ? 'Busy right now' : busyness > 0.5 ? 'Steady right now' : 'Quiet right now'}</h1>
                 <p className="mt-1.5 text-[14.5px] text-graphite">
                   {inside} customers are within {milesLabel(radius)} of your shop. The farthest are about a {reach.edge} minute walk away at {formatHour(hour)}.
@@ -260,8 +286,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 {!groups.length && <Button size="lg" className="mt-5 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>}
               </section>
 
-              <IncomingOrders orders={shopOrders} selected={focusedPickup} onSelect={focusPickup} eta={eta} now={Date.now()} />
-              <MerchantBiltPanel key={state.merchantId} state={state} />
+              <IncomingOrders orders={shopOrders} selected={focusedPickup} onSelect={focusPickup} eta={eta} now={now} />
               {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu} />)}
               {groups.length > 0 && <div className="px-6 pb-6"><Button variant="outline" className="h-11 w-full" onClick={startNew}><Plus className="size-4" />Start another discount</Button></div>}
 
@@ -332,7 +357,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
               const merchant = id.slice(5);
               if (merchant !== state.merchantId) navigate(`/?view=merchant&merchant=${encodeURIComponent(merchant)}`);
             } else focusPickup(id);
-          }} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
+          }} route={arrivals.find(({ order }) => order.id === focusedPickup)?.walk.points ?? null}
           live={groups.length > 0}
         >
           <div className="pointer-events-none absolute top-4 left-4 flex items-center gap-3 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-lift">
@@ -735,11 +760,11 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
                   </div>
                   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <NativeSelect aria-label="From" value={when.start} onChange={(e) => set({ when: { ...when, start: Number(e.target.value) } })}>
-                      {Array.from({ length: 17 }, (_, i) => i + 6).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                      {Array.from({ length: 48 }, (_, i) => i / 2).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
                     </NativeSelect>
                     <span className="text-[13px] text-slate">to</span>
                     <NativeSelect aria-label="Until" value={when.end} onChange={(e) => set({ when: { ...when, end: Number(e.target.value) } })}>
-                      {Array.from({ length: 17 }, (_, i) => i + 7).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                      {Array.from({ length: 48 }, (_, i) => (i + 1) / 2).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
                     </NativeSelect>
                   </div>
                   {when.end <= when.start && <p className="text-[12.5px] font-medium text-ink">Pick an end time after the start.</p>}

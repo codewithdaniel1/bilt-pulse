@@ -34,6 +34,13 @@ export function usePartners(memberRevision: string | null | undefined) {
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   useEffect(() => {
+    if (!memberRevision) {
+      setPartners(new Map());
+      setNeedsConnect(true);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     const controller = new AbortController();
     setLoading(true);
     setError(null);

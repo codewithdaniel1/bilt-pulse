@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createShopResearch, matchingImages, publicReviews } from '../lib/shop-research.mjs';
+import { createShopResearch, matchingImages, publicReviews, researchShopsTogether } from '../lib/shop-research.mjs';
 import { publicAddress } from '../lib/menu-images.mjs';
 
 test('menu photos require an exact item label and a public HTTPS source', () => {
@@ -38,6 +38,53 @@ test('research coalesces public requests, matches photos and never needs member 
   assert.match(a.googleMapsUrl, /query_place_id=ChIJ_test/);
   await service.research(shop);
   assert.equal(requests, 3);
+});
+
+test('research publishes a complete directory in source order after concurrent lookups', async () => {
+  const started = [];
+  const release = new Map();
+  const progress = [];
+  const shops = [0, 1, 2, 3].map((id) => ({ id }));
+  let published = false;
+  const batch = researchShopsTogether(shops, (shop) => new Promise((resolve) => {
+    started.push(shop.id);
+    release.set(shop.id, () => resolve({ id: shop.id }));
+  }), () => true, (count) => progress.push(count)).then((results) => {
+    published = true;
+    return results;
+  });
+  assert.deepEqual(started, [0, 1, 2]);
+  release.get(2)();
+  await new Promise(setImmediate);
+  assert.deepEqual(started, [0, 1, 2, 3]);
+  assert.equal(published, false);
+  release.get(3)();
+  release.get(1)();
+  await new Promise(setImmediate);
+  assert.equal(published, false);
+  release.get(0)();
+  assert.deepEqual(await batch, shops);
+  assert.deepEqual(progress, [1, 2, 3, 4]);
+});
+
+test('public research limits provider calls without serializing every shop', async () => {
+  const release = [];
+  let active = 0;
+  let peak = 0;
+  const service = createShopResearch({ googleKey: 'test', fetcher: () => new Promise((resolve) => {
+    active++;
+    peak = Math.max(peak, active);
+    release.push(() => { active--; resolve(Response.json({ places: [] })); });
+  }) });
+  const jobs = Array.from({ length: 7 }, (_, id) => service.research({ id: String(id), name: `Shop ${id}` }));
+  await new Promise(setImmediate);
+  assert.equal(peak, 6);
+  assert.equal(release.length, 6);
+  release[0]();
+  await new Promise(setImmediate);
+  assert.equal(release.length, 7);
+  for (const done of release.slice(1)) done();
+  assert.equal((await Promise.all(jobs)).length, 7);
 });
 
 test('public review excerpts preserve attribution and reject unsafe links', () => {

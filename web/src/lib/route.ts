@@ -46,6 +46,9 @@ function nearest(g: Graph, x: number, z: number) {
   return best;
 }
 
+const OFF_GRID = 250;
+export const WALK_PACE = FREE_PACE;
+
 export type Walk = { points: [number, number][]; metres: number; seconds: number; crowdSeconds: number; busiest: string | null };
 
 // Every shop from the same origin shares a shortest-path tree. Keep only a few
@@ -82,11 +85,11 @@ export function walkingRoute(from: [number, number], to: [number, number], level
   graph ??= build();
   const g = graph;
   const start = nearest(g, from[0], from[1]), goal = nearest(g, to[0], to[1]);
+  // Off the mapped street grid, snapping to the nearest mapped node would detour through it.
+  const offGrid = Math.hypot(g.xs[start] - from[0], g.zs[start] - from[1]) > OFF_GRID || Math.hypot(g.xs[goal] - to[0], g.zs[goal] - to[1]) > OFF_GRID;
+  if (offGrid) return straightWalk(from, to);
   const { dist, prev } = shortestPaths(g, start, level);
-  if (!Number.isFinite(dist[goal])) {
-    const metres = Math.hypot(to[0] - from[0], to[1] - from[1]) * 1.3;
-    return { points: [from, to], metres, seconds: metres / FREE_PACE, crowdSeconds: 0, busiest: null };
-  }
+  if (!Number.isFinite(dist[goal])) return straightWalk(from, to);
   const nodes: number[] = [];
   for (let v = goal; v !== -1; v = prev[v]) nodes.push(v);
   nodes.reverse();
@@ -105,7 +108,13 @@ export function walkingRoute(from: [number, number], to: [number, number], level
   return { points, metres, seconds, crowdSeconds: seconds - free, busiest: busiest && busiest[1] > 20 ? busiest[0] : null };
 }
 
-class MinHeap {
+/** Street walking is about 1.3x the crow-flies distance in Manhattan's grid. */
+export function straightWalk(from: [number, number], to: [number, number]): Walk {
+  const metres = Math.hypot(to[0] - from[0], to[1] - from[1]) * 1.3;
+  return { points: [from, to], metres, seconds: metres / FREE_PACE, crowdSeconds: 0, busiest: null };
+}
+
+export class MinHeap {
   private keys: number[] = [];
   private values: number[] = [];
   get size() { return this.keys.length; }

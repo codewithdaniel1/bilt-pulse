@@ -1,5 +1,14 @@
 import type { MapMarker } from '@/components/map/CityMap';
 
+/** Keep offers inside the chosen radius while showing the full signed-in Bilt directory. */
+export function customerMapMarkers(markers: MapMarker[], center: [number, number], radiusMetres: number, connected: boolean, directoryRadiusMetres = radiusMetres): MapMarker[] {
+  if (!connected) return [];
+  return uniqueShopMarkers(markers.filter((marker) => {
+    const distance = Math.hypot(marker.position[0] - center[0], marker.position[1] - center[1]);
+    return distance <= (marker.id.startsWith('place:') ? directoryRadiusMetres : radiusMetres);
+  }));
+}
+
 /** Directory entries, workspace pins and offers can describe the same shop. */
 export function uniqueShopMarkers(markers: MapMarker[]): MapMarker[] {
   const shops = new Map<string, MapMarker>();
