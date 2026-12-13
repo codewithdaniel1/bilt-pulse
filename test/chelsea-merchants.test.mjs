@@ -162,13 +162,16 @@ test('NYC GeoSearch pin requires a Manhattan point matching the street and house
   });
 });
 
-test('Bilt HQ searches both sides of the Hudson and filters by the five-mile circle', async () => {
+test('the five-mile HQ directory searches New York and excludes New Jersey listings', async () => {
   const centers = [];
-  const coordinatesAt = (miles) => ({ lat: biltHq.lat + miles * mile / 111_194.9266, lng: biltHq.lng });
+  const metresPerLongitudeDegree = 111_194.9266 * Math.cos(biltHq.lat * Math.PI / 180);
+  const coordinatesAt = (miles) => ({ lat: biltHq.lat, lng: biltHq.lng + miles * mile / metresPerLongitudeDegree });
   const data = makePayload(
     { name: 'Near the edge', merchant_catalog_id: 'inside', coordinates: coordinatesAt(4.99) },
     { name: 'Just beyond the edge', merchant_catalog_id: 'outside', coordinates: coordinatesAt(5.01) },
     { name: 'Across the Hudson', merchant_catalog_id: 'hoboken', address: '94 Washington St, Hoboken, NJ 07030' },
+    { name: 'Coordinates only in New Jersey', merchant_catalog_id: 'nj-pin', coordinates: { lat: 40.7373, lng: -74.0303 } },
+    { name: 'New Jersey address with a mismatched pin', merchant_catalog_id: 'wrong-state', address: '94 Washington St, Hoboken NJ', coordinates: biltHq },
     { name: 'Unknown address', merchant_catalog_id: 'unresolved' },
   );
   const result = await checkBiltHqMerchants({}, {
@@ -178,25 +181,20 @@ test('Bilt HQ searches both sides of the Hudson and filters by the five-mile cir
         return data;
       },
     }),
-    async locate(address) {
-      assert.deepEqual(address, { street: '94 Washington St', city: 'Hoboken', state: 'NJ', zip: '07030' });
-      return { lat: 40.7373, lng: -74.0303, source: 'us_census_geocoder' };
-    },
+    locate: async () => assert.fail('New Jersey addresses should never reach geocoding.'),
   });
   assert.equal(result.area.radiusMeters, 5 * mile);
   assert.deepEqual([result.area.lat, result.area.lng], [biltHq.lat, biltHq.lng]);
   assert.ok(centers.every(({ center }) => distanceMeters(biltHq, center) <= 5 * mile));
-  assert.ok(centers.some(({ center }) => center.lng < -74.07));
+  assert.ok(centers.every(({ center }) => center.lng > -74.025));
   assert.ok(centers.some(({ center }) => center.lng > -73.95));
-  assert.equal(centers.filter(({ query }) => query === 'cafes and coffee shops').length, 7);
   assert.equal(result.biltStatus, 'ok');
-  assert.equal(result.coverage.searchedAreas, 19);
-  assert.equal(result.coverage.searchedQueries, 28);
-  assert.equal(result.coverage.liveListings, 2);
+  assert.equal(result.coverage.searchedAreas, 10);
+  assert.equal(result.coverage.searchedQueries, 16);
+  assert.equal(result.coverage.liveListings, 1);
   assert.equal(result.coverage.unresolvedLocations, 1);
   const listings = result.merchants.filter(({ source }) => source === 'bilt_mcp');
-  assert.deepEqual(listings.map(({ id }) => id), ['bilt:hoboken', 'bilt:inside']);
-  assert.equal(listings[0].location.source, 'us_census_geocoder');
+  assert.deepEqual(listings.map(({ id }) => id), ['bilt:inside']);
 });
 
 test('the local HQ directory retains Bilt merchants beyond Chelsea Market and enforces the 1.5-mile boundary', async () => {
@@ -212,6 +210,7 @@ test('the local HQ directory retains Bilt merchants beyond Chelsea Market and en
         return makePayload(
           { name: 'At the edge', merchant_catalog_id: 'edge', coordinates: coordinatesAt(1.4995) },
           { name: 'Outside the circle', merchant_catalog_id: 'outside', coordinates: coordinatesAt(1.5005) },
+          { name: 'Across the Hudson', merchant_catalog_id: 'hoboken', coordinates: { lat: 40.7373, lng: -74.0303 } },
         );
       },
     }),
@@ -219,8 +218,8 @@ test('the local HQ directory retains Bilt merchants beyond Chelsea Market and en
   });
   assert.equal(result.area.id, 'bilt-hq-local');
   assert.equal(result.area.radiusMeters, 1.5 * mile);
-  assert.equal(result.coverage.searchedAreas, 15);
-  assert.equal(result.coverage.searchedQueries, 28);
+  assert.equal(result.coverage.searchedAreas, 11);
+  assert.equal(result.coverage.searchedQueries, 20);
   assert.ok(searches.some(({ center }) => distanceMeters(biltHq, center) >= mile));
   assert.ok(searches.every(({ center }) => distanceMeters(biltHq, center) < 1.5 * mile));
   const live = result.merchants.filter(({ source }) => source === 'bilt_mcp');
