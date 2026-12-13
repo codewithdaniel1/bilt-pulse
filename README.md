@@ -30,54 +30,67 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ## Architecture
 
-<table>
-<tr>
-<td valign="top" width="33%">
+```mermaid
+flowchart LR
+  MERCHANT(["Merchant"])
+  CUSTOMER(["Customer"])
 
-**Core technology**
-- Algorithmic yield management and dynamic pricing
-- Demand forecasting to identify slow business hours
-- Margin-aware constrained optimization
-- Automated discount generation based on demand, costs and capacity
-- Closed-loop feedback using customer purchasing behavior
-- Geolocation-based offer discovery
+  subgraph PRODUCT["Product engineering"]
+    direction TB
+    P1["Merchant dashboard<br/>profitability analytics"]
+    P2["Consumer marketplace<br/>time-sensitive offers"]
+    P3["Promotion lifecycle<br/>margins and discount constraints"]
+  end
 
-</td>
-<td valign="top" width="33%">
+  subgraph CORE["Core technology: yield engine"]
+    direction TB
+    C1["Demand forecasting<br/>slow business hours"]
+    C2["Margin-aware<br/>constrained optimization"]
+    C3["Automated discounts<br/>demand, costs, capacity"]
+    C4["Geolocation-based<br/>offer discovery"]
+    C5["Closed-loop feedback<br/>purchase behavior"]
+    C1 --> C2 --> C3 --> C4
+    C5 --> C1
+  end
 
-**Bilt**
-- Production Bilt Member MCP integration
-- OAuth 2.0 authentication with PKCE
-- Member-aware offer personalization
-- Bilt Checkout SDK integration
-- Dynamic shopping cart creation and staging guest checkout
+  subgraph STRING["String"]
+    direction TB
+    S1["Agentic browser automation"] --> S2["Extract menus, names,<br/>prices and images"] --> S3["Structured catalog<br/>merchant onboarding"]
+  end
 
-**String**
-- Agentic browser automation
-- Automated merchant onboarding
-- Extraction of menus, product names, prices and images
-- Transformation of unstructured web data into structured product catalogs
+  subgraph BILT["Bilt"]
+    direction TB
+    B1["Member MCP<br/>OAuth 2.0 + PKCE"] --> B2["Member-aware<br/>personalization"]
+    B3["Checkout SDK<br/>dynamic carts, guest checkout"]
+  end
 
-</td>
-<td valign="top" width="33%">
+  subgraph NETLIFY["Netlify"]
+    direction TB
+    N1["Serverless Function<br/>runs the backend"]
+    N2["CDN<br/>static app and assets"]
+  end
 
-**Netlify**
-- Serverless Functions for backend operations
-- Scheduled Functions for periodic optimization
-- Background Functions for asynchronous processing
-- Edge Functions for location-aware personalization
-- Image CDN for product imagery
+  subgraph PLANNED["Planned on Netlify"]
+    direction TB
+    F1["Scheduled Functions<br/>periodic optimization"]
+    F2["Background Functions<br/>async processing"]
+    F3["Edge Functions<br/>location-aware personalization"]
+    F4["Image CDN<br/>product imagery"]
+  end
 
-**Product engineering**
-- Merchant dashboard with profitability analytics
-- Consumer-facing marketplace with time-sensitive offers
-- Automated promotion lifecycle management
-- Configurable merchant margins and discount constraints
-- End-to-end merchant-to-consumer purchasing workflow
+  MERCHANT --> P1 & P3
+  CUSTOMER --> P2
+  S3 --> P1
+  P3 --> C2
+  C4 --> P2
+  B2 --> C4
+  P2 --> B3
+  B3 -- "purchases" --> C5
+  NETLIFY -. "hosts" .-> PRODUCT & CORE
+  PLANNED -.- NETLIFY
 
-</td>
-</tr>
-</table>
+  style PLANNED stroke-dasharray: 5 5
+```
 
 ### System diagram
 
