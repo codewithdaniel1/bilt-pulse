@@ -1,7 +1,7 @@
 import { CustomerShops, type CustomerShop } from '@/components/CustomerShops';
 import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useIsPresent, useReducedMotion, useMotionValue, useTransform } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Apple, Check, ChevronDown, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
   SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
@@ -225,14 +225,6 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   const [, bump] = useState(0);
   useEffect(() => { if (inside.some((r) => fresh(r.id))) { const t = setTimeout(() => bump((n) => n + 1), 6100); return () => clearTimeout(t); } }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Let the radius gesture settle before changing the swipe deck's membership.
-  const [deckRadius, setDeckRadius] = useState(radius);
-  useEffect(() => {
-    const timer = setTimeout(() => setDeckRadius(radius), 180);
-    return () => clearTimeout(timer);
-  }, [radius]);
-  const deckRows = matching.filter((row) => row.distance <= deckRadius * MILE);
-
   const active = rows.find((row) => row.id === selected) ?? null;
   const route = active ? walks.get(active.id) ?? null : null;
   const [preview, setPreview] = useState<{ id: string; top: number } | null>(null);
@@ -399,7 +391,6 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
             </button>
           </div>
           <AnimatePresence>{previewRow && <OfferPreview key="preview" row={previewRow} top={preview!.top} now={now} benefits={benefits} partner={partnerFor(previewRow.merchant)} />}</AnimatePresence>
-          {!active && !previewRow && deckRows.length > 0 && <OfferCarousel rows={deckRows} onOpen={openOffer} radiusChanging={deckRadius !== radius} />}
           <AnimatePresence>
             {active && route && (
               <StorePanel key={active.id} row={active} walk={route} ask={ask} benefits={benefits} partner={partnerFor(active.merchant)} onClose={() => setSelected(null)}
@@ -412,12 +403,6 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   );
 }
 
-/**
- * Live offers as a stack of cards. Grab the top card and fling it: left for the next offer,
- * right for the previous one. A bar along the top runs down and deals the next card on its own.
- */
-const SLIDE_MS = 6000;
-type CarouselRow = Row & { walk: Walk };
 
 /**
  * The offer list. Rows never change size; hovering or focusing one reports it (with its position)
@@ -668,120 +653,9 @@ function OfferThumbnail({ row }: { row: Pick<Row, 'id' | 'merchant' | 'headline'
   );
 }
 
-function carouselIndex(ids: string[], current: string) {
-  return Math.max(0, ids.indexOf(current));
-}
 
-function OfferCarousel({ rows, onOpen, radiusChanging = false }: { rows: CarouselRow[]; onOpen: (id: string) => void; radiusChanging?: boolean }) {
-  const [selection, setSelection] = useState({ id: rows[0]?.id ?? '', turn: 0 });
-  const [paused, setPaused] = useState(false);
-  const [direction, setDirection] = useState(-1);
-  const ids = rows.map((row) => row.id);
-  const n = rows.length;
-  const index = carouselIndex(ids, selection.id);
-  const top = rows[index];
-  const next = rows[(index + 1) % n];
-  useEffect(() => {
-    if (top && top.id !== selection.id) setSelection((current) => ({ ...current, id: top.id }));
-  }, [top?.id, selection.id]);
-  const deal = (dir: number) => {
-    if (n < 2 || radiusChanging) return;
-    setDirection(dir);
-    setSelection((current) => {
-      const at = carouselIndex(ids, current.id);
-      return { id: rows[(at + (dir < 0 ? 1 : -1) + n) % n].id, turn: current.turn + 1 };
-    });
-  };
-  if (!top) return null;
-  return (
-    <div className="absolute top-4 right-4 left-4 z-30 sm:left-auto sm:w-[500px] sm:max-w-[calc(100%-2rem)]" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocusCapture={() => setPaused(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false); }}>
-      <div className="relative h-[540px] max-h-[calc(100dvh-10rem)]">
-        {n > 1 && (
-          <div className="absolute inset-0 translate-y-3 scale-[0.95] overflow-hidden rounded-2xl bg-paper opacity-80 shadow-lift ring-1 ring-rule" aria-hidden>
-            <CardFace row={next} />
-          </div>
-        )}
-        <AnimatePresence initial={false} custom={top.id === selection.id ? direction : 0}>
-          <SwipeCard key={`${top.id}-${selection.turn}`} skipEntrance={top.id !== selection.id} row={top} total={n} position={index} paused={paused || radiusChanging}
-            onTimeout={() => deal(-1)} onFling={deal} onOpen={() => onOpen(top.id)} />
-        </AnimatePresence>
-      </div>
-    </div>
-  );
-}
 
-function SwipeCard({ row, total, position, paused, onTimeout, onFling, onOpen, skipEntrance = false }: {
-  skipEntrance?: boolean;
-  row: CarouselRow; total: number; position: number; paused: boolean; onTimeout: () => void; onFling: (dir: number) => void; onOpen: () => void;
-}) {
-  const present = useIsPresent();
-  const reducedMotion = useReducedMotion();
-  const x = useMotionValue(0);
-  const rotate = useTransform(x, [-320, 0, 320], [-14, 0, 14]);
-  const [dragging, setDragging] = useState(false);
-  const moved = useRef(false);
-  return (
-    <motion.div
-      className="absolute inset-0 cursor-grab touch-pan-y overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule select-none active:cursor-grabbing"
-      style={{ x, rotate }}
-      initial={skipEntrance ? false : { scale: 0.95, y: 12, opacity: 0.8 }}
-      animate={{ scale: 1, y: 0, opacity: 1, transition: { type: 'spring', stiffness: 420, damping: 30 } }}
-      variants={{ exit: (dir: number) => ({ x: dir * 560, rotate: dir * 24, opacity: 0, transition: { duration: dir === 0 ? 0 : 0.25 } }) }}
-      exit="exit"
-      drag={present && total > 1 ? 'x' : false}
-      dragSnapToOrigin
-      dragElastic={0.9}
-      onPointerCancel={() => { setDragging(false); moved.current = false; x.set(0); }}
-      onDragStart={() => { setDragging(true); moved.current = true; }}
-      onDragEnd={(_, info) => {
-        setDragging(false);
-        const flung = Math.abs(info.offset.x) > 110 || Math.abs(info.velocity.x) > 650;
-        if (present && flung) onFling(info.offset.x < 0 ? -1 : 1);
-        setTimeout(() => { moved.current = false; }, 0);
-      }}
-      onTap={() => { if (present && !moved.current) onOpen(); }}
-      role="button" tabIndex={0} aria-label={`${row.merchant}, ${row.discount}% off. Swipe for more offers, or press Enter to open.`}
-      onKeyDown={(e) => {
-        if (!present) return;
-        if (e.key === 'Enter') onOpen();
-        else if (e.key === 'ArrowLeft') onFling(-1);
-        else if (e.key === 'ArrowRight') onFling(1);
-      }}
-    >
-      <div className="absolute inset-x-0 top-0 z-10 h-[3px] bg-white/40" aria-hidden>
-        <div className="h-full origin-left bg-ink"
-          style={{ animation: reducedMotion || total < 2 ? undefined : `pulse-slide ${SLIDE_MS}ms linear forwards`, animationPlayState: paused || dragging ? 'paused' : 'running' }}
-          onAnimationEnd={() => { if (present && total > 1 && !reducedMotion) onTimeout(); }} />
-      </div>
-      <CardFace row={row} position={position} total={total} />
-    </motion.div>
-  );
-}
 
-function CardFace({ row, position, total }: { row: CarouselRow; position?: number; total?: number }) {
-  return (
-    <div className="pointer-events-none flex h-full flex-col">
-      {hasPhoto(row.id) ? <Photo id={row.id} alt={row.headline} className="h-[300px] w-full shrink-0" />
-        : <div className="grid h-[300px] shrink-0 place-items-center bg-mist">{row.server?.logo && <span className="size-24 rounded-xl bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${row.server.logo})` }} />}</div>}
-      <div className="flex flex-1 flex-col p-6">
-        <div className="flex items-center justify-between text-[12px] text-slate">
-          {total !== undefined && position !== undefined ? (
-            <span className="flex items-center gap-1">
-              {Array.from({ length: Math.min(total, 12) }, (_, i) => <span key={i} className={cn('h-1.5 rounded-full', i === position ? 'w-4 bg-ink' : 'w-1.5 bg-rule')} />)}
-            </span>
-          ) : <span />}
-        </div>
-        <p className="mt-3 truncate text-[30px] leading-tight font-bold tracking-[-0.03em] text-ink">{row.merchant}</p>
-        <p className="mt-0.5 truncate text-[16px] text-graphite">{row.headline}</p>
-        <div className="mt-auto flex items-baseline gap-3 text-[13px] tnum">
-          <span className="text-[40px] leading-none font-bold tracking-[-0.035em] text-ink">{row.discount}% off</span>
-          <span className="text-[14px] text-slate">from {money(row.fromPrice)}</span>
-          <span className="ml-auto text-[14px] text-slate">{mins(row.walk.seconds)} min walk</span>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /** A reservation held by the Pulse server: finish it (demo) or open checkout (staging). */
 function ClaimCard({ merchantId, state, now, onCheckout }: { merchantId: string; state: ServerState; now: number; onCheckout: () => void }) {

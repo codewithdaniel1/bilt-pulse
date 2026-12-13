@@ -19,13 +19,13 @@ const server = await createServer({
   plugins: [{
     name: 'expose-ui-flow-checks', enforce: 'pre',
     transform(code, id) {
-      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail, carouselIndex };`;
+      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail };`;
       if (id.endsWith('/src/lib/member.ts')) return `${code}\nexport const getMemberSnapshot = () => state;`;
     },
   }],
 });
 after(() => server.close());
-const { pickupFor, PickupPanel, OfferThumbnail, carouselIndex } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+const { pickupFor, PickupPanel, OfferThumbnail } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
 const store = await server.ssrLoadModule('/src/lib/store.ts');
 const member = await server.ssrLoadModule('/src/lib/member.ts');
 const expires = Date.now() + 1_200_000;
@@ -139,13 +139,6 @@ test('failed disconnect keeps the account connected and displays an error', asyn
   } finally { member.syncMember(true, false); globalThis.fetch = previousFetch; }
 });
 
-
-test('radius updates preserve the displayed offer across insertions and reordering', () => {
-  assert.equal(carouselIndex(['a', 'b', 'c'], 'b'), 1);
-  assert.equal(carouselIndex(['new', 'c', 'b', 'a'], 'b'), 2);
-  assert.equal(carouselIndex(['c', 'a'], 'b'), 0);
-  assert.equal(carouselIndex([], 'b'), 0);
-});
 
 
 test('inline order confirmation completes without collecting card details', async () => {
