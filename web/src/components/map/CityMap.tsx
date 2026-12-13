@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
+import { cubicBezier } from 'motion';
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, PointsMaterial, SRGBColorSpace, DoubleSide, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Plane, Raycaster, RingGeometry, ShaderMaterial, Vector2, Vector3, type Group,
@@ -533,11 +534,12 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
               tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
-              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
+              title={[marker.title, marker.detail].filter(Boolean).join(' · ')}
+              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}inline-flex w-max max-w-[240px] origin-bottom -translate-y-[calc(100%+8px)] items-center gap-1.5 overflow-hidden rounded-md px-2.5 py-2 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[background-color,color,opacity] duration-200 tnum ${marker.active ? 'bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper text-graphite ring-1 ring-rule' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
             >
-              {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px]" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
-              {marker.photo && <Photo id={marker.photo} alt="" className={`mr-1.5 inline-block align-[-7px] rounded-[3px] ${marker.active ? 'size-7' : 'size-5'}`} />}
-              {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
+              {marker.logo && <span className="inline-block size-4 shrink-0 rounded-[3px] bg-paper bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
+              {marker.photo && <Photo id={marker.photo} alt="" className="size-7 shrink-0 rounded-[3px]" />}
+              <span className="min-w-0 max-w-[180px] shrink-0 truncate">{marker.title}</span>{marker.detail && !['View shop', 'Bilt'].includes(marker.detail) && <span className={`min-w-0 max-w-[150px] flex-1 truncate text-[12px] font-medium ${marker.active || marker.muted ? 'text-slate' : 'text-fog'}`}>{marker.detail}</span>}
             </button>
           </Html>
         </group>
@@ -605,8 +607,30 @@ function Route({ points }: { points: [number, number][] }) {
   );
 }
 
-function Rig({ focus, radius, controls }: { focus: [number, number]; radius: number; controls: React.RefObject<MapControlsImpl | null> }) {
-  const { camera } = useThree();
+const cameraEase = cubicBezier(0.77, 0, 0.175, 1);
+function Rig({ focus, radius, controls, maxDistance }: { focus: [number, number]; radius: number; controls: React.RefObject<MapControlsImpl | null>; maxDistance: number }) {
+  const { camera, invalidate, gl } = useThree();
+  const transition = useRef<{
+    from: Vector3; to: Vector3; fromTarget: Vector3; toTarget: Vector3;
+    started: number | null; damping: boolean;
+  } | null>(null);
+  const stopTransition = () => {
+    if (transition.current && controls.current) controls.current.enableDamping = transition.current.damping;
+    transition.current = null;
+  };
+  useFrame(({ clock }) => {
+    const move = transition.current;
+    const control = controls.current;
+    if (!move || !control) return;
+    move.started ??= clock.elapsedTime;
+    const progress = Math.min(1, (clock.elapsedTime - move.started) / 0.25);
+    const eased = cameraEase(progress);
+    camera.position.lerpVectors(move.from, move.to, eased);
+    control.target.lerpVectors(move.fromTarget, move.toTarget, eased);
+    control.update();
+    if (progress === 1) stopTransition();
+    else invalidate();
+  });
   useEffect(() => {
     const distance = radius * 3.1 + 900;
     camera.position.set(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
@@ -615,6 +639,47 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
     // Only on mount: re-centring on every radius change would fight the person dragging.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      // Let sheets, menus and the parent view consume Escape before resetting the map.
+      queueMicrotask(() => {
+        if (event.defaultPrevented || !controls.current) return;
+        stopTransition();
+        const control = controls.current;
+        const distance = Math.min(maxDistance, Math.max(2400, radius * 3.1 + 900));
+        const toTarget = new Vector3(focus[0], 0, focus[1]);
+        const to = new Vector3(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          control.target.copy(toTarget);
+          camera.position.copy(to);
+          control.update();
+        } else {
+          const from = camera.position.clone(), fromTarget = control.target.clone();
+          const damping = control.enableDamping;
+          // Drain old gesture momentum, then restore the exact starting view before drawing.
+          control.enableDamping = false;
+          control.update();
+          camera.position.copy(from);
+          control.target.copy(fromTarget);
+          control.update();
+          transition.current = { from, to, fromTarget, toTarget, started: null, damping };
+        }
+        invalidate();
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    gl.domElement.addEventListener('pointerdown', stopTransition);
+    gl.domElement.addEventListener('wheel', stopTransition, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      gl.domElement.removeEventListener('pointerdown', stopTransition);
+      gl.domElement.removeEventListener('wheel', stopTransition);
+      stopTransition();
+    };
+  }, [camera, controls, focus[0], focus[1], radius, maxDistance, invalidate, gl]);
   return null;
 }
 
@@ -661,7 +726,7 @@ export function CityMap({
       >
         <MapAnimationClock running={!hidden && !paused && (Boolean(people) || Boolean(live))} />
         <Suspense fallback={null}>
-          <Rig focus={you ?? ringCenter} radius={radius} controls={controls} />
+          <Rig focus={you ?? ringCenter} radius={radius} controls={controls} maxDistance={maxZoomOut} />
           <Buildings />
           <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />
           {customers && customers.length > 0 && <Customers points={customers} outside={customerOutside} />}

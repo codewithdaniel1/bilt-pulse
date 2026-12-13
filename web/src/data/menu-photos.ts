@@ -28,5 +28,15 @@ export const categoryPhotos: Record<string, string> = {
   'Cold Beverages': 'cat-iced-coffee',
   Pastries: 'cat-pastries',
 };
-export const menuPhoto = (item: { sku: string; category: string }): string | undefined =>
-  itemPhotos[item.sku] ?? categoryPhotos[item.category];
+export const menuPhoto = (item: { sku: string; category: string; name?: string }): string | undefined => {
+  if (itemPhotos[item.sku]) return itemPhotos[item.sku];
+  const name = item.name?.toLowerCase() ?? '';
+  if (/pancake/.test(name)) return 'cat-breakfast';
+  if (/croissant/.test(name) && !/sandwich/.test(name)) return 'item-croissant';
+  if (/\biced\b.*(?:latte|cappuccino|espresso)|cold.*latte/.test(name)) return 'cat-iced-espresso';
+  if (/\b(?:espresso|americano|macchiato)\b/.test(name) && !/iced/.test(name)) return 'item-espresso';
+  if (/\biced coffee\b|cold brew/.test(name)) return 'cat-iced-coffee';
+  // A pancake photo is misleading on a wrap or avocado toast, even in the same category.
+  if (['Breakfast Specials', 'Sides'].includes(item.category)) return undefined;
+  return categoryPhotos[item.category];
+};
