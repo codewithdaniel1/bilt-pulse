@@ -53,7 +53,9 @@ Each collaborator signs in with their own Bilt account on their own localhost in
 
 ## Merchant analytics
 
-Open **Sales & insights** to see sales, profit, slow hours and competitor prices, or review a suggested offer. **Transactions** shows the shop’s POS history alongside the dashboard’s Pulse checkout totals. See [docs/merchant-analytics-api.md](docs/merchant-analytics-api.md) for every route and field.
+Open **Sales & insights** from the merchant dashboard to compare daily revenue, profit and order counts. The hourly demand chart, top items, sales channels and competitor comparisons use the selected shop’s POS data. **Transactions** shows its POS history alongside Pulse checkout totals. See [docs/merchant-analytics-api.md](docs/merchant-analytics-api.md) for every route and field.
+
+In **AI offer advisor**, connect Bilt to include nearby restaurant and dining-bonus data, then select **Get offer suggestions**. Choose **Review offer** to open an editable launch draft with the recommended item, discount, time window, radius and quantity.
 
 - **Order data.** The local demo seeds a fixed two-month transaction record (Oct 14 to Dec 12, 2026) per workspace into `<database>.insights.sqlite`: receipt number, time, channel, payment method, Bilt member flag, line items, tax, tip and total. It is a coffee shop with labor and fixed costs, so it reports net profit, and it has slow stretches on Mondays 7am to 9am, Thursdays 1pm to 3pm and Saturdays 3pm to 5pm. Responses flag it with `simulated: true`. Until a real area search runs, five invented competitors stand in (`competitorsSimulated: true`). Read it with `GET /api/merchant/transactions` or export it with `GET /api/merchant/orders.csv`.
 - **Area competitors.** `POST /api/merchant/competitors/discover` searches String places around the business, keeps businesses with their own website inside the radius the owner picks (0.1 to 2 miles), centered on the business GPS fix when the request sends `lat` and `lng`, and fetches their menus through String. Only item names and prices are stored.

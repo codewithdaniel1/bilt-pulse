@@ -6,14 +6,14 @@ import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, lookupBiltRestaurant, startMemberConnect } from './lib/bilt.mjs';
 import { matchBiltRestaurant } from './lib/bilt-merchant.mjs';
 import {
-  biltHq, biltHqDirectory, biltHqLocalDirectory, checkBiltHqMerchants, checkBiltHqLocalMerchants,
+  biltHq, biltHqDirectory, biltHqLocalArea, biltHqLocalDirectory, checkBiltHqMerchants, checkBiltHqLocalMerchants,
   checkChelseaMerchants, chelseaDirectory,
 } from './lib/merchant-directory.mjs';
 import { distanceMeters, HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 import { createDemoCustomers } from './lib/demo-customers.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
 import { merchantLocations } from './lib/merchant-locations.mjs';
-import { cleanText, computeAnalytics, finalizeRecommendations, MILE_M, openInsights, ordersCsv, recommendationInput, seedDemoOrders, transactions as transactionRecord } from './lib/insights.mjs';
+import { cleanText, computeAnalytics, finalizeRecommendations, MILE_M, offerDurations, offerRadii, openInsights, ordersCsv, recommendationInput, seedDemoOrders, transactions as transactionRecord } from './lib/insights.mjs';
 import { addCompetitor, discoverCompetitors, importScrape, listCompetitors, refreshCompetitors, removeCompetitor, seedDemoCompetitors, setMatch } from './lib/competitors.mjs';
 import { scrapeList } from './lib/scrape-list.mjs';
 import { askForRecommendations, llmConfig } from './lib/llm.mjs';
@@ -235,9 +235,42 @@ export function createPulseServer(config, services = {}) {
     if ((session.throttles[key] ?? 0) > Date.now() - ms) throw new HttpError(429, message);
     session.throttles[key] = Date.now();
   }
-  async function recommendations(workspace, radius) {
+  async function biltLaunchContext(workspace, session) {
+    if (!memberEnabled || !session.member) return { status: memberEnabled ? 'connect_bilt' : 'disabled', zones: [] };
+    const center = workspace.location ?? workspace.product;
+    const local = distanceMeters(center, biltHqLocalArea) + mile <= biltHqLocalArea.radiusMeters;
+    const directory = merchantDirectories.get(local ? '/api/merchants/bilt-hq-local' : '/api/merchants/bilt-hq');
+    const result = await getMerchantDirectory(directory, session, 'same-origin')
+      .catch((error) => ({ biltStatus: error.status === 401 ? 'connect_bilt' : 'unavailable', merchants: [] }));
+    const restaurants = result.merchants.filter((merchant) => merchant.source === 'bilt_mcp' && merchant.id !== workspace.id
+      && (merchant.category?.toUpperCase() === 'DINING' || merchant.diningRewards || merchant.diningPartner))
+      .map((merchant) => ({ distance: distanceMeters(center, merchant.location), bonus: merchant.diningRewards?.multiplier ?? null }));
+    return {
+      status: result.biltStatus,
+      mayHaveMoreListings: Boolean(result.coverage?.moreAvailable || result.coverage?.unresolvedLocations),
+      zones: offerRadii.filter((radiusMiles) => result.area
+        && distanceMeters(center, result.area) + radiusMiles * mile <= result.area.radiusMeters).map((radiusMiles) => {
+        const nearby = restaurants.filter((merchant) => merchant.distance <= radiusMiles * mile);
+        const rates = nearby.map(({ bonus }) => bonus).filter(Number.isFinite);
+        return { radiusMiles, restaurantListings: nearby.length, confirmedBonuses: rates.length,
+          highestObservedBonus: rates.length ? Math.max(...rates) : null };
+      }),
+    };
+  }
+
+  async function recommendations(workspace, radius, session) {
     const analytics = workspaceAnalytics(workspace, radius);
     const facts = recommendationInput(analytics, radius);
+    facts.business.items = facts.business.items.map((item) => ({ ...item, availableQuantity: Math.min(50, workspace.store.offerCapacity(item.sku)) }))
+      .filter((item) => item.availableQuantity > 0);
+    const availableSkus = new Set(facts.business.items.map(({ sku }) => sku));
+    facts.business.slowWindows = facts.business.slowWindows.map((window) => {
+      const source = analytics.slowWindows.find(({ id }) => id === window.windowId);
+      return { ...window, topItems: window.topItems.filter(({ sku }) => availableSkus.has(sku)),
+        durationChoices: offerDurations.filter((minutes) => minutes <= (source.end - source.start) * 60) };
+    }).filter((window) => window.topItems.length && window.durationChoices.length);
+    facts.business.offerRadii = offerRadii;
+    if (config.llm && facts.business.slowWindows.length) facts.biltNeighborhood = await biltLaunchContext(workspace, session);
     const key = JSON.stringify(facts);
     const cached = workspace.insightsCache;
     if (cached?.key === key && cached.until > Date.now()) return cached.value;
@@ -249,7 +282,7 @@ export function createPulseServer(config, services = {}) {
       value = { source: 'none', recommendations: [], note: 'No model key is set (LLM_API_KEY). Discounts are only suggested by the model.' };
     } else {
       try {
-        const picks = finalizeRecommendations(await askForRecommendations(config.llm, facts, outbound), analytics);
+        const picks = finalizeRecommendations(await askForRecommendations(config.llm, facts, outbound), analytics, facts.business);
         value = picks.length ? { source: 'model', model: config.llm.model, recommendations: picks }
           : { source: 'model', model: config.llm.model, recommendations: [], note: 'The model suggested no offers that pass the margin checks.' };
       } catch (error) {
@@ -563,13 +596,15 @@ export function createPulseServer(config, services = {}) {
       let result = 'connected';
       const session = sessionFor(request, response, false);
       const returnTo = session?.oauthMerchant;
+      const returnToAnalytics = session?.oauthAnalytics === true;
       try {
         if (!memberEnabled) throw new HttpError(403, 'Bilt member sign-in is disabled.');
         await finishMemberConnect(session, origin, url.searchParams);
       } catch {
         result = 'error';
       }
-      const query = new URLSearchParams({ view: 'customer', bilt: result });
+      const query = new URLSearchParams({ view: returnToAnalytics ? 'merchant' : 'customer', bilt: result });
+      if (returnToAnalytics) query.set('panel', 'analytics');
       if (returnTo && returnTo !== primary.id) query.set('merchant', returnTo);
       response.writeHead(303, { Location: `/?${query}` });
       return response.end();
@@ -648,7 +683,7 @@ export function createPulseServer(config, services = {}) {
     } else if (path === '/api/merchant/insights') {
       requireMerchant(session);
       throttle(session, 'insights', 5000, 'Wait a moment before asking again.');
-      return json(response, 200, await recommendations(workspace, analyticsRadius(workspace, input.radius)));
+      return json(response, 200, await recommendations(workspace, analyticsRadius(workspace, input.radius), session));
     } else if (path.startsWith('/api/merchant/competitors/')) {
       requireMerchant(session);
       const action = path.slice('/api/merchant/competitors/'.length);
@@ -711,6 +746,7 @@ export function createPulseServer(config, services = {}) {
     } else if (path === '/api/member/connect' && memberEnabled) {
       extra = { redirect: startMemberConnect(session, origin) };
       session.oauthMerchant = workspace.id;
+      session.oauthAnalytics = input.returnTo === 'merchant-analytics' && session.merchant;
     } else if (path === '/api/member/disconnect' && memberEnabled) {
       directoryReads.delete(session);
       delete session.checkedOffers;
@@ -720,6 +756,7 @@ export function createPulseServer(config, services = {}) {
       delete session.oauth;
       delete session.oauthExchange;
       delete session.oauthMerchant;
+      delete session.oauthAnalytics;
     } else if (path === '/api/member/restaurant' && memberEnabled && baseline) {
       if (!session.member) throw new HttpError(401, 'Connect Bilt to look up the café.');
       if (session.restaurantLookupRunning || (session.lastRestaurantLookup ?? 0) > Date.now() - 3000) {

@@ -3,7 +3,7 @@ import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Select } from 'radix-ui';
-import { ArrowLeft, Check, ChevronDown, MapPin, Plus, Search, UserRound } from 'lucide-react';
+import { ArrowLeft, BarChart3, Check, ChevronDown, MapPin, Plus, Search, UserRound } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,7 +32,7 @@ export const milesLabel = (miles: number) => (Math.abs(miles - 0.25) < 0.005 ? '
 const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 const today = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' : 'weekday');
 const discounted = (price: number, discount: number) => price - Math.round((price * discount) / 100);
-const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 || h === 24 ? 'am' : 'pm'}`;
+const hourLabel = (h: number) => `${Math.floor(h) % 12 || 12}${h % 1 ? ':30' : ''}${h < 12 || h === 24 ? 'am' : 'pm'}`;
 /** The server accepts these offer radii; the map drags freely and settles on the nearest. */
 const RADII = [0.25, 0.5, 1];
 const snap = (miles: number) => RADII.reduce((best, r) => (Math.abs(r - miles) < Math.abs(best - miles) ? r : best), RADII[0]);
@@ -99,6 +99,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const [pickupRoute, setPickupRoute] = useState<[number, number][] | null>(null);
   const merchantMap = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [analyticsOpen, setAnalyticsOpen] = useState(() => new URLSearchParams(location.search).get('panel') === 'analytics');
   const [mapRadius, setMapRadius] = useState(0.5);
   const [previewHour, setPreviewHour] = useState<number | null>(null);
   const [schedules, setSchedules] = useState<Schedule[]>(() => loadSchedules(merchantId));
@@ -205,6 +206,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if ((event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (draft) setDraft(null);
+      else if (analyticsOpen) setAnalyticsOpen(false);
       else if (focusedPickup) setFocusedPickup(null);
       else return;
       event.preventDefault();
@@ -217,6 +219,15 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     return <div className="grid h-full place-items-center p-8 text-[14px] text-slate">{server.offline ? 'Bilt Pulse is not responding. Start the server with npm start.' : 'Opening your shop'}</div>;
   }
   if (!state.merchantAccess && state.merchantNeedsCode) return <AccessForm merchantId={merchantId} />;
+  if (analyticsOpen && !draft) return <MerchantAnalytics key={state.merchantId} merchantId={merchantId}
+    merchantName={location_?.name ?? state.merchantId} memberEnabled={state.memberEnabled} memberConnected={state.memberConnected}
+    onBack={() => setAnalyticsOpen(false)}
+    onEditSuggestion={({ sku, discount, window, minutes, radius: suggestedRadius, quantity }) => {
+      const when: When = window.isNow ? { kind: 'now', minutes }
+        : { kind: 'schedule', days: window.days, start: window.start, end: window.start + minutes / 60 };
+      setAnalyticsOpen(false);
+      setDraft({ scope: { kind: 'items', skus: [sku] }, discount, when, radius: suggestedRadius, limit: quantity });
+    }} />;
 
   function startNew() {
     setDraft({ scope: { kind: 'store' }, discount: 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
@@ -258,6 +269,8 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
             <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
               <section className="px-6 pt-6 pb-6">
                 <ShopHeader state={state} />
+                <Button className="mt-3" size="sm" variant="outline" disabled={!state.merchantAccess}
+                  onClick={() => setAnalyticsOpen(true)}><BarChart3 className="size-4" />Sales &amp; insights</Button>
                 <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-[-0.03em]">{busyness > 0.8 ? 'Busy right now' : busyness > 0.5 ? 'Steady right now' : 'Quiet right now'}</h1>
                 <p className="mt-1.5 text-[14.5px] text-graphite">
                   {inside} customers are within {milesLabel(radius)} of your shop. The farthest are about a {reach.edge} minute walk away at {formatHour(hour)}.
@@ -293,9 +306,6 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 <Button size="sm" variant="outline" onClick={() => void act('merchant/reconcile', {}, merchantId)
                   .then(() => notify('Checkout status refreshed.')).catch((error: Error) => notify(error.message, true))}>Check pending payments</Button>
               </div>}
-              <MerchantAnalytics key={state.merchantId} merchantId={merchantId} onEditSuggestion={(sku, discount) => {
-                setDraft({ scope: { kind: 'items', skus: [sku] }, discount, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
-              }} />
               <OfferManagement offers={state.merchantOffers} merchantId={merchantId} onEdit={editOffer} />
 
               {schedules.length > 0 && (
@@ -685,11 +695,11 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
                   </div>
                   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <NativeSelect aria-label="From" value={when.start} onChange={(e) => set({ when: { ...when, start: Number(e.target.value) } })}>
-                      {Array.from({ length: 17 }, (_, i) => i + 6).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                      {Array.from({ length: 48 }, (_, i) => i / 2).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
                     </NativeSelect>
                     <span className="text-[13px] text-slate">to</span>
                     <NativeSelect aria-label="Until" value={when.end} onChange={(e) => set({ when: { ...when, end: Number(e.target.value) } })}>
-                      {Array.from({ length: 17 }, (_, i) => i + 7).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                      {Array.from({ length: 48 }, (_, i) => (i + 1) / 2).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
                     </NativeSelect>
                   </div>
                   {when.end <= when.start && <p className="text-[12.5px] font-medium text-ink">Pick an end time after the start.</p>}
