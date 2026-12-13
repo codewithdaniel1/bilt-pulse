@@ -182,6 +182,21 @@ test('a repeat purchase sends the completed claim for the selected offer', async
   } finally { globalThis.fetch = previousFetch; }
 });
 
+test('customer transactions display the empty state or the masked checkout receipt', async () => {
+  const { CustomerTransactions } = await server.ssrLoadModule('/src/components/CustomerTransactions.tsx');
+  const props = { error: false, onRetry() {}, onBrowse() {} };
+  const render = (rows) => renderToStaticMarkup(createElement(CustomerTransactions, { ...props, rows }));
+  assert.match(render([]), /No completed transactions yet/);
+  const receipt = render([{
+    merchant: '11th Street Cafe', item: 'House Coffee', amount: 390, completedAt: 1797100000000,
+    paymentMethod: { brand: 'Mastercard', cardholderName: 'John Smith', last4: '1111', simulated: true },
+  }]);
+  for (const text of ['House Coffee', '11th Street Cafe', 'John Smith', 'Test Mastercard', '1111', 'Completed']) {
+    assert.ok(receipt.includes(text));
+  }
+  assert.match(receipt, /\$3\.90/);
+});
+
 
 test('workspace and shop switching use history instead of reloading the document', async () => {
   const { navigate } = await server.ssrLoadModule('/src/lib/navigation.ts');
