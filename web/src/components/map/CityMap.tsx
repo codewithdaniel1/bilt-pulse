@@ -276,16 +276,41 @@ const unitCircle = Array.from({ length: 181 }, (_, i) => {
 });
 
 /** The radius: a hairline white circle with a faint fill and, when editable, a drag handle on its east edge. */
-function RadiusRing({ center, radius, label, editable, onChange, onCommit, live, controls }: {
-  center: [number, number]; radius: number; label?: string; editable: boolean; live?: boolean;
+function RadiusRing({ center, radius, label, editable, onChange, onCommit, live, controls, angle }: {
+  center: [number, number]; radius: number; label?: string; editable: boolean; live?: boolean; angle: React.MutableRefObject<number>;
   onChange?: (m: number) => void; onCommit?: (m: number) => void; controls: React.RefObject<MapControlsImpl | null>;
 }) {
   const [dragging, setDragging] = useState(false);
   const [hover, setHover] = useState(false);
   const ripples = useRef<Group>(null);
   const draft = useRef(radius);
-  const { gl } = useThree();
+  const { gl, camera, invalidate } = useThree();
+  const handle = useRef<Group>(null);
   const hit = useMemo(() => new RingGeometry(1, 2, 128).rotateX(-Math.PI / 2), []);
+  const place = () => {
+    handle.current?.position.set(Math.cos(angle.current) * radius, 1.5, Math.sin(angle.current) * radius);
+    invalidate();
+  };
+  // The handle slides around the circle to sit nearest the pointer, so it is always in reach.
+  useEffect(() => {
+    if (!editable) return;
+    const el = gl.domElement;
+    const ray = new Raycaster(), ground = new Plane(new Vector3(0, 1, 0), 0), point = new Vector3(), ndc = new Vector2();
+    let frame = 0, last: PointerEvent | null = null;
+    const apply = () => {
+      frame = 0;
+      if (!last) return;
+      const rect = el.getBoundingClientRect();
+      ray.setFromCamera(ndc.set(((last.clientX - rect.left) / rect.width) * 2 - 1, -((last.clientY - rect.top) / rect.height) * 2 + 1), camera);
+      if (!ray.ray.intersectPlane(ground, point)) return;
+      angle.current = Math.atan2(point.z - center[1], point.x - center[0]);
+      place();
+    };
+    const onMove = (e: PointerEvent) => { if (e.pointerType !== 'mouse' || e.buttons) return; last = e; if (!frame) frame = requestAnimationFrame(apply); };
+    el.addEventListener('pointermove', onMove);
+    return () => { el.removeEventListener('pointermove', onMove); cancelAnimationFrame(frame); };
+  }, [editable, center[0], center[1], radius, camera, gl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(place, [radius]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const position = hit.getAttribute('position');
     for (let i = 0; i < position.count; i++) {
@@ -309,7 +334,6 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
   });
 
   // Dragging works in screen space: window listeners, a ray from the camera, and the ground plane.
-  const { camera } = useThree();
   const begin = (event: ThreeEvent<PointerEvent>) => {
     if (!editable) return;
     event.stopPropagation();
@@ -326,6 +350,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
       ray.setFromCamera(new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
       if (!ray.ray.intersectPlane(ground, hitPoint)) return;
       draft.current = Math.min(MILE * 1.5, Math.max(MILE * 0.1, Math.hypot(hitPoint.x - center[0], hitPoint.z - center[1])));
+      angle.current = Math.atan2(hitPoint.z - center[1], hitPoint.x - center[0]);
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; onChange?.(draft.current); });
     };
@@ -364,7 +389,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
           <mesh geometry={hit} position-y={1} onPointerDown={begin} onPointerOver={() => setHover(true)} onPointerOut={() => setHover(false)}>
             <meshBasicMaterial visible={false} />
           </mesh>
-          <group position={[radius * Math.SQRT1_2, 1.5, radius * Math.SQRT1_2]}>
+          <group ref={handle} position={[Math.cos(angle.current) * radius, 1.5, Math.sin(angle.current) * radius]}>
             <mesh rotation-x={-Math.PI / 2} renderOrder={11}>
               <circleGeometry args={[Math.max(17, radius * 0.027), 32]} />
               <meshBasicMaterial color="#000000" depthTest={false} />
@@ -405,13 +430,13 @@ function CustomerLabelTracker({ points, layer }: { points: [number, number][]; l
   return null;
 }
 
-function RadiusLabelTracker({ center, radius, target }: { center: [number, number]; radius: number; target: React.RefObject<HTMLDivElement | null> }) {
+function RadiusLabelTracker({ center, radius, target, angle }: { center: [number, number]; radius: number; target: React.RefObject<HTMLDivElement | null>; angle: React.MutableRefObject<number> }) {
   const { camera, size } = useThree();
   const point = useMemo(() => new Vector3(), []);
   useFrame(() => {
     const el = target.current;
     if (!el) return;
-    point.set(center[0] + radius * Math.SQRT1_2, 2, center[1] + radius * Math.SQRT1_2).project(camera);
+    point.set(center[0] + radius * Math.cos(angle.current), 2, center[1] + radius * Math.sin(angle.current)).project(camera);
     const visible = point.z < 1;
     const opacity = visible ? '1' : '0';
     const transform = `translate3d(${((point.x + 1) / 2) * size.width}px, ${((1 - point.y) / 2) * size.height}px, 0) translate(-50%, -150%)`;
@@ -576,6 +601,7 @@ export function CityMap({
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
+  const handleAngle = useRef(Math.PI / 4);
   const customerLayer = useRef<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
@@ -608,9 +634,9 @@ export function CityMap({
           <RadiusRing
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
-          />
+           angle={handleAngle} />
           {customers && customerLabels && <CustomerLabelTracker points={customers} layer={customerLayer} />}
-          {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} />}
+          {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} angle={handleAngle} />}
           {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
           {you && <You position={you} />}
           {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
