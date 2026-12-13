@@ -7,6 +7,8 @@ Bilt members walking past see the deal and reserve it, then pay in one flow.
 
 Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bilt Checkout
 
+**[▶ Running demo: bilt-pulse.netlify.app](https://bilt-pulse.netlify.app/?view=customer)**
+
 </div>
 
 <p align="center">
