@@ -24,7 +24,7 @@ import { Photo, hasPhoto } from '@/components/ui/photo';
 import { intensity, type DayType } from '@/lib/traffic';
 import type { Category } from '@/data/merchants';
 import { biltHq, merchantLocations } from '@/data/locations';
-import { act, request, useServer, type ServerState, type ServerTransaction } from '@/lib/api';
+import { act, cardLabel, request, useServer, type ServerState, type ServerTransaction } from '@/lib/api';
 import { connect, disconnect, loadOffers, syncMember, useMember } from '@/lib/member';
 import { MILE, distance, formatMiles, toScene } from '@/lib/geo';
 import { money, time } from '@/lib/format';
@@ -454,8 +454,8 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
   }, [revision]);
   const since = Number(sessionStorage.getItem('bilt-pulse:orders-since') ?? 0);
   const orders = [
-    ...serverRows.filter((t) => (t.completedAt ?? 0) >= since).map((t, i) => ({ id: `s${i}`, merchant: t.merchant, item: t.item, amount: t.amount, saved: 0, at: t.completedAt ?? now })),
-    ...local.map((t) => ({ id: t.id, merchant: t.merchant, item: t.item, amount: t.amount, saved: t.saved, at: t.at })),
+    ...serverRows.filter((t) => (t.completedAt ?? 0) >= since).map((t, i) => ({ id: `s${i}`, merchant: t.merchant, item: t.item, amount: t.amount, saved: 0, at: t.completedAt ?? now, card: cardLabel(t) })),
+    ...local.map((t) => ({ id: t.id, merchant: t.merchant, item: t.item, amount: t.amount, saved: t.saved, at: t.at, card: null as string | null })),
   ].sort((a, b) => b.at - a.at);
   const saved = orders.reduce((sum, o) => sum + o.saved, 0);
   const activeCount = claims.length + held.length;
@@ -522,7 +522,7 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
               <li key={o.id} className="flex items-center justify-between gap-3 py-3 text-[13.5px]">
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-ink">{o.item}</span>
-                  <span className="text-[12.5px] text-slate">{o.merchant}, {time.format(o.at)}</span>
+                  <span className="text-[12.5px] text-slate">{o.merchant}, {time.format(o.at)}{o.card ? `. ${o.card}` : ''}</span>
                 </span>
                 <span className="shrink-0 text-right tnum">
                   <span className="block font-semibold text-ink">{money(o.amount)}</span>
@@ -881,9 +881,13 @@ function PickupPanel({ row, pickup, onClose }: { row: Row; pickup: NonNullable<P
     } catch (error) { notify((error as Error).message, true); }
     finally { pending.current = false; setBusy(false); }
   };
-  return <Button className="h-11 text-[14px]" disabled={busy || expired} onClick={() => void submit()}>
-    {busy ? 'Confirming…' : expired ? 'Reservation expired' : pickup.phase === 'demo' ? `Place order · ${money(pickup.price)}` : pickup.phase === 'checkout' ? 'Check payment status' : 'Continue to Bilt'}
-  </Button>;
+  return <span className="flex flex-col gap-1.5">
+    <Button className="h-11 text-[14px]" disabled={busy || expired} onClick={() => void submit()}>
+      {busy ? 'Confirming…' : expired ? 'Reservation expired' : pickup.phase === 'demo' ? `Place order · ${money(pickup.price)}` : pickup.phase === 'checkout' ? 'Check payment status' : 'Continue to Bilt'}
+    </Button>
+    {pickup.phase === 'demo' && !expired && <span className="text-center text-[12px] text-slate">Pays with Bilt’s test Mastercard ending 1111. No real charge.</span>}
+    {pickup.phase !== 'demo' && !expired && <span className="text-center text-[12px] text-slate">On Bilt’s staging checkout, use the test card 5555 4444 3333 1111, 03/30, CVC 737.</span>}
+  </span>;
 }
 
 function WhyThis({ row, walk, ask, benefits }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[] }) {
