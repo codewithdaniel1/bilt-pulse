@@ -59,10 +59,10 @@ The example uses a fictional listing.
   "biltStatus": "ok",
   "checkedAt": "2026-12-12T21:00:00.000Z",
   "coverage": {
-    "searchedAreas": 19,
-    "plannedAreas": 19,
-    "searchedQueries": 28,
-    "plannedQueries": 28,
+    "searchedAreas": 10,
+    "plannedAreas": 10,
+    "searchedQueries": 16,
+    "plannedQueries": 16,
     "listingLimit": 840,
     "liveListings": 1,
     "moreAvailable": true,
@@ -121,8 +121,8 @@ These statuses can come back with HTTP 200. An HTTP 401 means the member session
 
 ## Scope and verification
 
-The 1.5-mile directory searches 15 locations with queries for dining, cafés, bakeries, shops, fitness, and pharmacies. The five-mile directory searches 19 locations with restaurant, café, and bakery queries. Bilt’s ranked results determine which merchants surface, so the number returned can vary. Use the directory for customer map pins and the workspace IDs in `GET /api/state` for offer and checkout actions. In demo mode, the merchant map reads `demoCustomers` from the merchant-authorized workspace state.
+Both Bilt HQ directories search on the New York side and use the Census state boundary to check coordinates before returning pins. The local directory covers shops, fitness, and pharmacies alongside dining. Bilt’s ranked results determine which merchants surface, so the number returned can vary. Use the directory for customer map pins and the workspace IDs in `GET /api/state` for offer and checkout actions. In demo mode, the merchant map reads `demoCustomers` from the merchant-authorized workspace state. [U.S. Census state boundaries](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/0)
 
-Run `npm test` for radius, geocoding, and rate-limit coverage. The five-mile route and session isolation were verified with fixtures. The New Jersey address fallback was checked with a public address. Use the signed-in steps above to measure the live Bilt count for your session.
+Run `npm test` for radius, New York boundary, geocoding, and rate-limit coverage. Use the signed-in steps above to measure the live Bilt count for your session.
 
 [Bilt Member MCP](https://mcp.bilt.com/docs) · [NYC GeoSearch](https://geosearch.planninglabs.nyc/docs/) · [U.S. Census Geocoding Services](https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html)
