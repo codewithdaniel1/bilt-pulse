@@ -195,6 +195,20 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
   }, [menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Escape backs out of the discount flow, then a focused pickup.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if ((event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (draft) setDraft(null);
+      else if (focusedPickup) setFocusedPickup(null);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   if (!state) {
     return <div className="grid h-full place-items-center p-8 text-[14px] text-slate">{server.offline ? 'Bilt Pulse is not responding. Start the server with npm start.' : 'Opening your shop'}</div>;
   }
