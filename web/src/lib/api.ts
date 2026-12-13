@@ -23,10 +23,10 @@ export type ServerState = {
   offer: ServerOffer | null;
   claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean } | null;
   memberConnected: boolean;
-  memberRevision?: number | null;
+  memberRevision?: string | null;
 };
 export type ServerTransaction = {
-  merchant: string; item: string; amount: number; completedAt: number | null;
+  merchant: string; item: string; amount: number; savings?: number; completedAt: number | null;
   /** The card that paid. `simulated` marks Bilt's public test card used by demo checkout. */
   paymentMethod?: { brand: string; cardholderName?: string; last4: string; simulated?: boolean };
 };
@@ -52,10 +52,6 @@ let version = 0;
 const listeners = new Set<() => void>();
 const emit = () => { version++; listeners.forEach((l) => l()); };
 
-const navigation = performance.getEntriesByType('navigation')[0];
-const refreshedPage = typeof PerformanceNavigationTiming !== 'undefined' && navigation instanceof PerformanceNavigationTiming && navigation.type === 'reload';
-const loadedOrderWorkspaces = new Set<string>();
-
 const pendingReads = new Map<string, Promise<void>>();
 
 /** Coalesce polling, visibility refreshes, and manual refreshes for the same shop. */
@@ -78,12 +74,6 @@ async function readState(merchant: string) {
     if (text === lastText.get(merchant) && !wasOffline) return;
     lastText.set(merchant, text);
     const data = JSON.parse(text) as ServerState;
-    const clearedClaimKey = `bilt-pulse:cleared-claim:${data.merchantId}`;
-    if (refreshedPage && !loadedOrderWorkspaces.has(data.merchantId)) {
-      if (data.claim) sessionStorage.setItem(clearedClaimKey, data.claim.id);
-      loadedOrderWorkspaces.add(data.merchantId);
-    }
-    if (data.claim?.id === sessionStorage.getItem(clearedClaimKey)) data.claim = null;
     states.set(merchant, data);
     if (!merchant) states.set(data.merchantId, data);
   } catch {

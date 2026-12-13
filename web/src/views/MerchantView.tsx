@@ -7,6 +7,8 @@ import { ArrowLeft, Check, ChevronDown, Coffee, Croissant, CupSoda, EggFried, Fi
 import { menuPhoto } from '@/data/menu-photos';
 import { photoCredits } from '@/data/photo-credits';
 import { Photo, hasPhoto } from '@/components/ui/photo';
+import { useShopResearch, type ResearchedItem } from '@/lib/shop-research';
+import { offerPhoto } from '@/lib/offer-photos';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -78,6 +80,8 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const merchantId = new URLSearchParams(location.search).get('merchant') ?? '';
   const server = useServer(activeView ? [merchantId] : []);
   const backendState = server.get(merchantId);
+  const research = useShopResearch(activeView ? backendState?.memberRevision : null);
+  const researchedMenu = research.shops.find((shop) => shop.id === backendState?.merchantId)?.menu ?? [];
   const [directory, setDirectory] = useState<DirectoryListing[]>([]);
   useEffect(() => {
     const controller = new AbortController();
@@ -300,7 +304,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
               )}
 
               <BusyHours day={day} hour={hour} preview={previewHour !== null} schedules={schedules} onPick={setPreviewHour} onNow={() => setPreviewHour(null)} />
-              <MenuSection menu={menu} />
+              <MenuSection menu={menu} researched={researchedMenu} />
               {state.mode === 'demo' && state.demoResetVersion && (
                 <div className="border-t border-rule px-6 py-4">
                   <button type="button" className="text-[13px] text-slate underline decoration-rule underline-offset-4 hover:text-ink"
@@ -579,7 +583,8 @@ function menuIcon(item: MenuEntry) {
   return UtensilsCrossed;
 }
 
-function MenuSection({ menu }: { menu: MenuEntry[] }) {
+const photoForMenuItem = (item: MenuEntry) => menuPhoto(item) ?? offerPhoto({ id: item.sku, headline: item.name, category: item.category });
+function MenuSection({ menu, researched = [] }: { menu: MenuEntry[]; researched?: ResearchedItem[] }) {
   const categories = [...new Set(menu.map((i) => i.category))];
   const [category, setCategory] = useState<string | null>(null);
   if (!menu.length) return null;
@@ -604,14 +609,19 @@ function MenuSection({ menu }: { menu: MenuEntry[] }) {
       <ul className="mt-3 grid grid-cols-2 gap-2.5">
         {shown.map((item) => {
           const Icon = menuIcon(item);
-          const photo = menuPhoto(item);
+          const photo = photoForMenuItem(item);
+          const actual = researched.find((entry) => entry.name.toLowerCase() === item.name.toLowerCase()
+            && entry.photo && /^\/menu-images\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(entry.photo));
           return (
             <li key={item.sku} className="overflow-hidden rounded-lg bg-paper ring-1 ring-rule ring-inset">
               <div className="flex aspect-[4/3] items-center justify-center bg-mist">
-                {photo && hasPhoto(photo) ? <Photo id={photo} alt="" className="size-full" />
-                  : <Icon className="size-8 text-fog" strokeWidth={1.5} aria-hidden />}
+                {actual ? <img src={actual.photo!} alt={cleanName(item.name)} loading="lazy" decoding="async" className="size-full object-cover" />
+                  : photo && hasPhoto(photo) ? <Photo id={photo} alt={cleanName(item.name)} className="size-full" />
+                  : <span className="flex flex-col items-center gap-2 text-[11px] text-slate"><Icon className="size-8 text-fog" strokeWidth={1.5} aria-hidden />Photo unavailable</span>}
               </div>
               <div className="px-3 py-2.5">
+                {actual ? <a href={actual.source} target="_blank" rel="noopener noreferrer" className="mb-1 block text-[10px] text-slate underline">Menu photo source</a>
+                  : null}
                 <p className="truncate text-[13.5px] font-semibold text-ink" title={cleanName(item.name)}>{cleanName(item.name)}</p>
                 <div className="mt-0.5 flex items-baseline justify-between gap-2">
                   <span className="text-[13px] text-ink tnum">{money(item.price)}</span>
@@ -622,7 +632,7 @@ function MenuSection({ menu }: { menu: MenuEntry[] }) {
           );
         })}
       </ul>
-      <PhotoCredits keys={[...new Set(shown.map(menuPhoto).filter((k): k is string => Boolean(k && hasPhoto(k))))]} />
+      <PhotoCredits keys={[...new Set(shown.map(photoForMenuItem).filter((k): k is string => Boolean(k && hasPhoto(k))))]} />
     </details>
   );
 }

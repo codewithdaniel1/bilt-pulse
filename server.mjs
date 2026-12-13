@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, lookupBiltRestaurant, startMemberConnect } from './lib/bilt.mjs';
@@ -17,6 +18,8 @@ import { cleanText, computeAnalytics, finalizeRecommendations, MILE_M, openInsig
 import { addCompetitor, discoverCompetitors, importScrape, listCompetitors, refreshCompetitors, removeCompetitor, seedDemoCompetitors, setMatch } from './lib/competitors.mjs';
 import { scrapeList } from './lib/scrape-list.mjs';
 import { askForRecommendations, llmConfig } from './lib/llm.mjs';
+import { createShopResearch } from './lib/shop-research.mjs';
+import { createMenuImageStore } from './lib/menu-images.mjs';
 
 const cafeLocation = merchantLocations['11th-street-cafe'];
 function priceDemoMenu(location, items) {
@@ -84,6 +87,7 @@ export function readConfig(env) {
     memberEnabled: mode === 'staging' || env.BILT_MEMBER_ENABLED === '1',
     llm: llmConfig(env),
     stringKey: env.STRING_API_KEY?.trim() || null,
+    googleKey: env.GOOGLE_MAPS_API_KEY?.trim() || null,
   };
   if (mode === 'demo') return { ...common, product: demoMenu[0], menu: demoMenu, merchantLocation: cafeLocation, merchantCode: null };
   const config = {
@@ -188,6 +192,10 @@ export function createPulseServer(config, services = {}) {
     ['/api/merchants/bilt-hq', { fallback: biltHqDirectory, check: services.checkBiltHqMerchants ?? checkBiltHqMerchants }],
   ]);
   const outbound = services.fetch ?? fetch;
+  const imageDirectory = resolve('data/menu-images');
+  const research = createShopResearch({ stringKey: config.stringKey, googleKey: config.googleKey, fetcher: outbound,
+    saveImage: services.saveMenuImage ?? createMenuImageStore(imageDirectory) });
+  const researchJobs = new WeakMap();
   const insightsCacheMs = 10 * 60_000;
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
   function openWorkspace(location, product, menu, database) {
@@ -518,13 +526,27 @@ export function createPulseServer(config, services = {}) {
   async function handle(request, response) {
     headers(response);
     if (request.headers.host !== new URL(origin).host) {
+      // Canonicalize only known loopback page loads; API origin checks stay strict.
+      if (request.method === 'GET' && ['localhost:45454', '127.0.0.1:45454'].includes(request.headers.host)
+        && (request.url === '/' || request.url?.startsWith('/?'))) {
+        response.writeHead(303, { Location: `${origin}${request.url}` });
+        return response.end();
+      }
       throw new HttpError(403, `Open Bilt Pulse at ${origin}.`);
     }
     const url = new URL(request.url, origin);
     const path = url.pathname;
     const merchantDirectory = merchantDirectories.get(path);
+    if (request.method === 'GET' && path === '/api/merchants/research') {
+      const session = sessionFor(request, response, false);
+      if (!session?.member) throw new HttpError(401, 'Connect Bilt to research your nearby shops.');
+      return json(response, 200, { ready: research.ready, googleReady: research.googleReady,
+        ...(researchJobs.get(session) ?? { status: 'idle', completed: 0, total: 0, shops: [] }) });
+    }
     if (request.method === 'GET' && merchantDirectory) {
       const session = sessionFor(request, response, false);
+      const reads = session && directoryReads.get(session);
+      if (url.searchParams.get('refresh') === '1' && !reads?.get(merchantDirectory)?.pending) reads?.delete(merchantDirectory);
       return json(response, 200, await getMerchantDirectory(merchantDirectory, session, request.headers['sec-fetch-site']));
     }
     const merchantId = url.searchParams.get('merchant');
@@ -535,9 +557,24 @@ export function createPulseServer(config, services = {}) {
       return response.end();
     }
     const { store, baseline } = workspace ?? primary;
+    if (request.method === 'GET' && /^\/[a-z0-9][a-z0-9-]{0,80}\.webp$/.test(path)) {
+      let data;
+      try { data = await readFile(new URL(`./public${path}`, import.meta.url)); }
+      catch { throw new HttpError(404, 'Menu photo not found.'); }
+      response.writeHead(200, { 'Content-Type': 'image/webp' });
+      return response.end(data);
+    }
+    const menuImage = /^\/menu-images\/([a-f0-9]{64}\.(jpg|png|webp))$/.exec(path);
+    if (request.method === 'GET' && menuImage) {
+      let data;
+      try { data = await readFile(resolve(imageDirectory, menuImage[1])); }
+      catch { throw new HttpError(404, 'Menu image not found.'); }
+      response.writeHead(200, { 'Content-Type': menuImage[2] === 'jpg' ? 'image/jpeg' : `image/${menuImage[2]}` });
+      return response.end(data);
+    }
     if (request.method === 'GET' && path === '/maps/neighborhood/') {
       let data;
-      try { data = readFileSync(new URL('./web/dist/neighborhood/index.html', import.meta.url)); }
+      try { data = await readFile(new URL('./web/dist/neighborhood/index.html', import.meta.url)); }
       catch { throw new HttpError(503, 'The neighborhood map build is unavailable.'); }
       response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'");
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -546,7 +583,7 @@ export function createPulseServer(config, services = {}) {
     const mapAsset = /^\/maps\/assets\/([\w-]+\.(js|css))$/.exec(path);
     if (request.method === 'GET' && mapAsset) {
       let data;
-      try { data = readFileSync(new URL(`./web/dist/assets/${mapAsset[1]}`, import.meta.url)); }
+      try { data = await readFile(new URL(`./web/dist/assets/${mapAsset[1]}`, import.meta.url)); }
       catch { throw new HttpError(404, 'Map asset not found.'); }
       response.writeHead(200, { 'Content-Type': mapAsset[2] === 'js' ? 'text/javascript' : 'text/css' });
       return response.end(data);
@@ -554,22 +591,25 @@ export function createPulseServer(config, services = {}) {
     if (request.method === 'GET' && files.has(path)) {
       const [file, type] = files.get(path);
       let data;
-      try { data = readFileSync(new URL(`./public/${file}`, import.meta.url)); }
+      try { data = await readFile(new URL(`./public/${file}`, import.meta.url)); }
       catch { throw new HttpError(404, 'File not found.'); }
       response.writeHead(200, { 'Content-Type': type });
       return response.end(data);
     }
     if (request.method === 'GET' && path === '/callback') {
       let result = 'connected';
+      let reason;
       const session = sessionFor(request, response, false);
       const returnTo = session?.oauthMerchant;
       try {
         if (!memberEnabled) throw new HttpError(403, 'Bilt member sign-in is disabled.');
         await finishMemberConnect(session, origin, url.searchParams);
-      } catch {
+      } catch (error) {
         result = 'error';
+        reason = !session || error.status === 403 ? 'expired' : error.status === 400 ? 'cancelled' : 'unavailable';
       }
       const query = new URLSearchParams({ view: 'customer', bilt: result });
+      if (reason) query.set('bilt_reason', reason);
       if (returnTo && returnTo !== primary.id) query.set('merchant', returnTo);
       response.writeHead(303, { Location: `/?${query}` });
       return response.end();
@@ -634,7 +674,29 @@ export function createPulseServer(config, services = {}) {
     }
     const session = sessionFor(request, response);
     let extra = {};
-    if (path === '/api/merchant/access') {
+    if (path === '/api/merchants/research') {
+      if (!session.member) throw new HttpError(401, 'Connect Bilt to import nearby shops.');
+      if (!research.ready && !research.googleReady) throw new HttpError(501, 'Set STRING_API_KEY for public menus and photos, or GOOGLE_MAPS_API_KEY for Google Maps links.');
+      const previous = researchJobs.get(session);
+      if (previous?.status === 'running') return json(response, 200, previous);
+      const job = { status: 'running', completed: 0, total: 0, shops: [] };
+      researchJobs.set(session, job);
+      const connection = session.memberConnection;
+      void (async () => {
+        const directory = await getMerchantDirectory(merchantDirectories.get('/api/merchants/bilt-hq'), session, request.headers['sec-fetch-site']);
+        const shops = directory.merchants.filter((shop) => shop.source === 'bilt_mcp').slice(0, 2000);
+        job.total = shops.length;
+        for (const shop of shops) {
+          if (!session.member || session.memberConnection !== connection) { job.status = 'cancelled'; return; }
+          const result = await research.research(shop);
+          if (!session.member || session.memberConnection !== connection) { job.status = 'cancelled'; return; }
+          job.shops.push(result);
+          job.completed++;
+        }
+        job.status = directory.biltStatus === 'ok' ? 'complete' : 'partial';
+      })().catch(() => { job.status = 'unavailable'; });
+      return json(response, 202, job);
+    } else if (path === '/api/merchant/access') {
       if (config.merchantCode && (session.lastAccessAttempt ?? 0) > Date.now() - 1000) throw new HttpError(429, 'Wait a moment before trying again.');
       session.lastAccessAttempt = Date.now();
       if (config.merchantCode && !sameCode(config.merchantCode, input.code)) throw new HttpError(403, 'The merchant access code is incorrect.');

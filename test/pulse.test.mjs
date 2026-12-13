@@ -113,8 +113,8 @@ test('transaction history keeps completed orders across offers and isolates cust
   store.completeDemo(second.id, 'buyer');
   const paymentMethod = { brand: 'Mastercard', cardholderName: 'John Smith', last4: '1111', simulated: true };
   assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
-    { merchant: product.merchant, item: product.name, amount: 1200, completedAt: startTime + 1000, paymentMethod },
-    { merchant: product.merchant, item: product.name, amount: 900, completedAt: startTime, paymentMethod },
+    { merchant: product.merchant, item: product.name, amount: 1200, savings: 0, completedAt: startTime + 1000, paymentMethod },
+    { merchant: product.merchant, item: product.name, amount: 900, savings: 300, completedAt: startTime, paymentMethod },
   ]);
   assert.deepEqual(store.transactions('another-customer'), []);
 });
@@ -145,7 +145,7 @@ test('existing completed orders migrate without inventing completion times', (t)
   const reopened = openStore(path, product, 'demo', () => startTime);
   try {
     assert.deepEqual(reopened.transactions('buyer').map((row) => ({ ...row })), [
-      { merchant: product.merchant, item: product.name, amount: 900, completedAt: null },
+      { merchant: product.merchant, item: product.name, amount: 900, savings: 300, completedAt: null },
     ]);
     assert.equal(reopened.merchantView().discount, 25);
     assert.equal(reopened.merchantView().minutes, 15);
@@ -342,7 +342,7 @@ test('a pending stage checkout survives restart and applies completion once', (t
     store.finishCheckout(hold.id, 'session-a', 'completed');
     assert.equal(store.readClaim(hold.id, 'buyer').offer.completed, 1);
     assert.deepEqual(store.transactions('buyer').map((row) => ({ ...row })), [
-      { merchant: product.merchant, item: product.name, amount: 900, completedAt: now },
+      { merchant: product.merchant, item: product.name, amount: 900, savings: 300, completedAt: now },
     ]);
   } finally {
     store.close();
