@@ -15,6 +15,7 @@ import { PriceSlider } from '@/components/ui/price-slider';
 import { CustomerSettings } from '@/components/CustomerSettings';
 import { Onboarding, loadPrefs, type Prefs } from '@/components/Onboarding';
 import { CustomerApproaches } from '@/components/ApproachSharing';
+import { earnLine, usePartners, type Partner } from '@/lib/partners';
 import { recordPickupOrder, updatePickupOrder } from '@/lib/orders';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
@@ -110,6 +111,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     }
   }, [workspace.reservations, now]);
   const primary = server.get(shopIds[0]);
+  const { partnerFor, partners, needsConnect } = usePartners(primary?.memberRevision);
 
   // Start discovery from Bilt HQ once, and follow the distance filter afterwards.
   useEffect(() => {
@@ -359,9 +361,10 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
             held={held} onOpenHeld={(offerId) => openOffer(offerId)} onRelease={cancelReservation}
             approaches={activeView ? <CustomerApproaches routeFor={(merchantId) => approachRoutes.get(merchantId) ?? null} /> : null}
             shops={<CustomerShops shops={neighborhoodShops} selected={activeView ? shopProfile : null} onSelect={selectShop} onClose={() => setShopProfile(null)} />}
-            benefits={benefits} local={workspace.transactions} points={workspace.points} revision={server.version} />
+            benefits={benefits} local={workspace.transactions} points={workspace.points} revision={server.version}
+            partners={partners} needsConnect={needsConnect || Boolean(primary?.memberEnabled && !primary.memberConnected)} canConnect={Boolean(primary?.memberEnabled)} onConnect={() => void connect()} />
         ) : (<>
-        <OfferCatalogue onScroll={scrollCatalogue} rows={visible} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
+        <OfferCatalogue partnerFor={partnerFor} onScroll={scrollCatalogue} rows={visible} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
           onOpen={(id) => { setPreview(null); if (id === selected) setSelected(null); else openOffer(id); }}
           onPreview={(id, rect) => {
             const area = mapSection.current?.getBoundingClientRect();
@@ -395,11 +398,11 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
               <Footprints className="size-4" />Busy sidewalks
             </button>
           </div>
-          <AnimatePresence>{previewRow && <OfferPreview key="preview" row={previewRow} top={preview!.top} now={now} benefits={benefits} />}</AnimatePresence>
+          <AnimatePresence>{previewRow && <OfferPreview key="preview" row={previewRow} top={preview!.top} now={now} benefits={benefits} partner={partnerFor(previewRow.merchant)} />}</AnimatePresence>
           {!active && !previewRow && deckRows.length > 0 && <OfferCarousel rows={deckRows} onOpen={openOffer} radiusChanging={deckRadius !== radius} />}
           <AnimatePresence>
             {active && route && (
-              <StorePanel key={active.id} row={active} walk={route} ask={ask} benefits={benefits} onClose={() => setSelected(null)}
+              <StorePanel key={active.id} row={active} walk={route} ask={ask} benefits={benefits} partner={partnerFor(active.merchant)} onClose={() => setSelected(null)}
                 pickup={pickupFor(active, server.get(active.server?.merchantId ?? '__none'), workspace.reservations)} />
             )}
           </AnimatePresence>
@@ -438,7 +441,8 @@ function SidebarTabs({ tab, onTab, activeCount }: { tab: 'offers' | 'activity'; 
 type LocalOrder = { id: string; merchant: string; item: string; amount: number; saved: number; points: number; at: number };
 
 /** Everything that is about the customer rather than the neighborhood's offers, as one calm page. */
-function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, approaches, shops, benefits, local, points, revision }: {
+function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, approaches, shops, benefits, local, points, revision, partners, needsConnect, canConnect, onConnect }: {
+  partners: Partner[]; needsConnect: boolean; canConnect: boolean; onConnect: () => void;
   now: number; onBrowse: () => void; claims: React.ReactNode[]; held: { id: string; offerId: string; item: string; merchant: string; price: number; expires: number }[];
   onOpenHeld: (offerId: string) => void; onRelease: (id: string) => void; approaches: React.ReactNode; shops: React.ReactNode;
   benefits: MemberOffer[]; local: LocalOrder[]; points: number; revision: number;
@@ -528,7 +532,30 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
         </ActivitySection>
       )}
 
-      <ActivitySection title="Shops in your neighborhood">{shops}</ActivitySection>
+      <ActivitySection title="Bilt partners near you">
+        {needsConnect ? (
+          <div className="rounded-2xl bg-ink p-4 text-paper">
+            <p className="text-[14px] font-semibold">Earn Bilt Points at partner restaurants</p>
+            <p className="mt-1 text-[13px] text-fog">You don’t need a Bilt Card. Link any card to your Bilt account, pay with it at a partner, and the points add up on top of that card’s own rewards.</p>
+            {canConnect ? <Button className="mt-3 h-9 bg-paper text-ink hover:bg-mist" onClick={onConnect}>Connect Bilt</Button>
+              : <p className="mt-3 text-[12.5px] text-fog">Bilt sign-in is turned off on this server.</p>}
+          </div>
+        ) : partners.length ? (
+          <ul className="divide-y divide-rule rounded-2xl bg-paper px-4">
+            {partners.slice(0, 8).map((p) => (
+              <li key={p.name} className="flex items-center justify-between gap-3 py-3 text-[13.5px]">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-ink">{p.name}</span>
+                  <span className="text-[12.5px] text-slate">{earnLine(p)}</span>
+                </span>
+                {p.distanceMeters !== null && <span className="shrink-0 text-[12.5px] text-slate tnum">{(p.distanceMeters / 1609.344).toFixed(1)} mi</span>}
+              </li>
+            ))}
+          </ul>
+        ) : <p className="rounded-2xl bg-paper px-4 py-4 text-[13px] text-slate">Looking up Bilt partners around you.</p>}
+      </ActivitySection>
+
+      <div className="pt-2">{shops}</div>
     </div>
   );
 }
@@ -542,7 +569,8 @@ function ActivitySection({ title, children }: { title: string; children: React.R
   );
 }
 
-function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onScroll, onPreview }: {
+function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onScroll, onPreview, partnerFor }: {
+  partnerFor: (name: string) => Partner | null;
   rows: (Row & { walk: Walk })[]; selected: string | null; preview: string | null; benefits: MemberOffer[];
   fresh: (id: string) => boolean; onOpen: (id: string) => void; onScroll: () => void;
   onPreview: (id: string | null, rect?: DOMRect) => void;
@@ -577,7 +605,7 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
                 <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-slate tnum">
                   <span className="font-semibold text-ink">{row.discount}% off</span>
                   <span>{mins(row.walk.seconds)} min walk</span>
-                  {benefit && <span>Bilt benefit</span>}
+                  {partnerFor(row.merchant)?.diningPartner ? <span className="font-medium text-ink">Bilt partner</span> : benefit && <span>Bilt benefit</span>}
                   {fresh(row.id) && <span className="font-semibold text-ink">New nearby</span>}
                 </span>
               </span>
@@ -590,7 +618,7 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
 }
 
 /** Larger look at the hovered offer, beside the list over the map. Read-only; the row itself is the button. */
-function OfferPreview({ row, top, now, benefits }: { row: Row & { walk: Walk }; top: number; now: number; benefits: MemberOffer[] }) {
+function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk: Walk }; top: number; now: number; benefits: MemberOffer[]; partner: Partner | null }) {
   const left = Math.max(0, Math.ceil((row.expires - now) / 60000));
   const benefit = benefitFor(benefits, row.merchant);
   const items = row.menu.filter((m) => m.deal).slice(0, 3);
@@ -622,6 +650,7 @@ function OfferPreview({ row, top, now, benefits }: { row: Row & { walk: Walk }; 
           <div><dt>Ends in</dt><dd className="text-[15px] font-semibold text-ink tnum">{left} min</dd></div>
           <div><dt>Left</dt><dd className="text-[15px] font-semibold text-ink tnum">{row.available}</dd></div>
         </dl>
+        {partner?.diningPartner && <p className="mt-3 rounded-lg bg-ink px-3 py-2 text-[12.5px] text-paper"><span className="font-semibold">Bilt partner.</span> {earnLine(partner)}, on top of the discount.</p>}
         {benefit && <p className="mt-3 rounded-lg bg-mist px-3 py-2 text-[12.5px] text-ink"><span className="font-semibold">Bilt benefit:</span> {benefit.title}</p>}
         <p className="mt-3 text-[12px] text-slate">Click to see the offer and reserve</p>
       </div>
@@ -795,7 +824,7 @@ function pickupFor(row: Row, state: ServerState | null, reservations: { id: stri
   return held ? { id: held.id, item: held.item, price: held.price, expires: held.expires, phase: 'demo', confirm: async () => { pay(held.id); return true; } } : null;
 }
 
-function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[]; onClose: () => void; pickup: Pickup }) {
+function StorePanel({ row, walk, ask, benefits, partner, onClose, pickup }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[]; partner: Partner | null; onClose: () => void; pickup: Pickup }) {
   const reserved = Boolean(pickup);
   // Server shops are real businesses: show their own details only, never generated ratings or reviews.
   const details = useMemo(() => (row.server ? null : placeDetails(row.id, row.merchant, row.category, row.rating)), [row.id, row.merchant, row.category, row.rating, row.server]);
@@ -833,6 +862,11 @@ function StorePanel({ row, walk, ask, benefits, onClose, pickup }: { row: Row; w
             <Rating label="Yelp" rating={details.yelp.rating} count={details.yelp.count} />
           </> : row.server?.gpsSource && <span className="text-slate">{row.server.gpsSource === 'Bilt Member MCP' ? 'Location checked with Bilt' : `Location from ${row.server.gpsSource.toLowerCase()}`}</span>}
         </div>
+        {partner?.diningPartner && (
+          <p className="mt-3 rounded-xl bg-ink px-3.5 py-2.5 text-[13px] text-paper">
+            <span className="font-semibold">Bilt partner.</span> {earnLine(partner)}, on top of this discount and your card’s own rewards.
+          </p>
+        )}
 
         <dl className="mt-4 grid grid-cols-2 border-y border-rule">
           <div className="py-3 pr-3">

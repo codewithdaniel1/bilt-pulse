@@ -23,6 +23,7 @@ export type ServerState = {
   offer: ServerOffer | null;
   claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean } | null;
   memberConnected: boolean;
+  memberRevision?: number | null;
 };
 export type ServerTransaction = { merchant: string; item: string; amount: number; completedAt: number | null };
 
