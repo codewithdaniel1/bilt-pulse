@@ -627,6 +627,10 @@ export function createPulseServer(config, services = {}) {
     if (request.headers.origin !== origin) throw new HttpError(403, 'This request must come from Bilt Pulse.');
     // Scrape imports carry up to a few thousand rows. Every other request stays under 8 KB.
     const input = await readBody(request, path === '/api/merchant/competitors/import' ? 1_000_000 : 8192);
+    if (['/api/claims/demo-complete', '/api/checkout/open', '/api/checkout/status'].includes(path)
+      && (typeof input.id !== 'string' || !input.id || Object.keys(input).length !== 1)) {
+      throw new HttpError(400, 'Send only the reservation ID. Enter test card details on Bilt’s staging checkout page.');
+    }
     const session = sessionFor(request, response);
     let extra = {};
     if (path === '/api/merchant/access') {
