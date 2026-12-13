@@ -35,6 +35,8 @@ type Props = {
   customers?: [number, number][];
   /** Short text shown above each customer, same order as `customers` (e.g. walk minutes). */
   customerLabels?: string[];
+  /** Customers outside the circle, drawn faded (same order as `customers`). */
+  customerOutside?: boolean[];
   /** How far the camera may pull back, in metres. */
   maxZoomOut?: number;
   className?: string;
@@ -259,15 +261,34 @@ function personTexture() {
   return texture;
 }
 let customerMaterial: PointsMaterial | null = null;
-function Customers({ points }: { points: [number, number][] }) {
+let farMaterial: PointsMaterial | null = null;
+function Customers({ points, outside }: { points: [number, number][]; outside?: boolean[] }) {
   const geometry = useMemo(() => {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(points.flatMap(([x, z]) => [x, 6, z])), 3));
     return g;
   }, [points]);
+  const far = useMemo(() => {
+    if (!outside?.some(Boolean)) return null;
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(points.flatMap(([x, z], i) => (outside[i] ? [x, 6, z] : []))), 3));
+    return g;
+  }, [points, outside]);
+  const near = useMemo(() => {
+    if (!outside?.some(Boolean)) return geometry;
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(points.flatMap(([x, z], i) => (outside[i] ? [] : [x, 6, z]))), 3));
+    return g;
+  }, [points, outside, geometry]);
+  farMaterial ??= new PointsMaterial({ map: personTexture(), size: 20, sizeAttenuation: false, transparent: true, opacity: 0.35, alphaTest: 0.05, depthTest: false });
   customerMaterial ??= new PointsMaterial({ map: personTexture(), size: 26, sizeAttenuation: false, transparent: true, alphaTest: 0.2, depthTest: false });
   useEffect(() => () => geometry.dispose(), [geometry]);
-  return <points geometry={geometry} material={customerMaterial} renderOrder={12} frustumCulled={false} />;
+  return (
+    <>
+      {far && <points geometry={far} material={farMaterial} renderOrder={11} frustumCulled={false} />}
+      <points geometry={near} material={customerMaterial} renderOrder={12} frustumCulled={false} />
+    </>
+  );
 }
 
 const unitCircle = Array.from({ length: 181 }, (_, i) => {
@@ -446,7 +467,21 @@ function RadiusLabelTracker({ center, radius, target, angle }: { center: [number
   return null;
 }
 
-function Shop({ label }: { label?: string }) {
+/** Keeps a DOM label over a fixed point in the scene (labels live outside the canvas). */
+function PointLabelTracker({ point, target }: { point: [number, number, number]; target: React.RefObject<HTMLDivElement | null> }) {
+  const { camera, size } = useThree();
+  const v = useMemo(() => new Vector3(), []);
+  useFrame(() => {
+    const el = target.current;
+    if (!el) return;
+    v.set(point[0], point[1], point[2]).project(camera);
+    el.style.opacity = v.z < 1 ? '1' : '0';
+    el.style.transform = `translate3d(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px, 0) translate(-50%, -100%)`;
+  });
+  return null;
+}
+
+function Shop(_: { label?: string }) {
   return (
     <group>
       <mesh position={[0, 20, 0]}>
@@ -457,11 +492,6 @@ function Shop({ label }: { label?: string }) {
         <ringGeometry args={[9, 12, 48]} />
         <meshBasicMaterial color="#000000" depthTest={false} />
       </mesh>
-      {label && (
-        <Html position={[0, 44, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="-translate-y-3 rounded-[4px] bg-ink px-2.5 py-1.5 text-[12px] leading-tight font-semibold whitespace-nowrap text-paper">{label}</div>
-        </Html>
-      )}
     </group>
   );
 }
@@ -492,8 +522,12 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
       {markers.map((marker) => (
         <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]} visible={!marker.hidden}>
           <mesh rotation-x={-Math.PI / 2} position-y={1.2} renderOrder={11}>
-            <circleGeometry args={[marker.active ? 10 : 7, 24]} />
+            <circleGeometry args={[marker.active ? 9 : 7, 24]} />
             <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} depthTest={false} />
+          </mesh>
+          <mesh rotation-x={-Math.PI / 2} position-y={1.3} renderOrder={12}>
+            <circleGeometry args={[marker.active ? 6 : 4.5, 24]} />
+            <meshBasicMaterial color="#ffffff" depthTest={false} />
           </mesh>
           <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
             <button
@@ -597,11 +631,12 @@ function MapAnimationClock({ running }: { running: boolean }) {
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, customerLabels, maxZoomOut = 3400, className, children, paused = false,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, customerLabels, customerOutside, maxZoomOut = 3400, className, children, paused = false,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
   const handleAngle = useRef(Math.PI / 4);
+  const shopLabelRef = useRef<HTMLDivElement | null>(null);
   const customerLayer = useRef<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
@@ -629,7 +664,7 @@ export function CityMap({
           <Rig focus={you ?? ringCenter} radius={radius} controls={controls} />
           <Buildings />
           <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />
-          {customers && customers.length > 0 && <Customers points={customers} />}
+          {customers && customers.length > 0 && <Customers points={customers} outside={customerOutside} />}
           {people && <People level={level} center={ringCenter} radius={radius} onCount={people.onCount} />}
           <RadiusRing
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
@@ -638,6 +673,7 @@ export function CityMap({
           {customers && customerLabels && <CustomerLabelTracker points={customers} layer={customerLayer} />}
           {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} angle={handleAngle} />}
           {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
+          {shopLabel && <PointLabelTracker point={[ringCenter[0], 46, ringCenter[1]]} target={shopLabelRef} />}
           {you && <You position={you} />}
           {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
           {markers && <Markers markers={markers} onSelect={onSelect} />}
@@ -652,6 +688,11 @@ export function CityMap({
           {customers.map((_, i) => (
             <span key={i} className={customerLabels[i] ? "absolute top-0 left-0 rounded-[4px] bg-ink px-1 py-0.5 text-[10.5px] leading-none font-semibold whitespace-nowrap text-paper tnum" : "hidden"}>{customerLabels[i]}</span>
           ))}
+        </div>
+      )}
+      {shopLabel && (
+        <div ref={shopLabelRef} className="pointer-events-none absolute top-0 left-0 z-20 flex items-center gap-1.5 rounded-md bg-ink px-2.5 py-1.5 text-[12.5px] font-semibold whitespace-nowrap text-paper shadow-lift" aria-hidden>
+          <span className="size-1.5 rounded-full bg-paper" />{shopLabel}
         </div>
       )}
       {radiusLabel && (

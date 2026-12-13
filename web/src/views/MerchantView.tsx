@@ -144,6 +144,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   // The server spreads demo customers in rings around the shop, some over the river; show each on the nearest street.
   const customerPoints = useMemo(() => customers.map((c) => onStreet(toScene(c.lat, c.lng))), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each customer's walk to the shop at the selected hour, from the street network and sidewalk crowding.
+  const customerOutside = useMemo(() => customers.map((c) => c.distanceMiles > radius), [customers.length, radius]); // eslint-disable-line react-hooks/exhaustive-deps
   const customerWalks = useMemo(() => customerPoints.map((p) => walkAt(p, walkField)), [customerPoints, walkField]);
   const inside = customers.filter((c) => c.distanceMiles <= radius).length;
   const busyness = intensity(day, nowHour()) / Math.max(...hourly[day]);
@@ -173,7 +174,8 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     detail: `${minutes === 0 ? 'Arriving' : `${minutes} min`}`,
     active: focusedPickup === order.id,
   }));
-  const shopMarkers = Object.values(merchantLocations).map((merchant) => {
+  // Your own shop is the centre of the circle (drawn with shopLabel); the rest are labelled pins.
+  const shopMarkers = Object.values(merchantLocations).filter((merchant) => merchant.id !== state?.merchantId).map((merchant) => {
     const entry = directory.find((item) => item.id === merchant.id);
     const listing = entry ? { ...merchant, name: entry.name, lat: entry.location.lat, lng: entry.location.lng,
       logo: entry.logo ?? merchant.logo } : merchant;
@@ -181,6 +183,17 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
       detail: merchant.id === state?.merchantId ? 'Your shop' : merchant.neighborhood ?? 'Open shop', logo: listing.logo,
       active: merchant.id === state?.merchantId };
   });
+
+  // A suggestion link (/?view=merchant&sku=…&discount=…) opens the flow with that item and discount filled in.
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current || !menu.length) return;
+    const params = new URLSearchParams(location.search);
+    const sku = params.get('sku'), discount = Number(params.get('discount'));
+    if (!sku || !menu.some((i) => i.sku === sku)) return;
+    linked.current = true;
+    setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
+  }, [menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!state) {
     return <div className="grid h-full place-items-center p-8 text-[14px] text-slate">{server.offline ? 'Bilt Pulse is not responding. Start the server with npm start.' : 'Opening your shop'}</div>;
@@ -245,7 +258,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 </section>
               )}
 
-              <MerchantTransactions merchant={state.merchantLocation?.name ?? ''} mode={state.mode} completed={state.merchantAnalytics?.completed ?? 0} />
+              <MerchantTransactions merchantId={merchantId} completed={state.merchantAnalytics?.completed ?? 0} />
 
               {schedules.length > 0 && (
                 <section className="border-t border-rule px-6 py-5" aria-labelledby="saved-title">
@@ -288,7 +301,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
           onRadiusCommit={(m) => setRadius(snap(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
-          customers={showCustomers ? customerPoints : []} customerLabels={showCustomers ? customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : '')) : undefined}
+          customers={showCustomers ? customerPoints : []} customerOutside={customerOutside} shopLabel={`Your shop: ${location_?.name ?? ''}`} customerLabels={showCustomers ? customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : '')) : undefined}
           markers={[...shopMarkers, ...pickupMarkers]} onSelect={(id) => {
             if (id.startsWith('shop:')) {
               const merchant = id.slice(5);

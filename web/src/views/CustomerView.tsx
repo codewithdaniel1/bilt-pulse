@@ -15,7 +15,7 @@ import { PriceSlider } from '@/components/ui/price-slider';
 import { CustomerSettings } from '@/components/CustomerSettings';
 import { Onboarding, loadPrefs, type Prefs } from '@/components/Onboarding';
 import { CustomerApproaches } from '@/components/ApproachSharing';
-import { earnLine, usePartners, type Partner } from '@/lib/partners';
+import { earnLine, termsOf, usePartners, type Partner } from '@/lib/partners';
 import { recordPickupOrder, updatePickupOrder } from '@/lib/orders';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, memberBenefits, type MemberOffer } from '@/data/benefits';
@@ -739,6 +739,7 @@ function StorePanel({ row, walk, ask, benefits, partner, onClose, pickup }: { ro
         {partner?.diningPartner && (
           <p className="mt-3 rounded-xl bg-ink px-3.5 py-2.5 text-[13px] text-paper">
             <span className="font-semibold">Bilt partner.</span> {earnLine(partner)}, on top of this discount and your card’s own rewards.
+            {termsOf(partner) && <span className="mt-1 block text-[11.5px] text-fog">{termsOf(partner)}</span>}
           </p>
         )}
 

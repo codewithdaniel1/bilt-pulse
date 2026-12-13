@@ -1,0 +1,205 @@
+{
+  "center": {
+    "lat": 40.7357905,
+    "lng": -74.0075879,
+    "address": "327 W 11th St, New York, NY 10014"
+  },
+  "radiusMiles": 1,
+  "rowFormat": {
+    "store_name": "string",
+    "store_id": "string",
+    "store_address": "string",
+    "item_name": "string",
+    "price": "dollars",
+    "search": "the search term below",
+    "source": "grubhub, doordash, ..."
+  },
+  "items": [
+    {
+      "sku": "cafe-CHILD::17433695-8E1E-45DD-A8CE-F5F2330C3A4C",
+      "name": "House Coffee - 12oz",
+      "price": 440,
+      "search": "drip coffee"
+    },
+    {
+      "sku": "cafe-CHILD::E105C2F1-687F-4EFD-8DB7-1A1A657D0540",
+      "name": "Americano - 12oz",
+      "price": 530,
+      "search": "americano"
+    },
+    {
+      "sku": "cafe-FA01D9DF-9B12-4C1C-A4AE-8CA5FA7D4768",
+      "name": "Espresso",
+      "price": 470,
+      "search": "espresso"
+    },
+    {
+      "sku": "cafe-CHILD::7B33A316-675A-439F-A108-36E45B4E6EFF",
+      "name": "Latte - 12oz",
+      "price": 640,
+      "search": "latte"
+    },
+    {
+      "sku": "cafe-CHILD::A1C69A94-CF37-4B37-B192-B30A20E9A6A3",
+      "name": "Cappuccino - 12oz",
+      "price": 610,
+      "search": "cappuccino"
+    },
+    {
+      "sku": "cafe-9FC27DBB-A594-4767-8F44-F49DBB041CB5",
+      "name": "Cortado",
+      "price": 550,
+      "search": "cortado"
+    },
+    {
+      "sku": "cafe-DAE21CE4-1A1E-436A-AC93-9D065DA6745C",
+      "name": "Flat White",
+      "price": 580,
+      "search": "flat white"
+    },
+    {
+      "sku": "cafe-765705BD-A568-4F42-8817-5A216AC690BD",
+      "name": "Macchiato",
+      "price": 530,
+      "search": "macchiato"
+    },
+    {
+      "sku": "cafe-CHILD::31664461-8B69-4ED1-8941-FE884099013D",
+      "name": "Café Mocha - 12oz",
+      "price": 720,
+      "search": "mocha"
+    },
+    {
+      "sku": "cafe-CHILD::4965281E-33CB-41CF-BF2C-905F6FF7F8F7",
+      "name": "Cold Brew on tap ( Brooklyn Roaster) - 16oz",
+      "price": 660,
+      "search": "cold brew"
+    },
+    {
+      "sku": "cafe-CHILD::78F3F715-DA17-4BF8-907F-32D26B0C9874",
+      "name": "ICED Latte - 16oz",
+      "price": 720,
+      "search": "iced latte"
+    },
+    {
+      "sku": "cafe-CHILD::FA3CBCBA-7D14-43CB-859B-89291AB513C8",
+      "name": "Organic Matcha Latte - 12oz",
+      "price": 660,
+      "search": "matcha latte"
+    },
+    {
+      "sku": "cafe-CHILD::9EDE09E4-E6C4-4B29-AA82-27115EF44FD1",
+      "name": "Vanilla Chai Latte - 12oz",
+      "price": 640,
+      "search": "chai latte"
+    },
+    {
+      "sku": "cafe-CHILD::3575DCA2-46B7-4C29-990A-54CEB71F9119",
+      "name": "Belgian Hot Chocolate made with melted semi sweet chocolate bits - 12oz",
+      "price": 580,
+      "search": "hot chocolate"
+    },
+    {
+      "sku": "cafe-CHILD::ABF08457-6AF1-4F7A-A263-855CBC998FAC",
+      "name": "Hot Tea - 12oz",
+      "price": 470,
+      "search": "hot tea"
+    },
+    {
+      "sku": "cafe-558A93CF-1DF5-4514-B768-1EFC4E768270",
+      "name": "Plain Croissant",
+      "price": 610,
+      "search": "croissant"
+    },
+    {
+      "sku": "cafe-54C09B46-FBE5-4D4F-8BB4-DE962540D45A",
+      "name": "Chocolate Croissant",
+      "price": 660,
+      "search": "chocolate croissant"
+    },
+    {
+      "sku": "cafe-3454EB08-1D2F-4B52-841E-8BD32F8B6285",
+      "name": "Almond Croissant",
+      "price": 660,
+      "search": "almond croissant"
+    },
+    {
+      "sku": "cafe-D8F302D9-4876-4B99-95A1-5D23ECE9F69F",
+      "name": "Blueberry Muffin",
+      "price": 660,
+      "search": "blueberry muffin"
+    },
+    {
+      "sku": "cafe-339F64F0-7A48-4E9B-AC2D-03699568AD3F",
+      "name": "Chocolate Chip Cookie",
+      "price": 660,
+      "search": "chocolate chip cookie"
+    },
+    {
+      "sku": "cafe-B8B5774B-BA66-4462-A6C8-8945251D6B55",
+      "name": "Banana Walnut Loaf",
+      "price": 660,
+      "search": "banana bread"
+    },
+    {
+      "sku": "cafe-CHILD::98403872-B522-4F9B-887F-0A26D120D450",
+      "name": "Bagel with Spread From Zucker's - Cream Cheese",
+      "price": 610,
+      "search": "bagel with cream cheese"
+    },
+    {
+      "sku": "cafe-CHILD::D9652A7A-C1AF-4212-B0EC-A08E9B499A2A",
+      "name": "Avocado Toast - Scrambled Eggs",
+      "price": 2090,
+      "search": "avocado toast"
+    },
+    {
+      "sku": "cafe-54F387D5-7469-40AD-8665-8D796C41E157",
+      "name": "Breakfast Bagel Sandwich",
+      "price": 1540,
+      "search": "bacon egg and cheese bagel"
+    },
+    {
+      "sku": "cafe-7121595B-C5E9-4553-A028-5B0547887884",
+      "name": "Croissant Breakfast Sandwich",
+      "price": 1650,
+      "search": "egg and cheese croissant"
+    },
+    {
+      "sku": "cafe-CHILD::4B27FFFB-648B-4773-B7BF-75F496A50FCD",
+      "name": "Chicken Salad Sandwich - On Croissant",
+      "price": 1760,
+      "search": "chicken salad sandwich"
+    },
+    {
+      "sku": "cafe-6ABBD4CE-A8C0-4462-BBAB-758584A09153",
+      "name": "Ham & Swiss",
+      "price": 1650,
+      "search": "ham and swiss sandwich"
+    },
+    {
+      "sku": "cafe-5C5F1D89-FD7A-42A2-B1F6-EF525295894A",
+      "name": "Caesar Salad",
+      "price": 1650,
+      "search": "caesar salad"
+    },
+    {
+      "sku": "cafe-CHILD::F7BF3ECE-3F1F-47B0-A35F-C7FD8C59983F",
+      "name": "Orange Juice - Small",
+      "price": 610,
+      "search": "orange juice"
+    },
+    {
+      "sku": "cafe-CHILD::AAB28A45-3120-4312-9681-E809EC9BB849",
+      "name": "Make Your Own Smoothie ( Pick 3) - 16 oz",
+      "price": 1430,
+      "search": "smoothie"
+    },
+    {
+      "sku": "cafe-2AF49565-F0F2-4960-9DC5-2B8C1113C2B8",
+      "name": "Buttermilk Pancakes (GF)",
+      "price": 1870,
+      "search": "pancakes"
+    }
+  ]
+}
