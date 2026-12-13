@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
 import { cubicBezier } from 'motion';
+import { useReducedMotion } from 'motion/react';
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, PointsMaterial, SRGBColorSpace, DoubleSide, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Plane, Raycaster, RingGeometry, ShaderMaterial, Vector2, Vector3, type Group,
@@ -14,7 +15,7 @@ import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
 import { Photo } from '@/components/ui/photo';
 
-export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; photo?: string; active?: boolean; muted?: boolean; hidden?: boolean; fresh?: boolean };
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; photo?: string; active?: boolean; muted?: boolean; dimmed?: boolean; hidden?: boolean; fresh?: boolean };
 
 type Props = {
   ringCenter: [number, number];
@@ -312,6 +313,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
 }) {
   const [dragging, setDragging] = useState(false);
   const [hover, setHover] = useState(false);
+  const [near, setNear] = useState(false);
   const ripples = useRef<Group>(null);
   const draft = useRef(radius);
   const { gl, camera, invalidate } = useThree();
@@ -333,12 +335,15 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
       const rect = el.getBoundingClientRect();
       ray.setFromCamera(ndc.set(((last.clientX - rect.left) / rect.width) * 2 - 1, -((last.clientY - rect.top) / rect.height) * 2 + 1), camera);
       if (!ray.ray.intersectPlane(ground, point)) return;
+      setNear(Math.abs(Math.hypot(point.x - center[0], point.z - center[1]) - radius) < Math.max(45, radius * 0.1));
       angle.current = Math.atan2(point.z - center[1], point.x - center[0]);
       place();
     };
     const onMove = (e: PointerEvent) => { if (e.pointerType !== 'mouse' || e.buttons) return; last = e; if (!frame) frame = requestAnimationFrame(apply); };
     el.addEventListener('pointermove', onMove);
-    return () => { el.removeEventListener('pointermove', onMove); cancelAnimationFrame(frame); };
+    const onLeave = () => setNear(false);
+    el.addEventListener('pointerleave', onLeave);
+    return () => { el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerleave', onLeave); cancelAnimationFrame(frame); };
   }, [editable, center[0], center[1], radius, camera, gl]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(place, [radius]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
@@ -419,7 +424,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
           <mesh geometry={hit} position-y={1} onPointerDown={begin} onPointerOver={() => setHover(true)} onPointerOut={() => setHover(false)}>
             <meshBasicMaterial visible={false} />
           </mesh>
-          <group ref={handle} position={[Math.cos(angle.current) * radius, 1.5, Math.sin(angle.current) * radius]}>
+          <group ref={handle} visible={dragging || hover || near || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches)} position={[Math.cos(angle.current) * radius, 1.5, Math.sin(angle.current) * radius]}>
             <mesh rotation-x={-Math.PI / 2} renderOrder={11}>
               <circleGeometry args={[Math.max(17, radius * 0.027), 32]} />
               <meshBasicMaterial color="#000000" depthTest={false} />
@@ -537,18 +542,19 @@ function Markers({ markers, onSelect, layer }: { markers: MapMarker[]; onSelect?
         <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]} visible={!marker.hidden}>
           <mesh rotation-x={-Math.PI / 2} position-y={1.2} renderOrder={11}>
             <circleGeometry args={[marker.active ? 9 : 7, 24]} />
-            <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} depthTest={false} />
+            <meshBasicMaterial color="#000000" transparent opacity={marker.dimmed ? 0.08 : marker.muted ? 0.25 : 1} depthTest={false} />
           </mesh>
           <mesh rotation-x={-Math.PI / 2} position-y={1.3} renderOrder={12}>
             <circleGeometry args={[marker.active ? 6 : 4.5, 24]} />
-            <meshBasicMaterial color="#ffffff" depthTest={false} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={marker.dimmed ? 0.12 : 1} depthTest={false} />
           </mesh>
           <Html portal={layer as React.RefObject<HTMLElement>} position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
               tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
               title={[marker.title, marker.detail].filter(Boolean).join(' · ')}
-              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}pointer-events-auto inline-flex w-max max-w-[240px] origin-bottom -translate-y-[calc(100%+8px)] items-center gap-1.5 overflow-hidden rounded-md px-2.5 py-2 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[background-color,color,opacity] duration-200 tnum ${marker.active ? 'bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper text-graphite ring-1 ring-rule' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
+              style={{ opacity: marker.dimmed ? 0.14 : 1 }}
+              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}pointer-events-auto inline-flex w-max max-w-[240px] origin-bottom -translate-y-[calc(100%+8px)] items-center gap-1.5 overflow-hidden rounded-md px-2.5 py-2 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift ring-1 ring-rule transition-[background-color,color,opacity] duration-200 tnum ${marker.active ? 'bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper text-graphite' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
             >
               {marker.logo && <span className="inline-block size-4 shrink-0 rounded-[3px] bg-paper bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.photo && <Photo id={marker.photo} alt="" className="size-7 shrink-0 rounded-[3px]" />}
@@ -776,6 +782,45 @@ function MapAnimationClock({ running }: { running: boolean }) {
   return null;
 }
 
+/** Arrow-key panning is enabled when the map canvas has focus. */
+function KeyboardPan({ controls }: { controls: React.RefObject<MapControlsImpl | null> }) {
+  const { camera, gl, invalidate } = useThree();
+  useEffect(() => {
+    const canvas = gl.domElement;
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', 'Neighborhood map. Use arrow keys to pan.');
+    const focusMap = () => canvas.focus({ preventScroll: true });
+    const pan = (event: KeyboardEvent) => {
+      if (document.activeElement !== canvas || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      const control = controls.current;
+      if (!control) return;
+      event.preventDefault();
+      const forward = camera.getWorldDirection(new Vector3());
+      forward.y = 0;
+      if (forward.lengthSq() < 1e-6) return;
+      forward.normalize();
+      const right = new Vector3().crossVectors(forward, new Vector3(0, 1, 0)).normalize();
+      const direction = event.key === 'ArrowLeft' ? right
+        : event.key === 'ArrowRight' ? right.clone().negate()
+          : event.key === 'ArrowUp' ? forward : forward.clone().negate();
+      const distance = Math.min(240, Math.max(35, camera.position.distanceTo(control.target) * 0.075));
+      direction.multiplyScalar(distance);
+      camera.position.add(direction);
+      control.target.add(direction);
+      control.update();
+      invalidate();
+    };
+    canvas.addEventListener('pointerdown', focusMap);
+    canvas.addEventListener('keydown', pan);
+    return () => {
+      canvas.removeEventListener('pointerdown', focusMap);
+      canvas.removeEventListener('keydown', pan);
+    };
+  }, [camera, controls, gl, invalidate]);
+  return null;
+}
+
 export function CityMap({
   ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, routeLegs, walkTimes, deadSpots, customers, customerLabels, customerOutside, maxZoomOut = 3400, overviewRadius, viewKey, className, children, paused = false,
 }: Props) {
@@ -785,6 +830,7 @@ export function CityMap({
   const shopLabelRef = useRef<HTMLDivElement | null>(null);
   const customerLayer = useRef<HTMLDivElement | null>(null);
   const markerLayer = useRef<HTMLDivElement | null>(null);
+  const reduceMotion = useReducedMotion();
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
@@ -806,7 +852,7 @@ export function CityMap({
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
         aria-label="Neighborhood map"
       >
-        <MapAnimationClock running={!hidden && !paused && (Boolean(people) || Boolean(live))} />
+        <MapAnimationClock running={!hidden && !paused && !reduceMotion && (Boolean(people) || Boolean(live))} />
         <Suspense fallback={null}>
           <Rig focus={you ?? ringCenter} radius={radius} overviewRadius={overviewRadius} controls={controls} maxDistance={maxZoomOut} viewKey={viewKey} />
           <CityOverview />
@@ -829,6 +875,7 @@ export function CityMap({
             ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={200} maxDistance={maxZoomOut}
             screenSpacePanning={false}
           />
+          <KeyboardPan controls={controls} />
         </Suspense>
       </Canvas>
       <div ref={markerLayer} className="pointer-events-none absolute inset-0 overflow-hidden" />

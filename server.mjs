@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -58,6 +58,7 @@ const files = new Map([
   ['/cafe-logo.png', ['cafe-logo.png', 'image/png']],
   ['/catch-nyc-logo.png', ['catch-nyc-logo.png', 'image/png']],
   ['/kobrick-logo.png', ['kobrick-logo.png', 'image/png']],
+  ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
   ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
   ['/fonts/schibsted-grotesk.woff2', ['fonts/schibsted-grotesk.woff2', 'font/woff2']],
   ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
@@ -87,7 +88,7 @@ export function readConfig(env) {
   }
   const common = {
     mode, origin, database: env.PULSE_DB_PATH ?? (mode === 'demo' ? 'data/11th-street-cafe.sqlite' : 'data/pulse.sqlite'),
-    memberEnabled: mode === 'staging' || env.BILT_MEMBER_ENABLED === '1',
+    memberEnabled: mode === 'staging' || env.BILT_MEMBER_ENABLED !== '0',
     llm: llmConfig(env),
     stringKey: env.STRING_API_KEY?.trim() || null,
     googleKey: env.GOOGLE_MAPS_API_KEY?.trim() || null,
@@ -173,6 +174,31 @@ function safeOffer(offer, merchant = false) {
 function safeClaim(claim) {
   if (!claim) return null;
   return { id: claim.id, status: claim.status, expires: claim.expires, ready: Boolean(claim.external_id) };
+}
+
+// The random HttpOnly visitor cookie unlocks the saved connection for that browser.
+function saveMemberConnection(session, key) {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', Buffer.from(key, 'base64url'), nonce);
+  const data = cipher.update(JSON.stringify({ member: session.member, memberConnection: session.memberConnection }));
+  const ciphertext = Buffer.concat([data, cipher.final()]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]);
+}
+
+function restoreMemberConnection(saved, key) {
+  if (!saved) return {};
+  try {
+    const bytes = Buffer.from(saved);
+    const decipher = createDecipheriv('aes-256-gcm', Buffer.from(key, 'base64url'), bytes.subarray(0, 12));
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function publicOrder({ lines, total }) {
+  return { total, lines: lines.map(({ product, price, quantity }) => ({ name: product.name, price, quantity })) };
 }
 
 function resetDemoWorkspaces(workspaces, index = 0) {
@@ -322,6 +348,11 @@ export function createPulseServer(config, services = {}) {
     id, name: product.merchant, logo: location?.logo ?? null,
   }));
 
+  function trackMemberSession(session, key) {
+    session.onMemberChange = () => store.saveMemberSession(digest(key), session.member ? saveMemberConnection(session, key) : null);
+    return session;
+  }
+
   function sessionFor(request, response, create = true) {
     const key = /(?:^|;\s*)pulse_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
     const existing = sessions.get(key);
@@ -329,18 +360,22 @@ export function createPulseServer(config, services = {}) {
     if (existing && existing.expires > now) return existing;
     const visitor = key && store.findVisitor(digest(key), now);
     if (visitor) {
-      const session = { ...visitor, merchant: false };
+      const { customer, expires, member_session } = visitor;
+      const saved = memberEnabled ? restoreMemberConnection(member_session, key) : {};
+      const session = trackMemberSession({ customer, expires, merchant: false, ...saved }, key);
       sessions.set(key, session);
       return session;
     }
     if (!create) return null;
     const id = randomBytes(32).toString('base64url');
-    const session = {
+    const session = trackMemberSession({
       customer: randomBytes(18).toString('base64url'), expires: now + sessionAge, merchant: false,
-    };
+    }, id);
     store.rememberVisitor(digest(id), session.customer, session.expires);
     sessions.set(id, session);
-    response.setHeader('Set-Cookie', `pulse_session=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${sessionAge / 1000}`);
+    // Keep the visitor and linked Bilt account for this browser session only.
+    // A session cookie survives account/workspace switches in the tab and clears when the browser closes.
+    response.setHeader('Set-Cookie', `pulse_session=${id}; HttpOnly; SameSite=Lax; Path=/`);
     return session;
   }
 
@@ -373,9 +408,11 @@ export function createPulseServer(config, services = {}) {
     if (cached && cached.connection === connection && (cached.pending || cached.until > Date.now())) {
       return cached.pending ?? cached.value;
     }
-    const read = { connection };
+    const read = { connection, value: cached?.connection === connection ? cached.value : undefined };
     reads.set(directory, read);
-    read.pending = Promise.resolve().then(() => directory.check(session))
+    read.pending = Promise.resolve().then(() => directory.check(session, {
+      onProgress: (snapshot) => { read.progress = snapshot; },
+    }))
       .catch((error) => {
         if (error instanceof HttpError && error.status === 401) throw error;
         return directory.fallback('unavailable', [], new Date().toISOString());
@@ -394,7 +431,11 @@ export function createPulseServer(config, services = {}) {
     } finally {
       read.pending = null;
     }
-    read.until = Date.now() + (read.value.biltStatus === 'unavailable' ? 30_000 : directoryCacheMs);
+    const unavailable = read.value.biltStatus === 'unavailable';
+    if (unavailable && cached?.connection === connection && cached.value?.merchants?.length) {
+      read.value = { ...cached.value, biltStatus: 'partial' };
+    }
+    read.until = Date.now() + (unavailable ? 30_000 : directoryCacheMs);
     return read.value;
   }
 
@@ -459,7 +500,10 @@ export function createPulseServer(config, services = {}) {
       offer: safeOffer(customer.offer),
       customerOffers: customer.offers.map((offer) => safeOffer(offer)),
       customerLaunches: customer.launches.map(({ offer, availability }) => ({ ...safeOffer(offer), availability })),
-      claim: safeClaim(customer.claim),
+      claim: customer.claim ? {
+        ...safeClaim(customer.claim),
+        order: publicOrder(store.orderFor(customer.claim.id)),
+      } : null,
       distance: customer.distance,
       memberConnected: Boolean(session.member),
       memberRevision: session.member ? session.memberConnection : null,
@@ -499,15 +543,15 @@ export function createPulseServer(config, services = {}) {
       radius: input.radius, source: 'gps' };
   }
 
-  function verifyCheckout(data, claim, offer) {
+  function verifyCheckout(data, claim, total) {
     if (typeof data.sessionId !== 'string' || !/^[A-Fa-f0-9-]{36}$/.test(data.sessionId) ||
         (claim.external_id && data.sessionId !== claim.external_id) || data.mode !== 'hosted' ||
-        data.orderId !== claim.id || data.amounts?.currency !== 'USD' || data.amounts?.subtotalCents !== offer.price) {
+        data.orderId !== claim.id || data.amounts?.currency !== 'USD' || data.amounts?.subtotalCents !== total) {
       throw new HttpError(502, 'Bilt staging returned a session that could not be matched to the approved offer.');
     }
   }
 
-  function applyStatus(data, claim) {
+  function applyStatus(store, data, claim) {
     if (['COMPLETED', 'CAPTURED'].includes(data.status) && data.checkoutPaymentId) {
       store.finishCheckout(claim.id, data.sessionId, 'completed');
     } else if (['CANCELLED', 'EXPIRED', 'FAILED', 'REVERSED'].includes(data.status)) {
@@ -515,14 +559,15 @@ export function createPulseServer(config, services = {}) {
     }
   }
 
-  async function openCheckout(session, id) {
+  async function openCheckout(store, session, id) {
     if (!session.member || !session.checkedOffers) throw new HttpError(403, 'Connect to Bilt and check member offers first.');
-    const { claim, offer } = store.readClaim(id, session.customer);
+    const { claim } = store.readClaim(id, session.customer);
+    const { lines, total } = store.orderFor(id);
     if (claim.status === 'completed') return null;
     if (checkoutOperations.has(id)) throw new HttpError(409, 'Checkout is already opening. Try again in a moment.');
     checkoutOperations.add(id);
     try {
-      const request = buildStagingCheckoutRequest({ orderId: id, offer, origin, testCustomerId: config.checkoutCustomerId });
+      const request = buildStagingCheckoutRequest({ orderId: id, lines, origin, testCustomerId: config.checkoutCustomerId });
       const payload = store.startCheckout(id, session.customer, request);
       let result;
       try {
@@ -531,16 +576,16 @@ export function createPulseServer(config, services = {}) {
         if (claim.status === 'held' && error.rejectedBeforeCreation) store.resumeHold(id);
         throw error;
       }
-      verifyCheckout(result.data, claim, offer);
+      verifyCheckout(result.data, claim, total);
       store.attachCheckout(id, result.data.sessionId);
-      applyStatus(result.data, claim);
+      applyStatus(store, result.data, claim);
       return result.data.status === 'OPEN' ? result.link : null;
     } finally {
       checkoutOperations.delete(id);
     }
   }
 
-  async function updateCheckout(claim, offer) {
+  async function updateCheckout(store, claim) {
     if (claim.status !== 'checkout' || checkoutOperations.has(claim.id)) return;
     checkoutOperations.add(claim.id);
     try {
@@ -553,9 +598,9 @@ export function createPulseServer(config, services = {}) {
         data = sessions?.[0];
         if (!data) return;
       }
-      verifyCheckout(data, claim, offer);
+      verifyCheckout(data, claim, store.orderFor(claim.id).total);
       if (!claim.external_id) store.attachCheckout(claim.id, data.sessionId);
-      applyStatus(data, claim);
+      applyStatus(store, data, claim);
     } finally {
       checkoutOperations.delete(claim.id);
     }
@@ -598,8 +643,19 @@ export function createPulseServer(config, services = {}) {
     if (request.method === 'GET' && merchantDirectory) {
       const session = sessionFor(request, response, false);
       const reads = session && directoryReads.get(session);
-      if (url.searchParams.get('refresh') === '1' && !reads?.get(merchantDirectory)?.pending) reads?.delete(merchantDirectory);
-      return json(response, 200, await getMerchantDirectory(merchantDirectory, session, request.headers['sec-fetch-site']));
+      const existing = reads?.get(merchantDirectory);
+      if (url.searchParams.get('refresh') === '1' && existing && !existing.pending) existing.until = 0;
+      const result = getMerchantDirectory(merchantDirectory, session, request.headers['sec-fetch-site']);
+      if (url.searchParams.get('incremental') === '1' && session?.member
+        && ['same-origin', 'none', undefined].includes(request.headers['sec-fetch-site'])) {
+        const current = directoryReads.get(session)?.get(merchantDirectory);
+        if (current?.pending) {
+          void result.catch(() => {});
+          const visible = current.value ?? current.progress ?? merchantDirectory.fallback('loading');
+          return json(response, 200, { ...visible, loading: true });
+        }
+      }
+      return json(response, 200, await result);
     }
     const merchantId = url.searchParams.get('merchant');
     const workspace = merchantId === null ? primary : workspaces.get(merchantId);
@@ -689,9 +745,15 @@ export function createPulseServer(config, services = {}) {
       // ?date=YYYY-MM-DD for one business day; without it, the whole record.
       const date = url.searchParams.get('date');
       if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(422, 'Use date=YYYY-MM-DD.');
-      const record = transactionRecord(workspace.insights, workspace.menu ?? [workspace.product]);
+      const record = [...workspace.store.merchantTransactions(), ...transactionRecord(workspace.insights, workspace.menu ?? [workspace.product])];
       const rows = date ? record.filter((t) => t.local_date === date) : record;
       return json(response, 200, { merchant: workspace.product.merchant, count: rows.length, transactions: rows });
+    }
+    if (request.method === 'GET' && path === '/api/merchant/events') {
+      requireMerchant(sessionFor(request, response, false));
+      const since = Number(url.searchParams.get('since') ?? 0);
+      if (!Number.isSafeInteger(since) || since < 0) throw new HttpError(422, 'Choose a valid event time.');
+      return json(response, 200, { events: workspace.store.merchantEvents(since) });
     }
     if (request.method === 'GET' && path === '/api/merchant/scrape-list') {
       requireMerchant(sessionFor(request, response, false));
@@ -765,6 +827,9 @@ export function createPulseServer(config, services = {}) {
       else if (path.endsWith('/relaunch')) store.publish(input, input.id ?? null, workspace.location);
       else if (path.endsWith('/end')) store.end(input.id);
       else store.deleteOffer(input.id);
+    } else if (path === '/api/merchant/edit-discount') {
+      requireMerchant(session);
+      store.editDiscount(input.replaces, input.items, workspace.location);
     } else if (path === '/api/merchant/chat') {
       requireMerchant(session);
       if (!config.groq) throw new HttpError(503, 'The assistant is not configured.');
@@ -831,8 +896,12 @@ export function createPulseServer(config, services = {}) {
       session.demoDiscoveryOff = true;
     } else if (path === '/api/claims') {
       store.reserve(input.id, session.customer, customerLocation(session, workspace), input.afterClaimId);
+    } else if (path === '/api/claims/cart') {
+      store.reserveCart(input.items, session.customer, customerLocation(session, workspace));
     } else if (path === '/api/claims/demo-complete' && mode === 'demo') {
       store.completeDemo(input.id, session.customer);
+    } else if (path === '/api/claims/nearby') {
+      store.nearby(input.id, session.customer);
     } else if (path === '/api/member/connect' && memberEnabled) {
       extra = { redirect: startMemberConnect(session, origin) };
       session.oauthMerchant = workspace.id;
@@ -843,6 +912,7 @@ export function createPulseServer(config, services = {}) {
       delete session.benefitRead;
       delete session.member;
       delete session.memberConnection;
+      session.onMemberChange();
       delete session.oauth;
       delete session.oauthExchange;
       delete session.oauthMerchant;
@@ -893,12 +963,13 @@ export function createPulseServer(config, services = {}) {
         read.running = false;
       }
     } else if (path === '/api/checkout/open' && checkout) {
-      extra = { redirect: await openCheckout(session, input.id) };
+      const redirect = await openCheckout(store, session, input.id);
+      extra = { redirect, checkoutStatus: store.readClaim(input.id, session.customer).claim.status };
     } else if (path === '/api/checkout/status' && checkout) {
       if ((session.lastCheckoutRead ?? 0) > Date.now() - 2500) throw new HttpError(429, 'Wait a moment before checking again.');
       session.lastCheckoutRead = Date.now();
-      const { claim, offer } = store.readClaim(input.id, session.customer);
-      await updateCheckout(claim, offer);
+      const { claim } = store.readClaim(input.id, session.customer);
+      await updateCheckout(store, claim);
       extra = { checkoutStatus: store.readClaim(input.id, session.customer).claim.status };
     } else if (path === '/api/merchant/reconcile' && checkout) {
       if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
@@ -907,7 +978,7 @@ export function createPulseServer(config, services = {}) {
       const pending = store.pendingCheckouts();
       const start = (session.reconcileOffset ?? 0) % Math.max(1, pending.length);
       session.reconcileOffset = start + 5 < pending.length ? start + 5 : 0;
-      const results = await Promise.allSettled(pending.slice(start, start + 5).map(({ claim, offer }) => updateCheckout(claim, offer)));
+      const results = await Promise.allSettled(pending.slice(start, start + 5).map(({ claim }) => updateCheckout(store, claim)));
       if (results.some((result) => result.status === 'rejected')) {
         throw new HttpError(502, 'Some staging checkouts could not be verified. Try again shortly.');
       }

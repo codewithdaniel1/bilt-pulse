@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Select } from 'radix-ui';
 import { ArrowLeft, BarChart3, Check, ChevronDown, Coffee, Croissant, CupSoda, EggFried, Fish, MapPin, Plus, Salad, Sandwich, Search, UserRound, UtensilsCrossed } from 'lucide-react';
-import { menuPhoto } from '@/data/menu-photos';
+import { menuPhoto, menuPhotoCandidates } from '@/data/menu-photos';
 import { photoCredits } from '@/data/photo-credits';
 import { Photo, hasPhoto } from '@/components/ui/photo';
 import { useShopResearch, type ResearchedItem } from '@/lib/shop-research';
-import { offerPhoto } from '@/lib/offer-photos';
+import { offerPhoto, offerPhotoCandidates } from '@/lib/offer-photos';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,8 @@ import { NumberStepper } from '@/components/ui/number-stepper';
 import { IncomingOrders } from '@/components/IncomingOrders';
 import { MerchantTransactions } from '@/components/MerchantTransactions';
 import { CustomerCircle } from '@/components/CustomerCircle';
+import { messageFor, useMerchantEvents } from '@/lib/notify';
+import { Bell, BellRing } from 'lucide-react';
 import { MerchantAnalytics } from '@/components/MerchantAnalytics';
 import { syncMember } from '@/lib/member';
 import { approachLocation, hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
@@ -42,8 +44,11 @@ const today = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' :
 const discounted = (price: number, discount: number) => price - Math.round((price * discount) / 100);
 const hourLabel = (h: number) => `${Math.floor(h) % 12 || 12}${h % 1 ? ':30' : ''}${h < 12 || h === 24 ? 'am' : 'pm'}`;
 /** The server accepts these offer radii; the map drags freely and settles on the nearest. */
-const RADII = [0.25, 0.5, 1];
-const snap = (miles: number) => RADII.reduce((best, r) => (Math.abs(r - miles) < Math.abs(best - miles) ? r : best), RADII[0]);
+/** The map's circle moves freely: any radius from 0.1 to 1 mile, in steps of 0.05. */
+const freeRadius = (miles: number) => Math.min(1, Math.max(0.1, Math.round(miles * 20) / 20));
+/** Share of nearby customers expected to buy: a 4% base, rising 0.6 points per percent off, capped at 40%. */
+const takeUp = (discount: number) => Math.min(0.4, 0.04 + 0.006 * discount);
+const predictBuyers = (customersInside: number, discount: number, cap: number) => Math.min(cap, Math.round(customersInside * takeUp(discount)));
 const areas = [{ miles: 0.25, label: 'Nearby', sub: '¼ mile' }, { miles: 0.5, label: 'Neighborhood', sub: '½ mile' }, { miles: 1, label: 'Wider area', sub: '1 mile' }];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** Menu names come straight from the café's site; drop phone numbers and stray dashes for display. */
@@ -56,7 +61,7 @@ export const cleanName = (name: string) => {
 
 type Scope = { kind: 'store' } | { kind: 'category'; category: string } | { kind: 'items'; skus: string[] };
 type When = { kind: 'now'; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
-type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number };
+type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number; replaces?: string[] };
 type Schedule = Draft & { id: string; on: boolean; lastRun: string | null };
 
 const itemsIn = (menu: MenuEntry[], scope: Scope) =>
@@ -117,6 +122,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const [mapRadius, setMapRadius] = useState(0.5);
   const [previewHour, setPreviewHour] = useState<number | null>(null);
   const [schedules, setSchedules] = useState<Schedule[]>(() => loadSchedules(merchantId));
+  const alerts = useMerchantEvents(merchantId, activeView && Boolean(backendState?.merchantAccess));
   const day = today();
   const hour = previewHour ?? nowHour();
 
@@ -218,7 +224,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     const sku = params.get('sku'), discount = Number(params.get('discount'));
     if (!sku || !menu.some((i) => i.sku === sku)) return;
     linked.current = true;
-    setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
+    setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
   }, [menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Escape backs out of the discount flow, then a focused pickup.
@@ -251,18 +257,36 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     }} />;
 
   function startNew() {
-    setDraft({ scope: { kind: 'store' }, discount: 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
+    setDraft({ scope: { kind: 'store' }, discount: 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
   }
   async function submit(next: Draft) {
-    const settled = { ...next, radius: snap(next.radius) };
+    const settled = { ...next, radius: freeRadius(next.radius) };
     if (settled.when.kind === 'schedule') {
       setSchedules((all) => [{ ...settled, id: Math.random().toString(36).slice(2, 9), on: true, lastRun: null }, ...all]);
       setDraft(null);
       notify(`Saved. It starts ${daysLabel(settled.when.days).toLowerCase()} at ${hourLabel(settled.when.start)}.`);
       return;
     }
-    const count = await publish(state!, merchantId, menu, settled);
-    if (count) { setDraft(null); notify(`Your discount is live on ${count} ${count === 1 ? 'item' : 'items'}. Nearby customers are being told now.`); }
+    let count: number;
+    if (settled.replaces?.length) {
+      const { minutes } = settled.when;
+      const items = itemsIn(menu, settled.scope).filter((item) => !tooDeep([item], settled.discount).length)
+        .map((item) => ({ sku: item.sku, trigger: 'Slow foot traffic', discount: settled.discount,
+          quantity: Math.min(settled.limit, item.inventory), minutes, radius: settled.radius }));
+      try {
+        await act('merchant/edit-discount', { replaces: settled.replaces, items }, merchantId);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not update this discount.', true);
+        return;
+      }
+      count = items.length;
+    } else {
+      count = await publish(state!, merchantId, menu, settled);
+    }
+    if (count) {
+      setDraft(null);
+      notify(settled.replaces?.length ? 'Discount updated.' : `Your discount is live on ${count} ${count === 1 ? 'item' : 'items'}. Nearby customers are being told now.`);
+    }
   }
 
   return (
@@ -272,14 +296,19 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
         <AnimatePresence mode="wait" initial={false}>
           {draft ? (
             <motion.div key="wizard" className="h-full" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
-              <Wizard menu={menu} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} inside={(d) => customers.filter((c) => c.distanceMiles <= d).length} />
+              <Wizard menu={menu} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} inside={(d) => customers.filter((c) => c.distanceMiles <= d).length} quiet={busyness <= 0.5} />
             </motion.div>
           ) : (
             <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
               <section className="px-6 pt-6 pb-6">
                 <ShopHeader state={state} />
-                <Button className="mt-3" size="sm" variant="outline" disabled={!state.merchantAccess}
-                  onClick={() => setAnalyticsOpen(true)}><BarChart3 className="size-4" />Sales &amp; insights</Button>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" disabled={!state.merchantAccess}
+                    onClick={() => setAnalyticsOpen(true)}><BarChart3 className="size-4" />Sales &amp; insights</Button>
+                  {alerts.permission === 'default' && <Button size="sm" variant="outline" onClick={() => void alerts.enable()}><Bell className="size-4" />Turn on order alerts</Button>}
+                  {alerts.permission === 'granted' && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-slate"><BellRing className="size-3.5" />Order alerts on</span>}
+                  {alerts.permission === 'denied' && <span className="text-[12.5px] text-slate">Alerts are blocked in this browser’s site settings</span>}
+                </div>
                 <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-[-0.03em]">{busyness > 0.8 ? 'Busy right now' : busyness > 0.5 ? 'Steady right now' : 'Quiet right now'}</h1>
                 <p className="mt-1.5 text-[14.5px] text-graphite">
                   {inside} customers are within {milesLabel(radius)} of your shop. The farthest are about a {reach.edge} minute walk away at {formatHour(hour)}.
@@ -287,16 +316,31 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 {!groups.length && <Button size="lg" className="mt-5 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>}
               </section>
 
+              {alerts.recent.length > 0 && <details className="mx-6 mb-5 rounded-lg border border-rule px-4 py-3">
+                <summary className="cursor-pointer text-[14px] font-semibold">Order notifications</summary>
+                <ul className="mt-2 divide-y divide-rule">
+                  {alerts.recent.map((event) => {
+                    const message = messageFor(event);
+                    return <li key={event.id} className="py-2.5">
+                      <p className="text-[13px] font-semibold text-ink">{message.title}</p>
+                      <p className="text-[12.5px] text-slate">{message.body}</p>
+                    </li>;
+                  })}
+                </ul>
+              </details>}
               <IncomingOrders orders={shopOrders} selected={focusedPickup} onSelect={focusPickup} eta={eta} now={now} />
-              {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu} />)}
+              {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu}
+                inside={customers.filter((c) => c.distanceMiles <= g.radius).length}
+                onEdit={() => setDraft({ scope: { kind: 'items', skus: g.offers.map((o) => o.sku) }, discount: g.discount, radius: g.radius,
+                  when: { kind: 'now', minutes: Math.min(120, Math.max(30, Math.round((g.expires - now) / 60_000 / 30) * 30)) },
+                  limit: Math.max(1, ...g.offers.map((o) => o.quantity)), replaces: g.offers.map((o) => o.id) })} />)}
               {groups.length > 0 && <div className="px-6 pb-6"><Button variant="outline" className="h-11 w-full" onClick={startNew}><Plus className="size-4" />Start another discount</Button></div>}
 
               {state.merchantAnalytics && (
                 <section className="border-t border-rule px-6 py-5">
-                  <h2 className="text-[15px] font-semibold">Today’s discount orders</h2>
-                  <dl className="mt-3 grid grid-cols-3 gap-4">
-                    <Stat label="On hold" value={String(state.merchantAnalytics.reserved)} />
-                    <Stat label="Completed" value={String(state.merchantAnalytics.completed)} />
+                  <h2 className="text-[15px] font-semibold">Discount orders</h2>
+                  <dl className="mt-3 grid grid-cols-2 gap-4">
+                    <Stat label="Sold" value={String(state.merchantAnalytics.completed)} />
                     <Stat label="Sales" value={money(state.merchantAnalytics.sales)} />
                   </dl>
                   {state.merchantAnalytics.items.length > 0 && (
@@ -309,7 +353,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 </section>
               )}
 
-              <MerchantTransactions merchantId={merchantId} completed={state.merchantAnalytics?.completed ?? 0} />
+              <MerchantTransactions merchantId={merchantId} completed={state.merchantAnalytics?.completed ?? 0} access={state.merchantAccess} reloadKey={alerts.paidAt} />
 
               {schedules.length > 0 && (
                 <section className="border-t border-rule px-6 py-5" aria-labelledby="saved-title">
@@ -350,7 +394,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
         {activeView && <CityMap
           className="absolute inset-0" ringCenter={center} radius={radius * MILE}
           onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
-          onRadiusCommit={(m) => setRadius(snap(m / MILE))}
+          onRadiusCommit={(m) => setRadius(freeRadius(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
           customers={showCustomers ? customerPoints : []} customerOutside={customerOutside} shopLabel={`Your shop: ${location_?.name ?? ''}`} customerLabels={showCustomers ? customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : '')) : undefined}
           markers={[...shopMarkers, ...pickupMarkers]} onSelect={(id) => {
@@ -408,10 +452,8 @@ async function publish(state: ServerState, merchantId: string, menu: MenuEntry[]
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
       try {
-        await request('merchant/publish', {
-          sku: item.sku, trigger: 'Slow foot traffic', discount: draft.discount,
-          quantity: Math.min(draft.limit, item.inventory), minutes, radius: snap(draft.radius),
-        }, merchantId || undefined);
+        const body = { sku: item.sku, trigger: 'Slow foot traffic', discount: draft.discount, quantity: Math.min(draft.limit, item.inventory), minutes, radius: draft.radius };
+        await request('merchant/publish', body, merchantId || undefined);
         count++;
       } catch { failed++; }
     }
@@ -496,11 +538,12 @@ function groupLabel(group: Group, menu: MenuEntry[]) {
   return names.length <= 2 ? names.join(' and ') : `${names.length} items`;
 }
 
-function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number; merchantId: string; menu: MenuEntry[] }) {
+function LiveCard({ group, now, merchantId, menu, inside, onEdit }: { group: Group; now: number; merchantId: string; menu: MenuEntry[]; inside: number; onEdit: () => void }) {
   const [ending, setEnding] = useState(false);
   const left = Math.max(0, Math.ceil((group.expires - now) / 60_000));
   const sold = group.offers.reduce((sum, o) => sum + (o.completed ?? 0), 0);
-  const held = group.offers.reduce((sum, o) => sum + (o.held ?? 0), 0);
+  const total = group.offers.reduce((sum, o) => sum + o.quantity, 0);
+  const expected = Math.max(sold, predictBuyers(inside, group.discount, total));
   const names = group.offers.map((o) => cleanName(o.name));
   return (
     <section className="mx-6 mb-6 rounded-lg bg-ink p-5 text-paper" aria-label="Running discount">
@@ -513,11 +556,13 @@ function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number;
         </details>
       )}
       <div className="mt-4 grid grid-cols-3 gap-3">
-        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{left}</p><p className="mt-1 text-[12px] text-fog">min left</p></div>
-        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{held}</p><p className="mt-1 text-[12px] text-fog">on hold</p></div>
-        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{sold}</p><p className="mt-1 text-[12px] text-fog">sold</p></div>
+        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{left}</p><p className="mt-1 text-[12px] text-fog">minutes left</p></div>
+        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">{sold}<span className="text-[16px] font-semibold text-fog"> / {total}</span></p><p className="mt-1 text-[12px] text-fog">sold</p></div>
+        <div><p className="text-[28px] leading-none font-bold tracking-[-0.03em] tnum">~{expected}</p><p className="mt-1 text-[12px] text-fog" title={`${inside} customers within ${milesLabel(group.radius)}, about ${Math.round(takeUp(group.discount) * 100)}% expected to buy at ${group.discount}% off`}>expected buyers</p></div>
       </div>
-      <Button className="mt-5 h-10 w-full bg-paper text-ink hover:bg-mist" disabled={ending}
+      <div className="mt-5 grid grid-cols-[auto_1fr] gap-2">
+      <Button variant="outline" className="h-10 border-white/25 bg-transparent px-4 text-paper hover:border-white/60 hover:bg-white/5" disabled={ending} onClick={onEdit}>Edit</Button>
+      <Button className="h-10 w-full bg-paper text-ink hover:bg-mist" disabled={ending}
         onClick={async () => {
           setEnding(true);
           let failed = 0;
@@ -526,9 +571,10 @@ function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number;
               try { await act('merchant/end', { id: o.id }, merchantId); } catch { failed++; }
             }
             if (failed) notify(`${failed} ${failed === 1 ? 'offer is' : 'offers are'} still running. Try ending them again.`, true);
-            else notify('Discount ended. Orders already placed still count.');
+            else notify('Discount ended.');
           } finally { setEnding(false); }
         }}>{ending ? 'Ending…' : 'End now'}</Button>
+      </div>
     </section>
   );
 }
@@ -606,6 +652,8 @@ function MenuSection({ menu, researched = [] }: { menu: MenuEntry[]; researched?
   const [category, setCategory] = useState<string | null>(null);
   if (!menu.length) return null;
   const shown = category ? menu.filter((i) => i.category === category) : menu;
+  const shownPhotos = new Set<string>();
+  let prevPhoto: string | null = null;
   return (
     <details className="group border-t border-rule px-6 py-4">
       <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold text-ink">
@@ -626,15 +674,25 @@ function MenuSection({ menu, researched = [] }: { menu: MenuEntry[]; researched?
       <ul className="mt-3 grid grid-cols-2 gap-2.5">
         {shown.map((item) => {
           const Icon = menuIcon(item);
-          const photo = photoForMenuItem(item);
           const actual = researched.find((entry) => entry.name.toLowerCase() === item.name.toLowerCase()
             && entry.photo && /^\/menu-images\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(entry.photo));
+          const candidates = [...menuPhotoCandidates(item), ...offerPhotoCandidates({ id: item.sku, headline: item.name, category: item.category })];
+          const chosenBundled = candidates.find((k) => hasPhoto(k) && !shownPhotos.has(k))
+            ?? candidates.find((k) => hasPhoto(k) && k !== prevPhoto)
+            ?? photoForMenuItem(item);
+          const source = actual?.photo && !shownPhotos.has(actual.photo) ? actual.photo : chosenBundled;
+          const useActual = Boolean(actual?.photo && source === actual.photo);
+          const useImage = Boolean(source && (useActual || (hasPhoto(source) && source !== prevPhoto)));
+          if (useImage && source) {
+            shownPhotos.add(source);
+            prevPhoto = source;
+          }
           return (
             <li key={item.sku} className="overflow-hidden rounded-lg bg-paper ring-1 ring-rule ring-inset">
               <div className="flex aspect-[4/3] items-center justify-center bg-mist">
-                {actual ? <img src={actual.photo!} alt={cleanName(item.name)} loading="lazy" decoding="async" className="size-full object-cover" />
-                  : photo && hasPhoto(photo) ? <Photo id={photo} alt={cleanName(item.name)} className="size-full" />
-                  : <span className="flex flex-col items-center gap-2 text-[11px] text-slate"><Icon className="size-8 text-fog" strokeWidth={1.5} aria-hidden />Photo unavailable</span>}
+                {useImage && useActual ? <img src={actual!.photo!} alt={cleanName(item.name)} loading="lazy" decoding="async" className="size-full object-cover" />
+                  : useImage && source && hasPhoto(source) ? <Photo id={source} alt={cleanName(item.name)} className="size-full" />
+                  : <span className="flex flex-col items-center gap-2 text-[11px] text-slate"><Icon className="size-8 text-fog" strokeWidth={1.5} aria-hidden /></span>}
               </div>
               <div className="px-3 py-2.5">
                 {actual ? <a href={actual.source} target="_blank" rel="noopener noreferrer" className="mb-1 block text-[10px] text-slate underline">Menu photo source</a>
@@ -649,13 +707,13 @@ function MenuSection({ menu, researched = [] }: { menu: MenuEntry[]; researched?
           );
         })}
       </ul>
-      <PhotoCredits keys={[...new Set(shown.map(photoForMenuItem).filter((k): k is string => Boolean(k && hasPhoto(k))))]} />
+      <PhotoCredits keys={[...shownPhotos].filter((k) => hasPhoto(k))} />
     </details>
   );
 }
 
 // The licences ask for credit: a quiet, expandable line under the photos that are on screen.
-function PhotoCredits({ keys }: { keys: string[] }) {
+export function PhotoCredits({ keys }: { keys: string[] }) {
   const credits = keys.map((k) => photoCredits[k]).filter(Boolean);
   if (!credits.length) return null;
   return (
@@ -663,7 +721,7 @@ function PhotoCredits({ keys }: { keys: string[] }) {
       <summary className="cursor-pointer list-none hover:text-ink">Photos from Wikimedia Commons · credits</summary>
       <ul className="mt-1.5 space-y-0.5">
         {credits.map((c) => (
-          <li key={c.page}><a href={c.page} target="_blank" rel="noopener noreferrer" className="underline decoration-rule underline-offset-2 hover:text-ink">{c.title}</a> by {c.author}, {c.license}</li>
+          <li key={c.page}><a href={c.page} target="_blank" rel="noopener noreferrer" className="underline decoration-rule underline-offset-2 hover:text-ink">{c.title}</a> by {c.author}, {c.license} (cropped)</li>
         ))}
       </ul>
     </details>
@@ -671,8 +729,8 @@ function PhotoCredits({ keys }: { keys: string[] }) {
 }
 
 // The three-step "Start a discount" flow. Double-click a choice to pick it and move on.
-function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
-  menu: MenuEntry[]; draft: Draft; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: (d: Draft) => void | Promise<void>; inside: (miles: number) => number;
+function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet }: {
+  menu: MenuEntry[]; draft: Draft; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: (d: Draft) => void | Promise<void>; inside: (miles: number) => number; quiet: boolean;
 }) {
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -687,7 +745,21 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
   const usable = items.length - blocked.length;
   const when = draft.when;
   const whenOk = when.kind === 'now' || (when.days.length > 0 && when.end > when.start);
-  const titles = ['What’s on sale?', 'How much, and when?', 'Check and start'];
+  const editing = Boolean(draft.replaces?.length);
+  const titles = [editing ? 'Edit: what’s on sale?' : 'What’s on sale?', 'How much, and when?', editing ? 'Check and save' : 'Check and start'];
+  const people = inside(draft.radius);
+  const cap = draft.limit * Math.max(1, usable);
+  const expected = predictBuyers(people, draft.discount, cap);
+  /** A discount every item can afford, aimed at about 15%; the smallest circle with 25 or more customers; enough stock for the expected buyers. */
+  function recommend() {
+    const safest = Math.min(...items.map((i) => i.maxDiscount).filter((d) => d > 0), 40);
+    const discount = [25, 20, 15, 10].find((d) => d <= safest && (quiet || d <= 15)) ?? Math.max(5, Math.floor(safest / 5) * 5);
+    const radius = [0.25, 0.35, 0.5, 0.75, 1].find((r) => inside(r) >= 25) ?? 1;
+    const perItem = Math.max(3, Math.ceil((predictBuyers(inside(radius), discount, 999) * 1.25) / Math.max(1, items.length)));
+    setCustomDiscount(![10, 15, 20, 25, 30, 40].includes(discount)); setCustomValue(String(discount));
+    set({ discount, radius, limit: Math.min(50, perItem), when: { kind: 'now', minutes: quiet ? 90 : 60 } });
+    notify(`Recommended: ${discount}% off for ${quiet ? '90 minutes' : '1 hour'} within ${milesLabel(radius)}, ${Math.min(50, perItem)} ${items.length > 1 ? 'of each item' : 'orders'}.`);
+  }
   const next = () => setStep((s) => Math.min(2, s + 1));
   const duration = when.kind === 'now' ? (when.minutes >= 60 ? `${when.minutes / 60} hour${when.minutes > 60 ? 's' : ''}` : `${when.minutes} minutes`) : '';
 
@@ -706,6 +778,12 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
         {step === 0 && <ScopeStep menu={menu} scope={draft.scope} onScope={(scope) => set({ scope })} onConfirm={next} />}
         {step === 1 && (
           <div className="space-y-6">
+            <button type="button" onClick={recommend}
+              className="flex w-full items-center justify-between gap-3 rounded-lg bg-mist px-4 py-3 text-left ring-1 ring-rule ring-inset transition-colors hover:bg-rule/60">
+              <span><span className="block text-[14px] font-semibold text-ink">Use recommended settings</span>
+                <span className="block text-[12.5px] text-slate">Picks the discount, length, reach and order limit from your margins and who’s nearby</span></span>
+              <span className="shrink-0 text-[13px] font-medium text-ink">Apply</span>
+            </button>
             <Field label="How much off?">
               <div className="grid grid-cols-3 gap-2">
                 {presets.map((d) => <Tile key={d} big on={!customDiscount && draft.discount === d} onClick={() => { setCustomDiscount(false); setCustomValue(String(d)); set({ discount: d }); }}>{d}%</Tile>)}
@@ -735,7 +813,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
             <Field label="When?">
               <div className="grid grid-cols-2 gap-2">
                 <Tile on={when.kind === 'now'} onClick={() => set({ when: { kind: 'now', minutes: 60 } })}>Right now</Tile>
-                <Tile on={when.kind === 'schedule'} onClick={() => set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}>Every week</Tile>
+                {!editing && <Tile on={when.kind === 'schedule'} onClick={() => set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}>Every week</Tile>}
               </div>
               {when.kind === 'now' ? (
                 <div className="mt-2 grid grid-cols-4 gap-2">
@@ -765,9 +843,13 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
             </Field>
             <Field label="Who hears about it?">
               <div className="grid grid-cols-3 gap-2">
-                {areas.map((a) => <Tile key={a.miles} on={Math.abs(snap(draft.radius) - a.miles) < 0.01} onClick={() => set({ radius: a.miles })} sub={`${a.sub}, ${inside(a.miles)} customers`}>{a.label}</Tile>)}
+                {areas.map((a) => <Tile key={a.miles} on={Math.abs(draft.radius - a.miles) < 0.01} onClick={() => set({ radius: a.miles })} sub={`${a.sub}, ${inside(a.miles)} customers`}>{a.label}</Tile>)}
               </div>
-              <p className="mt-2 text-[12.5px] text-slate">Or drag the white circle on the map.</p>
+              <p className="mt-2 text-[12.5px] text-slate tnum">Now {milesLabel(draft.radius)}, {people} customers. Drag the circle on the map to set any distance.</p>
+            </Field>
+            <Field label="How many discounted orders?">
+              <NumberStepper id="limit" label="How many discounted orders" value={draft.limit} min={1} max={50} unit={usable > 1 ? 'of each item' : 'orders'} onChange={(limit) => set({ limit })} />
+              <p className="mt-2 text-[12.5px] text-slate tnum">Expect about <strong className="font-semibold text-ink">{expected} buyers</strong> from the {people} customers within {milesLabel(draft.radius)}.</p>
             </Field>
           </div>
         )}
@@ -775,7 +857,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
           <div className="space-y-5">
             <p className="text-[16px] leading-relaxed text-ink">
               <strong>{draft.discount}% off {scopeLabel(menu, draft.scope)}</strong>,{' '}
-              {when.kind === 'now' ? `starting now for ${duration}` : `${daysLabel(when.days).toLowerCase()}, ${hourLabel(when.start)} to ${hourLabel(when.end)}`}, for the {inside(snap(draft.radius))} Pulse customers within {milesLabel(snap(draft.radius))}.
+              {when.kind === 'now' ? `starting now for ${duration}` : `${daysLabel(when.days).toLowerCase()}, ${hourLabel(when.start)} to ${hourLabel(when.end)}`}, for the {people} Pulse customers within {milesLabel(draft.radius)}. Up to {cap} discounted {cap === 1 ? 'order' : 'orders'}, about {expected} expected.
             </p>
             <div className="rounded-md bg-mist p-4">
               <p className="text-[12.5px] text-slate">Customers see</p>
@@ -791,10 +873,6 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
                 {usable ? 'Left out' : 'Can’t go this low'}: <strong>{blocked.map((i) => cleanName(i.name)).join(', ')}</strong>. At {draft.discount}% off {blocked.length === 1 ? 'it' : 'they'} would sell under your minimum. Pick a smaller discount to include {blocked.length === 1 ? 'it' : 'them'}.
               </p>
             )}
-            <details>
-              <summary className="cursor-pointer list-none text-[13px] font-medium text-slate hover:text-ink">How many of each item can sell</summary>
-              <div className="mt-2"><NumberStepper id="limit" label="How many of each item" value={draft.limit} min={1} max={50} unit="each" onChange={(limit) => set({ limit })} /></div>
-            </details>
           </div>
         )}
       </div>
@@ -805,7 +883,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
         ) : (
           <Button size="lg" className="h-12 w-full text-[15px]" disabled={busy || !usable || !whenOk || !discountOk}
             onClick={async () => { setBusy(true); try { await onSubmit(draft); } catch (error) { notify(error instanceof Error ? error.message : 'Could not start the discount. Try again.', true); } finally { setBusy(false); } }}>
-            {busy ? 'Starting' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
+            {busy ? (editing ? 'Saving' : 'Starting') : editing ? 'Save changes' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
           </Button>
         )}
       </div>

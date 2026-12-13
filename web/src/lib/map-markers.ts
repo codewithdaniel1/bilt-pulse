@@ -1,8 +1,8 @@
 import type { MapMarker } from '@/components/map/CityMap';
 
 /** Keep offers inside the chosen radius while showing the full signed-in Bilt directory. */
-export function customerMapMarkers(markers: MapMarker[], center: [number, number], radiusMetres: number, connected: boolean, directoryRadiusMetres = radiusMetres): MapMarker[] {
-  if (!connected) return [];
+/** Pins inside the customer's distance (directory listings use their own, wider radius). Bilt is not required to browse. */
+export function customerMapMarkers(markers: MapMarker[], center: [number, number], radiusMetres: number, directoryRadiusMetres = radiusMetres): MapMarker[] {
   return uniqueShopMarkers(markers.filter((marker) => {
     const distance = Math.hypot(marker.position[0] - center[0], marker.position[1] - center[1]);
     return distance <= (marker.id.startsWith('place:') ? directoryRadiusMetres : radiusMetres);

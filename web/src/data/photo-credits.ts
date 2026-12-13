@@ -1,5 +1,10 @@
+import cafePhotos from './cafe-photos.json';
+import foodPhotos from './food-photos.json';
+
 // Openly licensed photos from Wikimedia Commons, shown with their credit as the licences require.
 export const photoCredits: Record<string, { title: string; author: string; license: string; page: string }> = {
+  ...cafePhotos.credits,
+  ...foodPhotos.credits,
   'item-dumplings': { title: 'Chinese-style dumplings at home', author: 'JIP', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Chinese-style_dumplings_at_home.jpg' },
   'item-burger': { title: 'Cheeseburger and fries', author: 'jeffreyw', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Cheeseburger_and_fries.jpg' },
   'item-pasta': { title: 'Spaghettata', author: 'Roberto De Martino (Dr.Conati)', license: 'Public domain', page: 'https://commons.wikimedia.org/wiki/File:Spaghettata.JPG' },

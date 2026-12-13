@@ -108,8 +108,11 @@ export function factsFor(ctx: ChatContext) {
 export function InsightsChat({ ctx, onReview, chatReady, shop }: { ctx: ChatContext; onReview: (o: Opportunity) => void; chatReady: boolean; shop?: string }) {
   const [value, setValue] = useState('');
   const [focused, setFocused] = useState(false);
+  const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const nextId = useRef(1);
+  const valueRef = useRef('');
+  valueRef.current = value;
   const log = useRef<HTMLDivElement>(null);
   const suggestions = [...ctx.opportunities.map(questionFor), 'Why did sales change?', 'How is this week pacing?'];
   const placeholders = [...ctx.opportunities.map(questionFor), 'What sells best?', 'When am I busiest?', 'Where does the money go?'];
@@ -124,12 +127,13 @@ export function InsightsChat({ ctx, onReview, chatReady, shop }: { ctx: ChatCont
       const inChat = document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-insights-chat]') ? document.activeElement : null;
       if (focused && inChat) { inChat.blur(); setFocused(false); }
       else if (messages.length) { setMessages([]); inChat?.blur(); }
+      else if (open) { setOpen(false); inChat?.blur(); }
       else return;
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [focused, messages.length]);
+  }, [focused, messages.length, open]);
 
   function ask(text: string) {
     setFocused(false);
@@ -148,16 +152,31 @@ export function InsightsChat({ ctx, onReview, chatReady, shop }: { ctx: ChatCont
   }
 
   const showSuggestions = focused && !value;
+  // Closed, the assistant is a single round button; hovering widens it to say what it does, clicking opens the input.
+  if (!open) return (
+    <div className="pointer-events-none fixed right-4 bottom-4 z-[150] sm:right-6 sm:bottom-6">
+      <motion.button data-insights-chat type="button" onClick={() => setOpen(true)} aria-label="Ask about your sales"
+        initial="rest" whileHover="hover" whileFocus="hover" animate="rest"
+        className="group pointer-events-auto flex h-14 items-center overflow-hidden rounded-full! bg-ink text-paper shadow-[0_1px_2px_rgb(0_0_0/0.2),0_14px_34px_-12px_rgb(0_0_0/0.55)] outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2">
+        <span className="grid size-14 shrink-0 place-items-center"><Sparkles className="size-5" aria-hidden /></span>
+        <motion.span variants={{ rest: { width: 0, opacity: 0 }, hover: { width: 'auto', opacity: 1 } }} transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className="block overflow-hidden pr-0 text-[14.5px] font-medium whitespace-nowrap">
+          <span className="block pr-6">Ask about your sales</span>
+        </motion.span>
+      </motion.button>
+    </div>
+  );
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[150] flex justify-end px-3 pb-4 sm:left-auto sm:px-0 sm:pr-6 sm:pb-6">
-      <div data-insights-chat className="pointer-events-auto w-full sm:w-[min(600px,calc(100vw-3rem))]">
+      <motion.div data-insights-chat initial={{ opacity: 0, scale: 0.92, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        style={{ transformOrigin: 'bottom right' }} className="pointer-events-auto w-full sm:w-[min(600px,calc(100vw-3rem))]">
         <AnimatePresence>
           {messages.length > 0 && !showSuggestions && <motion.section key="log" aria-label="Assistant conversation"
             initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.2 }}
             className="mb-2 overflow-hidden rounded-2xl bg-paper ring-1 ring-rule shadow-[0_1px_2px_rgb(0_0_0/0.06),0_16px_40px_-16px_rgb(0_0_0/0.4)]">
             <header className="flex items-center justify-between border-b border-rule px-5 py-3">
               <span className="flex items-center gap-2 text-[14px] font-medium text-ink"><Sparkles className="size-4" aria-hidden />Insights</span>
-              <button type="button" onClick={() => setMessages([])} aria-label="Close conversation" className="grid size-8 place-items-center rounded-md! text-slate hover:bg-mist hover:text-ink"><X className="size-4" /></button>
+              <button type="button" onClick={() => { setMessages([]); setOpen(false); }} aria-label="Close conversation" className="grid size-8 place-items-center rounded-md! text-slate hover:bg-mist hover:text-ink"><X className="size-4" /></button>
             </header>
             <div ref={log} role="log" aria-live="polite" className="max-h-[min(70vh,720px)] space-y-4 overflow-y-auto px-5 py-4">
               {messages.map((m) => <div key={m.id} className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
@@ -179,9 +198,10 @@ export function InsightsChat({ ctx, onReview, chatReady, shop }: { ctx: ChatCont
             </motion.li>)}
           </motion.ul>}
         </AnimatePresence>
-        <PlaceholdersAndVanishInput label="Ask about your sales" placeholders={placeholders} value={value} onValueChange={setValue}
-          onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onSubmit={ask} className="h-14" />
-      </div>
+        <PlaceholdersAndVanishInput label="Ask about your sales" placeholders={placeholders} value={value} onValueChange={setValue} autoFocus
+          onFocus={() => setFocused(true)} onSubmit={ask} className="h-14"
+          onBlur={() => { setFocused(false); setTimeout(() => setOpen((o) => (o && !messages.length && !valueRef.current ? false : o)), 120); }} />
+      </motion.div>
     </div>
   );
 }

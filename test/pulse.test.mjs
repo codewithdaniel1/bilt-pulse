@@ -80,6 +80,26 @@ test('one item yields one hold and one completion through retries', (t) => {
   assert.equal(store.merchantView().completed, 1);
 });
 
+test('nearby and paid alerts follow one customer order and produce one merchant sale', (t) => {
+  const store = open();
+  t.after(() => store.close());
+  const offer = store.publish({ ...launch, radius: 0.35 });
+  const claim = store.reserve(offer, 'buyer', site);
+  assert.throws(() => store.nearby(claim.id, 'someone-else'), /Reservation not found/);
+  store.nearby(claim.id, 'buyer');
+  store.nearby(claim.id, 'buyer');
+  store.completeDemo(claim.id, 'buyer');
+  store.completeDemo(claim.id, 'buyer');
+  assert.deepEqual(store.merchantEvents(0).map((event) => event.type).sort(), ['nearby', 'paid']);
+  const sales = store.merchantTransactions();
+  assert.equal(sales.length, 1);
+  assert.equal(sales[0].source, 'pulse');
+  assert.equal(sales[0].total, 9);
+  store.resetDemo();
+  assert.deepEqual(store.merchantEvents(0), []);
+  assert.deepEqual(store.merchantTransactions(), []);
+});
+
 test('the same customer can complete two demo purchases on one offer without duplicating retries', (t) => {
   const store = open();
   t.after(() => store.close());
@@ -130,6 +150,7 @@ test('existing completed orders migrate without inventing completion times', (t)
 
   const legacy = new DatabaseSync(path);
   legacy.exec(`
+    DROP TABLE claim_items;
     ALTER TABLE claims RENAME TO modern_claims;
     CREATE TABLE claims (
       id TEXT PRIMARY KEY, offer_id TEXT NOT NULL REFERENCES offers(id), customer TEXT NOT NULL,
@@ -360,8 +381,8 @@ test('Bilt member auth binds the exact callback with PKCE and state', () => {
 });
 
 test('live Member MCP can be checked independently of the staging Checkout configuration', () => {
-  assert.equal(readConfig({}).memberEnabled, false);
-  const config = readConfig({ BILT_MEMBER_ENABLED: '1' });
+  assert.equal(readConfig({ BILT_MEMBER_ENABLED: '0' }).memberEnabled, false);
+  const config = readConfig({});
   assert.equal(config.mode, 'demo');
   assert.equal(config.memberEnabled, true);
 });

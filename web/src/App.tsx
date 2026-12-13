@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { handleAppNavigation, useAppLocation } from '@/lib/navigation';
 import { MotionConfig, motion } from 'motion/react';
 import { Toast } from '@/components/ui/toast';
@@ -6,16 +7,11 @@ import { cn } from '@/lib/utils';
 import { MerchantView } from '@/views/MerchantView';
 import { CustomerView } from '@/views/CustomerView';
 
-const nav = [
-  { id: 'merchant', label: 'My shop', href: '/?view=merchant' },
-  { id: 'customer', label: 'Nearby offers', href: '/?view=customer' },
-] as const;
-
 function Mark() {
   return (
     <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
       <circle cx="12" cy="12" r="3.2" fill="currentColor" />
-      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" opacity="0.45" />
+      <circle className="pulse-mark-ring" cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" />
     </svg>
   );
 }
@@ -23,7 +19,11 @@ function Mark() {
 export function App() {
   const search = useAppLocation();
   const params = new URLSearchParams(search);
-  const view = params.get('view') === 'customer' ? 'customer' : 'merchant';
+  const saved = (() => { try { return localStorage.getItem('pulse.workspace'); } catch { return null; } })();
+  const view = params.get('view') === 'customer' ? 'customer' : params.get('view') === 'merchant' ? 'merchant' : saved === 'customer' ? 'customer' : 'merchant';
+  useEffect(() => {
+    try { localStorage.setItem('pulse.workspace', view); } catch { /* Storage unavailable. */ }
+  }, [view]);
   const toast = useToast();
   return (
     <MotionConfig reducedMotion="user">
@@ -33,19 +33,7 @@ export function App() {
           <Mark />
           <span className="text-[15px] font-bold tracking-[-0.02em]">Pulse</span>
         </a>
-        <nav aria-label="Workspace" className="flex h-full items-stretch gap-1 sm:ml-4">
-          {nav.map(({ id, label, href }) => (
-            <a
-              key={id} href={href} aria-current={view === id ? 'page' : undefined}
-              className={cn(
-                '-mb-px flex items-center border-b-2 px-2.5 text-[13.5px] font-medium transition-colors',
-                view === id ? 'border-ink text-ink' : 'border-transparent text-slate hover:text-ink',
-              )}
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
+        <span className="ml-auto text-[12.5px] text-slate">{view === 'customer' ? 'Nearby offers' : 'My shop'}</span>
       </header>
       <main className={cn("min-h-0 min-w-0 flex-1 lg:overflow-hidden", view === "customer" && "overflow-hidden")}>
         <motion.div hidden={view !== 'merchant'} initial={false} animate={{ opacity: view === 'merchant' ? 1 : 0, x: view === 'merchant' ? 0 : 12 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }} className="h-full">

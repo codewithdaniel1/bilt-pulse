@@ -8,7 +8,7 @@ Use Node.js 24 or newer.
 
 ```sh
 npm install
-BILT_MEMBER_ENABLED=1 npm start
+npm start
 ```
 
 Open [Bilt Pulse](http://localhost:45454). The **Local demo** models 11th Street Cafe at 327 W 11th St. Search the menu and choose an item or priced variant to discount. Select **Customer** from the top navigation or use **Open customer view** to keep both views open for the demo. On phones, **View map** jumps to the map. The customer starts at a simulated location at Bilt HQ, 837 Washington Street. Launch the offer, reserve it and complete the demo checkout. Choose **Buy again** while the offer is live, in range, and has stock. Each purchase has its own receipt. [Bilt HQ announcement](https://esd.ny.gov/esd-media-center/press-releases/governor-hochul-announces-fintech-leader-bilt-expand-new-manhattan)
@@ -71,7 +71,7 @@ The customer map uses `GET /api/merchants/bilt-hq-local` for 1.5 miles and `GET 
 
 ### Verify Member MCP on its own
 
-Run `BILT_MEMBER_ENABLED=1 npm start` and open [Customer](http://localhost:45454/?view=customer). Click **Connect Bilt** and sign in on Bilt’s site. Pulse automatically loads your Bilt Points balance and dining benefits from Member MCP. **Refresh points** reloads the balance. Pulse highlights benefit text that names the selected merchant. Reserve the offer and click **Complete demo checkout** to see the simulated order on the merchant dashboard.
+Run `npm start` and open [Customer](http://localhost:45454/?view=customer). Open **Accounts → Sign in with Bilt** and sign in on Bilt’s site. Pulse automatically loads your Bilt Points balance and dining benefits from Member MCP. **Refresh points** reloads the balance. Pulse highlights benefit text that names the selected merchant. Add items, reserve the cart, tap the **bell** to tell the shop you’re nearby, then choose **Place order**. Switch to Merchant from **Accounts** to see both order notifications and the receipt at the top of Transactions.
 
 If you have a Bilt Card, the total credit limit loads automatically alongside your points. It is displayed in whole dollars in your signed-in customer view and clears when you disconnect.
 

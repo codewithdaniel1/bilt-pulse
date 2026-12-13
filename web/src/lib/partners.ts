@@ -10,7 +10,7 @@ export type Partner = {
   id: string; lat: number | null; lng: number | null; cuisine: string | null; category: string | null;
   rating: number | null; priceRange: string | null; description: string | null; website: string | null; mapUrl: string | null; logo: string | null;
 };
-type Directory = { biltStatus?: string; merchants?: Record<string, unknown>[] };
+type Directory = { biltStatus?: string; loading?: boolean; merchants?: Record<string, unknown>[] };
 
 const norm = (name: string) => name.toLowerCase().normalize('NFKD').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -33,22 +33,19 @@ export function usePartners(memberRevision: string | null | undefined) {
   const [loading, setLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  // Without a Bilt account the directory still lists public shops; Bilt adds member merchants and rewards.
   useEffect(() => {
-    if (!memberRevision) {
-      setPartners(new Map());
-      setNeedsConnect(true);
-      setLoading(false);
-      setError(null);
-      return;
-    }
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    fetch(`/api/merchants/bilt-hq${attempt ? '?refresh=1' : ''}`, { credentials: 'same-origin', signal: controller.signal })
-      .then(async (response) => {
-        if (response.status === 401) { setNeedsConnect(true); setPartners(new Map()); return; }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async (refresh = false) => {
+      try {
+        const response = await fetch(`/api/merchants/bilt-hq?incremental=1${refresh ? '&refresh=1' : ''}`, {
+          credentials: 'same-origin', signal: controller.signal,
+        });
+        if (response.status === 401) { setNeedsConnect(true); setPartners(new Map()); setLoading(false); return; }
         if (!response.ok) throw new Error('Nearby Bilt shops could not be loaded. Please retry.');
         const data = (await response.json()) as Directory;
+        if (controller.signal.aborted) return;
         const map = new Map<string, Partner>();
         for (const m of data.merchants ?? []) {
           if (!['bilt_mcp', 'public'].includes(String(m.source)) || typeof m.name !== 'string') continue;
@@ -56,7 +53,7 @@ export function usePartners(memberRevision: string | null | undefined) {
           const at = m.location as { lat?: unknown; lng?: unknown } | null | undefined;
           const rating = Number(m.rating);
           map.set(String(m.id ?? m.biltMerchantId ?? m.name), {
-            id: String(m.id ?? m.biltMerchantId ?? m.name), name: m.name, diningPartner: m.diningPartner === true || rewards.bonuses.length > 0, ...rewards,
+            id: String(m.id ?? m.biltMerchantId ?? m.name), name: m.name, diningPartner: m.diningPartner === true || (m.diningPartner == null && rewards.bonuses.length > 0), ...rewards,
             distanceMeters: typeof m.distanceMeters === 'number' ? m.distanceMeters : null, address: str(m.address),
             lat: typeof at?.lat === 'number' ? at.lat : null, lng: typeof at?.lng === 'number' ? at.lng : null,
             cuisine: str(m.cuisine), category: str(m.category), rating: Number.isFinite(rating) && rating > 0 ? rating : null,
@@ -65,12 +62,22 @@ export function usePartners(memberRevision: string | null | undefined) {
         }
         // Without a signed-in Bilt account the directory only has public listings.
         setNeedsConnect(data.biltStatus === 'connect_bilt' || data.biltStatus === 'disabled');
-        if (data.biltStatus === 'unavailable' || data.biltStatus === 'partial') setError('Bilt returned an incomplete shop directory. Retry to check again.');
+        if (!data.loading && (data.biltStatus === 'unavailable' || data.biltStatus === 'partial')) {
+          setError('Bilt returned an incomplete shop directory. Retry to check again.');
+        }
         setPartners(map);
-      })
-      .catch((error) => { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Nearby Bilt shops could not be loaded.'); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+        setLoading(Boolean(data.loading));
+        if (data.loading) timer = setTimeout(() => void load(), 1200);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        setError(error instanceof Error ? error.message : 'Nearby Bilt shops could not be loaded.');
+      }
+    };
+    setLoading(true);
+    setError(null);
+    void load(attempt > 0);
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [memberRevision, attempt]);
   const places = useMemo(() => [...partners.values()].filter((p) => p.lat !== null && p.lng !== null), [partners]);
   const diningPartners = useMemo(() => [...partners.values()].filter((p) => p.diningPartner)

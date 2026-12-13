@@ -7,9 +7,9 @@ import { cn } from '@/lib/utils';
 
 type Particle = { x: number; y: number; r: number; color: string };
 
-export function PlaceholdersAndVanishInput({ placeholders, onSubmit, onFocus, onBlur, value, onValueChange, label, className }: {
+export function PlaceholdersAndVanishInput({ placeholders, onSubmit, onFocus, onBlur, value, onValueChange, label, className, autoFocus }: {
   placeholders: string[]; onSubmit: (text: string) => void; onFocus?: () => void; onBlur?: () => void;
-  value: string; onValueChange: (value: string) => void; label: string; className?: string;
+  value: string; onValueChange: (value: string) => void; label: string; className?: string; autoFocus?: boolean;
 }) {
   const reduced = useReducedMotion();
   const [index, setIndex] = useState(0);
@@ -89,7 +89,7 @@ export function PlaceholdersAndVanishInput({ placeholders, onSubmit, onFocus, on
     <form onSubmit={submit} className={cn('relative h-12 w-full overflow-hidden rounded-full bg-paper ring-1 ring-rule transition-shadow duration-200',
       'shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_30px_-12px_rgb(0_0_0/0.35)] focus-within:ring-ink/40', className)}>
       <canvas ref={canvas} aria-hidden className={cn('pointer-events-none absolute top-[20%] left-2 origin-top-left scale-50 pr-20 sm:left-6', animating ? 'opacity-100' : 'opacity-0')} />
-      <input ref={input} value={value} aria-label={label} disabled={animating} autoComplete="off"
+      <input ref={input} value={value} aria-label={label} disabled={animating} autoComplete="off" autoFocus={autoFocus}
         onChange={(e) => { if (!animating) onValueChange(e.target.value); }} onFocus={onFocus} onBlur={onBlur}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') submit(); }}
         className={cn('relative z-10 size-full rounded-full! border-none bg-transparent pr-14 pl-5 text-[14.5px] text-ink outline-none focus:ring-0 sm:pl-7', animating && 'text-transparent')} />

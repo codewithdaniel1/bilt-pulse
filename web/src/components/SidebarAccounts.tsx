@@ -1,7 +1,6 @@
 import { DropdownMenu } from 'radix-ui';
 import { Check, ChevronUp, LogIn, LogOut, Settings2, Store, UserRound } from 'lucide-react';
-import { connect, disconnect, useMember } from '@/lib/member';
-import { notify } from '@/lib/toast';
+import { connect, disconnect, loadPoints, useMember } from '@/lib/member';
 import { Button } from '@/components/ui/button';
 
 export function SidebarAccounts({ view, enabled, connected, onSettings }: {
@@ -28,10 +27,14 @@ export function SidebarAccounts({ view, enabled, connected, onSettings }: {
             </a>
           </DropdownMenu.Item>)}
           <DropdownMenu.Separator className="my-1 h-px bg-rule" />
-          <DropdownMenu.Item disabled={member.busy} className={itemClass} onSelect={() => {
-            if (enabled) void (signedIn ? disconnect() : connect());
-            else notify('Bilt sign-in is off on this server. Start it with BILT_MEMBER_ENABLED=1 npm start.', true);
-          }}>{signedIn ? <LogOut className="size-4" /> : <LogIn className="size-4" />}{signedIn ? 'Log out' : 'Sign in'}</DropdownMenu.Item>
+          {view === 'customer' && <div className="px-3 py-2 text-[12px] text-slate">
+            <span className="block font-semibold text-ink">Bilt account</span>
+            <span className="block">{signedIn ? `${member.points?.toLocaleString() ?? '—'} points · Connected` : 'Sign in to see points and partner rewards'}</span>
+            {signedIn && <button type="button" className="mt-1 text-ink underline" onClick={() => void loadPoints()}>Refresh points</button>}
+          </div>}
+          {enabled && <DropdownMenu.Item disabled={member.busy} className={itemClass} onSelect={() => void (signedIn ? disconnect() : connect())}>
+            {signedIn ? <LogOut className="size-4" /> : <LogIn className="size-4" />}{signedIn ? 'Disconnect Bilt' : 'Sign in with Bilt'}
+          </DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

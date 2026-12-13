@@ -11,6 +11,8 @@ export function navigate(destination: string | URL) {
   }
   const merchant = new URLSearchParams(location.search).get('merchant');
   if (merchant && url.searchParams.has('view') && !url.searchParams.has('merchant')) url.searchParams.set('merchant', merchant);
+  const view = url.searchParams.get('view');
+  if (view === 'merchant' || view === 'customer') { try { localStorage.setItem('pulse.workspace', view); } catch { /* Session-only workspace. */ } }
   if (url.href === location.href) return;
   history.pushState(null, '', url.href);
   emit();
