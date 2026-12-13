@@ -524,7 +524,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
           paused={!prefs || editingPrefs || settingsOpen || catalogueScrolling || (window.innerWidth < 1024 && !mobileMap)}
           onRadiusChange={(m) => setRadius(Math.min(5, Math.max(0.1, m / MILE)))} onRadiusCommit={(m) => setRadius(Math.round(Math.min(5, Math.max(0.1, m / MILE)) * 20) / 20)}
           traffic={{ day: dayType(), hour: hourNow() }}
-          markers={customerMapMarkers([...placeMarkers, ...markers], you, metres, 5 * MILE)} onSelect={(id) => { if (id.startsWith('place:')) { setSelected(null); setPlaceId((cur) => (cur === id.slice(6) ? null : id.slice(6))); } else if (id.startsWith('shop:')) selectShop(id.slice(5)); else { setPlaceId(null); setSelected((cur) => (cur === id ? null : id)); } }} route={route?.points ?? null} routeLegs={route?.legs ?? null}>
+          markers={customerMapMarkers([...placeMarkers, ...markers], you, metres, metres)} onSelect={(id) => { if (id.startsWith('place:')) { setSelected(null); setPlaceId((cur) => (cur === id.slice(6) ? null : id.slice(6))); } else if (id.startsWith('shop:')) selectShop(id.slice(5)); else { setPlaceId(null); setSelected((cur) => (cur === id ? null : id)); } }} route={route?.points ?? null} routeLegs={route?.legs ?? null}>
           <AnimatePresence>{shopsLoading && <MapProgress key="map-progress" label="Updating nearby merchants" />}</AnimatePresence>
           <AnimatePresence>{openPlace && !active && <PlacePanel key={openPlace.id} place={openPlace} research={researchById.get(openPlace.id)} onClose={() => setPlaceId(null)} />}</AnimatePresence>
           <AnimatePresence>
