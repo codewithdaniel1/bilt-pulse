@@ -21,7 +21,7 @@ export type ServerState = {
   demoDiscoveryOff: boolean;
   customerOffers: ServerOffer[];
   offer: ServerOffer | null;
-  claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean } | null;
+  claim: { id: string; status: 'held' | 'checkout' | 'completed'; expires: number; ready: boolean; order?: { total: number; lines: { name: string; price: number; quantity: number }[] } } | null;
   memberConnected: boolean;
   memberRevision?: string | null;
 };
@@ -36,7 +36,7 @@ const getState = (merchant = '') => states.get(merchant) ?? null;
 const query = (merchant?: string) => (merchant ? `?merchant=${encodeURIComponent(merchant)}` : '');
 
 export async function request<T>(path: string, body?: unknown, merchant?: string): Promise<T> {
-  const response = await fetch(`/api/${path}${query(merchant)}`, body === undefined ? {} : {
+  const response = await fetch(`/api/${path}${merchant ? `${path.includes('?') ? '&' : '?'}merchant=${encodeURIComponent(merchant)}` : ''}`, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));

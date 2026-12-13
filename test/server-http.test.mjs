@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Readable } from 'node:stream';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createPulseServer, readConfig } from '../server.mjs';
 
 function send(server, path, { host = 'localhost:45454', method = 'GET', cookie, body } = {}) {
@@ -43,6 +47,42 @@ test('HTTP routes keep authentication private and canonicalize the loopback page
   assert.match(callback.headers.location, /bilt_reason=expired/);
 });
 
+test('Bilt stays connected for the same browser after restart until explicitly disconnected', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pulse-member-session-'));
+  const database = join(dir, 'pulse.sqlite');
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const config = readConfig({ PULSE_DB_PATH: database });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    access_token: 'fixture-access-token', refresh_token: 'fixture-refresh-token', expires_in: 3600,
+  }));
+  const start = () => createPulseServer(config, {
+    skipDemoOrders: true,
+    checkBiltHqMerchants: async () => ({ biltStatus: 'ok', merchants: [] }),
+  });
+  let server = start();
+  t.after(() => server.emit('close'));
+  const state = await send(server, '/api/state');
+  const cookie = state.headers['set-cookie'].split(';')[0];
+  const auth = await send(server, '/api/member/connect', { method: 'POST', cookie, body: {} });
+  const stateParam = new URL(auth.data().redirect).searchParams.get('state');
+  await send(server, `/callback?state=${stateParam}&code=fixture`, { cookie });
+  const authenticated = (await send(server, '/api/state', { cookie })).data();
+  assert.equal(authenticated.memberConnected, true);
+  const db = new DatabaseSync(database);
+  const encrypted = db.prepare('SELECT member_session FROM visitors').get().member_session;
+  db.close();
+  assert.ok(encrypted.byteLength > 28);
+  assert.doesNotMatch(Buffer.from(encrypted).toString(), /fixture-(access|refresh)-token/);
+  server.emit('close');
+  server = start();
+  assert.equal((await send(server, '/api/state', { cookie })).data().memberRevision, authenticated.memberRevision);
+  assert.equal((await send(server, '/api/state')).data().memberConnected, false);
+  await send(server, '/api/member/disconnect', { method: 'POST', cookie, body: {} });
+  server.emit('close');
+  server = start();
+  assert.equal((await send(server, '/api/state', { cookie })).data().memberConnected, false);
+});
+
 test('menu photo routes return same-origin image bytes with a restrictive policy', async (t) => {
   const server = createPulseServer(readConfig({ PULSE_DB_PATH: ':memory:' }), { skipDemoOrders: true });
   t.after(() => server.emit('close'));
@@ -53,6 +93,131 @@ test('menu photo routes return same-origin image bytes with a restrictive policy
   assert.match(response.headers['content-security-policy'], /img-src 'self'/);
   assert.equal((await send(server, '/unknown-photo.webp')).status, 404);
   assert.equal((await send(server, '/menu-images/invalid.svg')).status, 404);
+});
+
+test('the favicon is a same-origin file, so the strict img-src policy allows it', async (t) => {
+  const server = createPulseServer(readConfig({ PULSE_DB_PATH: ':memory:' }), { skipDemoOrders: true });
+  t.after(() => server.emit('close'));
+  const response = await send(server, '/favicon.svg');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['content-type'], 'image/svg+xml');
+  assert.match(response.bytes.toString('utf8'), /^<svg /);
+  assert.match(response.headers['content-security-policy'], /img-src 'self'/);
+});
+
+test('a multi-item cart reaches merchant alerts and creates one receipt', async (t) => {
+  const server = createPulseServer(readConfig({ PULSE_DB_PATH: ':memory:' }), { skipDemoOrders: true });
+  t.after(() => server.emit('close'));
+  const merchantId = '11th-street-cafe';
+  const suffix = `?merchant=${merchantId}`;
+  const merchantState = await send(server, `/api/state${suffix}`);
+  const merchantCookie = merchantState.headers['set-cookie'].split(';')[0];
+  await send(server, `/api/merchant/access${suffix}`, { method: 'POST', body: {}, cookie: merchantCookie });
+  const menu = (await send(server, `/api/state${suffix}`, { cookie: merchantCookie })).data().menu;
+  for (const item of menu.slice(0, 2)) {
+    const published = await send(server, `/api/merchant/publish${suffix}`, { method: 'POST', cookie: merchantCookie,
+      body: { sku: item.sku, trigger: 'Extra inventory', discount: 20, quantity: 3, minutes: 60, radius: 0.35 } });
+    assert.equal(published.status, 200);
+  }
+  const customerState = await send(server, `/api/state${suffix}`);
+  const customerCookie = customerState.headers['set-cookie'].split(';')[0];
+  await send(server, `/api/discovery${suffix}`, { method: 'POST', cookie: customerCookie, body: { source: 'hq', radius: 1 } });
+  const offers = (await send(server, `/api/state${suffix}`, { cookie: customerCookie })).data().customerOffers;
+  assert.equal(offers.length, 2);
+  const items = offers.map((offer, index) => ({ id: offer.id, quantity: index + 1 }));
+  const reserve = (items) => send(server, `/api/claims/cart${suffix}`, { method: 'POST', cookie: customerCookie, body: { items } });
+  assert.equal((await reserve([{ ...items[0] }, { ...items[1], quantity: 4 }])).status, 409);
+  const reserved = await reserve(items);
+  assert.equal(reserved.status, 200);
+  const { id, order } = reserved.data().claim;
+  assert.equal((await reserve(items)).data().claim.id, id);
+  assert.equal(order.total, offers[0].price + 2 * offers[1].price);
+  assert.equal((await send(server, `/api/claims/nearby${suffix}`, { method: 'POST', cookie: customerCookie, body: { id } })).status, 200);
+  assert.equal((await send(server, `/api/claims/demo-complete${suffix}`, { method: 'POST', cookie: customerCookie, body: { id } })).status, 200);
+  const events = (await send(server, `/api/merchant/events?since=0&merchant=${merchantId}`, { cookie: merchantCookie })).data().events;
+  assert.deepEqual(events.map((event) => event.type).sort(), ['nearby', 'paid']);
+  const sales = (await send(server, `/api/merchant/transactions${suffix}`, { cookie: merchantCookie })).data().transactions;
+  assert.equal(sales[0].source, 'pulse');
+  assert.equal(sales.length, 1);
+  assert.equal(sales[0].total, order.total / 100);
+  assert.deepEqual(sales[0].items.map((item) => item.quantity).sort(), [1, 2]);
+  assert.deepEqual(events.find((event) => event.type === 'paid').items.map((item) => item.quantity).sort(), [1, 2]);
+  const merchant = (await send(server, `/api/state${suffix}`, { cookie: merchantCookie })).data();
+  assert.equal(merchant.merchantAnalytics.completed, 1);
+  assert.equal(merchant.merchantAnalytics.sales, order.total);
+  assert.deepEqual(merchant.merchantOffers.map((offer) => offer.completed).sort(), [1, 2]);
+  const edit = (items) => send(server, `/api/merchant/edit-discount${suffix}`, { method: 'POST', cookie: merchantCookie,
+    body: { replaces: offers.map(({ id }) => id), items } });
+  const revised = menu.slice(0, 2).map(({ sku }) => ({ sku, trigger: 'Extra inventory', discount: 15, quantity: 2, minutes: 30, radius: 0.4 }));
+  assert.equal((await edit([revised[0], { ...revised[1], radius: 5 }])).status, 422);
+  assert.equal((await send(server, `/api/state${suffix}`, { cookie: merchantCookie })).data().merchantOffers.filter(({ status }) => status === 'live').length, 2);
+  const updated = await edit(revised);
+  assert.equal(updated.status, 200);
+  const live = updated.data().merchantOffers.filter(({ status }) => status === 'live');
+  assert.deepEqual(live.map(({ radius }) => radius), [0.4, 0.4]);
+});
+
+test('hosting a staging cart only completes the sale after Bilt confirms the matching paid subtotal', async (t) => {
+  const config = { ...readConfig({ PULSE_DB_PATH: ':memory:' }), mode: 'staging' };
+  const sessionId = 'b9d4d324-d7d6-4e74-88ea-f56d9524fe90';
+  let opened;
+  let providerStatus;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600,
+  }));
+  const now = Date.now.bind(Date);
+  let offset = 0;
+  t.mock.method(Date, 'now', () => now() + offset);
+  const server = createPulseServer(config, {
+    skipDemoOrders: true,
+    checkBiltHqMerchants: async () => ({ biltStatus: 'ok', merchants: [] }),
+    checkBiltOffers: async () => [],
+    checkout: {
+      async open(id, payload) {
+        opened = payload;
+        const subtotalCents = opened.lineItems.reduce((total, item) => total + item.amountCents, 0);
+        providerStatus = { sessionId, mode: 'hosted', orderId: id, amounts: { currency: 'USD', subtotalCents }, status: 'OPEN' };
+        return { data: providerStatus, link: 'https://staging.biltrewards.com/checkout/fixture' };
+      },
+      async status(id) {
+        assert.equal(id, sessionId);
+        return providerStatus;
+      },
+    },
+  });
+  t.after(() => server.emit('close'));
+  const first = await send(server, '/api/state');
+  const cookie = first.headers['set-cookie'].split(';')[0];
+  const post = (path, body = {}) => send(server, '/api/' + path, { method: 'POST', cookie, body });
+  await post('merchant/access');
+  for (const { sku } of config.menu.slice(0, 2)) {
+    const result = await post('merchant/publish', { sku, trigger: 'Extra inventory', discount: 20, quantity: 3, minutes: 60, radius: 0.35 });
+    assert.equal(result.status, 200);
+  }
+  const auth = await post('member/connect');
+  const state = new URL(auth.data().redirect).searchParams.get('state');
+  await send(server, `/callback?state=${state}&code=fixture`, { cookie });
+  await post('member/offers');
+  const { lat, lng } = config.merchantLocation;
+  const nearby = await post('discovery', { source: 'gps', lat, lng, accuracy: 10, timestamp: Date.now(), radius: 0.5 });
+  const items = nearby.data().customerOffers.map(({ id }, i) => ({ id, quantity: i + 1 }));
+  const reserved = await post('claims/cart', { items });
+  const { id, order } = reserved.data().claim;
+  const session = await post('checkout/open', { id });
+  assert.equal(session.status, 200);
+  assert.equal(session.data().checkoutStatus, 'checkout');
+  assert.deepEqual(opened.lineItems.map(({ quantity }) => quantity).sort(), [1, 2]);
+  assert.equal(providerStatus.amounts.subtotalCents, order.total);
+  providerStatus = { ...providerStatus, status: 'COMPLETED', checkoutPaymentId: 'test-payment',
+    amounts: { currency: 'USD', subtotalCents: order.total + 1 } };
+  assert.equal((await post('checkout/status', { id })).status, 502);
+  assert.equal((await send(server, '/api/merchant/transactions', { cookie })).data().transactions.length, 0);
+  offset = 3000;
+  providerStatus.amounts.subtotalCents = order.total;
+  assert.equal((await post('checkout/status', { id })).data().checkoutStatus, 'completed');
+  const sales = (await send(server, '/api/merchant/transactions', { cookie })).data().transactions;
+  assert.equal(sales.length, 1);
+  assert.equal(sales[0].total, order.total / 100);
 });
 
 test('merchant analytics sign-in returns to the dashboard with callback diagnostics intact', async (t) => {
@@ -67,6 +232,45 @@ test('merchant analytics sign-in returns to the dashboard with callback diagnost
   assert.equal(redirect.searchParams.get('view'), 'merchant');
   assert.equal(redirect.searchParams.get('panel'), 'analytics');
   assert.equal(redirect.searchParams.get('bilt_reason'), 'expired');
+});
+
+test('directory requests show available Bilt shops while the full refresh is pending and reuse the result', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600,
+  }));
+  const cafe = { id: 'nearby-cafe', name: 'Nearby Cafe', source: 'bilt_mcp' };
+  let resolve;
+  let reads = 0;
+  const server = createPulseServer(readConfig({ PULSE_DB_PATH: ':memory:' }), {
+    skipDemoOrders: true,
+    checkBiltHqMerchants: async (_session, { onProgress }) => {
+      reads++;
+      onProgress({ biltStatus: 'loading', merchants: [cafe] });
+      return await new Promise((done) => { resolve = done; });
+    },
+  });
+  t.after(() => server.emit('close'));
+  const first = await send(server, '/api/state');
+  const cookie = first.headers['set-cookie'].split(';')[0];
+  const auth = await send(server, '/api/member/connect', { method: 'POST', cookie, body: {} });
+  const state = new URL(auth.data().redirect).searchParams.get('state');
+  await send(server, `/callback?state=${state}&code=fixture`, { cookie });
+  const url = '/api/merchants/bilt-hq?incremental=1';
+  const partial = (await send(server, url, { cookie })).data();
+  assert.equal(partial.loading, true);
+  assert.deepEqual(partial.merchants, [cafe]);
+  resolve({ biltStatus: 'ok', merchants: [cafe] });
+  await new Promise(setImmediate);
+  const final = (await send(server, url, { cookie })).data();
+  assert.equal(final.biltStatus, 'ok');
+  assert.deepEqual(final.merchants, [cafe]);
+  assert.equal(reads, 1);
+  const refreshing = (await send(server, url + '&refresh=1', { cookie })).data();
+  assert.equal(refreshing.loading, true);
+  assert.deepEqual(refreshing.merchants, [cafe]);
+  resolve({ biltStatus: 'ok', merchants: [cafe] });
+  await new Promise(setImmediate);
+  assert.equal(reads, 2);
 });
 
 test('first Bilt research publishes all shop details in one response', async (t) => {

@@ -93,7 +93,8 @@ test('neighborhood restaurant menus offer ordering instead of a menu-search acti
     travelMode: 'best', onTravelMode() {},
     ask: { maxPrice: null, maxWalk: null, categories: [], text: '' }, benefits: [], partner: null, pickup: null, onClose() {},
   }));
-  assert.match(html, /Order for \$12\.80/);
+  assert.match(html, /aria-label="Add Chicken Tacos"/);
+  assert.match(html, /\$12\.80/);
   assert.doesNotMatch(html, /Find menu|View menu/);
   assert.match(html, /role="radiogroup"[^>]*>.*Fastest.*Walk.*Subway.*Bike/);
 });
@@ -214,24 +215,23 @@ test('11th Street Cafe disappears outside the radius and reappears inside, inclu
   const position = toScene(cafe.lat, cafe.lng);
   const metres = Math.hypot(position[0] - center[0], position[1] - center[1]);
   const shop = { id: 'shop:11th-street-cafe', position, title: cafe.name, detail: 'View shop', active: true };
-  assert.deepEqual(customerMapMarkers([shop], center, metres - 1, true), []);
-  assert.deepEqual(customerMapMarkers([shop], center, metres, true), [shop]);
-  assert.deepEqual(customerMapMarkers([shop], center, metres + 1, true), [shop]);
-  assert.deepEqual(customerMapMarkers([shop], center, metres - 1, true), []);
+  assert.deepEqual(customerMapMarkers([shop], center, metres - 1), []);
+  assert.deepEqual(customerMapMarkers([shop], center, metres), [shop]);
+  assert.deepEqual(customerMapMarkers([shop], center, metres + 1), [shop]);
+  assert.deepEqual(customerMapMarkers([shop], center, metres - 1), []);
   const offer = { ...shop, id: 'server:11th-street-cafe', title: '$5.00', detail: cafe.name };
-  assert.deepEqual(customerMapMarkers([offer, shop], center, metres - 1, true), []);
-  assert.deepEqual(customerMapMarkers([offer, shop], center, metres + 1, true), [offer]);
+  assert.deepEqual(customerMapMarkers([offer, shop], center, metres - 1), []);
+  assert.deepEqual(customerMapMarkers([offer, shop], center, metres + 1), [offer]);
 });
 
-test('customer map hides every store pin until Bilt is connected and hides them again on disconnect', async () => {
+test('customer map shows store pins without a Bilt account, limited to the chosen distance', async () => {
   const { customerMapMarkers } = await server.ssrLoadModule('/src/lib/map-markers.ts');
   const pins = [
     { id: 'shop:cafe', title: 'Cafe', detail: 'View shop', position: [10, 0], active: true },
     { id: 'demo:other', title: '$12', detail: 'Other place', position: [20, 0] },
   ];
-  assert.deepEqual(customerMapMarkers(pins, [0, 0], 100, false), []);
-  assert.equal(customerMapMarkers(pins, [0, 0], 100, true).length, 2);
-  assert.deepEqual(customerMapMarkers(pins, [0, 0], 100, false), []);
+  assert.equal(customerMapMarkers(pins, [0, 0], 100).length, 2);
+  assert.deepEqual(customerMapMarkers(pins, [0, 0], 15).map((pin) => pin.id), ['shop:cafe']);
 });
 
 test('merchant menus render native images and avoid a pancake photo for wraps', () => {
@@ -491,4 +491,44 @@ test('the Bilt benefit filter includes directory reward partners even without a 
   assert.equal(hasBiltBenefit(offer, 'Partner Cafe', { diningPartner: false }, new Set(['member_offer'])), true);
   assert.equal(hasBiltBenefit([], 'Partner Cafe', { diningPartner: true }, new Set(['member_offer'])), false);
   assert.equal(hasBiltBenefit([], 'Partner Cafe', { diningPartner: true }, new Set(['dining'])), true);
+});
+
+test('100+ food photos exist, are credited, and never put duplicate food pictures next to each other', async () => {
+  const { assignOfferPhotos } = await server.ssrLoadModule('/src/lib/offer-photos.ts');
+  const { hasPhoto } = await server.ssrLoadModule('/src/components/ui/photo.tsx');
+  const { photoCredits } = await server.ssrLoadModule('/src/data/photo-credits.ts');
+  const foodPhotos = (await server.ssrLoadModule('/src/data/food-photos.json')).default;
+  const allNewKeys = Object.values(foodPhotos.byBucket).flat();
+  assert.ok(allNewKeys.length >= 100, `expected >= 100 new food photos, got ${allNewKeys.length}`);
+  for (const key of allNewKeys) {
+    assert.equal(hasPhoto(key), true, `missing bundled webp for ${key}`);
+    assert.ok(photoCredits[key], `missing credit for ${key}`);
+  }
+
+  const samples = [
+    ...Array.from({ length: 15 }, (_, i) => ({ id: `demo:italian-${i}`, headline: 'Rigatoni alla Vodka', category: 'Lunch' })),
+    ...Array.from({ length: 15 }, (_, i) => ({ id: `demo:coffee-${i}`, headline: 'Cappuccino', category: 'Coffee' })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `demo:taco-${i}`, headline: 'Chicken Tacos', category: 'Lunch' })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `demo:bakery-${i}`, headline: 'Butter Croissant', category: 'Bakery' })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `demo:sushi-${i}`, headline: 'Salmon Avocado Roll', category: 'Lunch' })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `demo:drinks-${i}`, headline: 'Classic Negroni', category: 'Drinks' })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `demo:dessert-${i}`, headline: 'Chocolate Layer Cake', category: 'Dessert' })),
+    ...Array.from({ length: 10 }, (_, i) => ({ id: `demo:pizza-${i}`, headline: 'Margherita Pizza', category: 'Lunch' })),
+  ];
+  const assigned = assignOfferPhotos(samples);
+  const sequence = samples.map((s) => assigned.get(s.id));
+  assert.equal(sequence.length, 100);
+  for (let i = 0; i < sequence.length; i++) {
+    assert.equal(hasPhoto(sequence[i]), true);
+    if (i > 0) assert.notEqual(sequence[i], sequence[i - 1], `adjacent duplicate at index ${i}: ${sequence[i]}`);
+  }
+  assert.ok(new Set(sequence).size >= 65, `expected high variety across 100 rows, got ${new Set(sequence).size}`);
+
+  const { offerPhoto } = await server.ssrLoadModule('/src/lib/offer-photos.ts');
+  assert.match(offerPhoto({ id: 'unknown', headline: 'Chicken Tacos', category: 'Lunch' }), /^food-tacos-/);
+  assert.match(offerPhoto({ id: 'unknown', headline: 'Spicy Miso Ramen', category: 'Lunch' }), /^lune-noodle|^food-ramen-/);
+  assert.match(offerPhoto({ id: 'unknown', headline: 'Lobster Roll', category: 'Lunch' }), /^food-seafood-/);
+  assert.match(offerPhoto({ id: 'unknown', headline: 'Classic Negroni', category: 'Drinks' }), /^food-drinks-/);
+  assert.match(offerPhoto({ id: 'unknown', headline: 'Pastrami on Rye', category: 'Lunch' }), /^marrow-deli|^food-sandwich-/);
+  assert.match(offerPhoto({ id: 'unknown', headline: 'Margherita Pizza', category: 'Lunch' }), /^mercer-slice|^food-pizza-/);
 });

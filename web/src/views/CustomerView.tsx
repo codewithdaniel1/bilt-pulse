@@ -3,7 +3,7 @@ import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion, useMotionValue, useTransform } from 'motion/react';
 import {
-  Apple, Bike, Bus, Check, ChevronDown, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, Phone, Search,
+  Apple, Bike, Bell, Bus, Check, ChevronDown, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, Phone, Search,
   SlidersHorizontal, Star, TrainFront, UtensilsCrossed, Wine, X, type LucideIcon,
 } from 'lucide-react';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
@@ -19,7 +19,7 @@ import { PriceSlider } from '@/components/ui/price-slider';
 import { CustomerSettings } from '@/components/CustomerSettings';
 import { LocationControl, headquartersLocation, type BrowsingLocation } from '@/components/LocationControl';
 import { Onboarding, loadPrefs, savePrefs, type Prefs } from '@/components/Onboarding';
-import { CustomerApproaches } from '@/components/ApproachSharing';
+import { CustomerApproaches, NearbyButton } from '@/components/ApproachSharing';
 import { earnLine, termsOf, usePartners, type Partner } from '@/lib/partners';
 import { useShopResearch, type ResearchedShop } from '@/lib/shop-research';
 import { getPickupOrders, isOwnPickup, pickupStatus, recordPickupOrder, updatePickupOrder, usePickupOrders, type PickupOrder } from '@/lib/orders';
@@ -27,13 +27,14 @@ import { reserveNeighborhoodOrder } from '@/lib/neighborhood-checkout';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
 import { benefitFor, hasBiltBenefit, type BiltRewardType, type MemberOffer } from '@/data/benefits';
 import { Photo, hasPhoto } from '@/components/ui/photo';
+import { menuPhoto } from '@/data/menu-photos';
 import { intensity, type DayType } from '@/lib/traffic';
 import type { Category } from '@/data/merchants';
 import { nearbyOffers } from '@/data/neighborhood-offers';
 import { neighborhoodReviews } from '@/data/neighborhood-reviews';
 import { publicShopMenus } from '@/data/public-shop-menus';
 import { customerMapMarkers } from '@/lib/map-markers';
-import { offerPhoto } from '@/lib/offer-photos';
+import { assignOfferPhotos, offerPhoto, offerPhotoCandidates } from '@/lib/offer-photos';
 import { createApproachPlan } from '@/lib/approach';
 import { neighborhoodMenu, neighborhoodCategory } from '@/data/neighborhood-menus';
 import { merchantLocations } from '@/data/locations';
@@ -46,14 +47,14 @@ const discounted = (price: number, discount: number) => price - Math.round((pric
 import { notify } from '@/lib/toast';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
-import { cleanName, milesLabel } from '@/views/MerchantView';
+import { cleanName, milesLabel, PhotoCredits } from '@/views/MerchantView';
 
 const icons: Record<Category, LucideIcon> = { Coffee, Bakery: Croissant, Lunch: UtensilsCrossed, Drinks: Wine, Dessert: IceCreamCone, Grocery: Apple };
 const categories = Object.keys(icons) as Category[];
 const loadedAt = Date.now();
 /** Category for each server shop, for the filters and icons. */
 const shopCategory: Record<string, Category> = { '11th-street-cafe': 'Coffee', 'catch-nyc': 'Lunch', 'kobrick-coffee': 'Coffee' };
-type Sort = 'nearest' | 'ending' | 'deal';
+type Sort = 'nearest' | 'ending' | 'deal' | 'points';
 /** Furthest the customer map's camera may pull back, in metres: about a mile around you, never the whole city. */
 const CUSTOMER_MAX_ZOOM_OUT = 6000;
 const TRAVEL_MODE_KEY = 'pulse.travelMode';
@@ -64,7 +65,7 @@ function loadTravelMode(): TravelMode {
   try { const saved = localStorage.getItem(TRAVEL_MODE_KEY); if (TRAVEL_MODES.some((m) => m.value === saved)) return saved as TravelMode; } catch { /* Default below. */ }
   return 'best';
 }
-type MenuLine = { name: string; price: number; deal: boolean; offerId?: string; sale?: number; photo?: string | null; source?: string };
+type MenuLine = { name: string; price: number; deal: boolean; offerId?: string; sale?: number; available?: number; photo?: string | null; source?: string };
 type Row = {
   id: string; merchant: string; headline: string; category: Category; address: string; lat: number; lng: number;
   position: [number, number]; discount: number; fromPrice: number; available: number; quantity: number; expires: number;
@@ -77,12 +78,14 @@ type Row = {
 const dayType = (): DayType => ([0, 6].includes(new Date().getDay()) ? 'weekend' : 'weekday');
 const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 const mins = (seconds: number) => Math.max(1, Math.round(seconds / 60));
-const shopIds = Object.keys(merchantLocations);
 /** Main's discovery endpoint accepts the customer's exact radius. */
 const serverRadius = (miles: number) => miles;
 
 export function CustomerView({ activeView = true }: { activeView?: boolean }) {
-  const server = useServer(activeView ? shopIds : [], 8000);
+  const server = useServer(activeView ? [''] : [], 8000);
+  const primary = server.get('');
+  const shopIds = primary?.merchants.map(({ id }) => id) ?? [];
+  useServer(activeView ? shopIds.filter((id) => id !== primary?.merchantId) : [], 8000);
   const member = useMember();
   const pickupOrders = usePickupOrders();
   const now = useNow(30_000, activeView);
@@ -93,6 +96,9 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   const [editingPrefs, setEditingPrefs] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [recommend, setRecommend] = useState(false);
+  const [hoveredCard, setHoveredCard] = useState<string | null>(null);
+  const [hoveredCatalogue, setHoveredCatalogue] = useState<string | null>(null);
+  const hoveredRecommendation = hoveredCard ?? hoveredCatalogue;
   const [catalogueScrolling, setCatalogueScrolling] = useState(false);
   const catalogueScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -135,8 +141,6 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     setSelected(id);
     if (window.innerWidth < 1024) setMobileMap(true);
   };
-  const primary = server.get(shopIds[0]);
-  const showStorePins = Boolean(primary?.memberConnected && member.connected);
   const catalogueExpires = useRef(Date.now() + 60 * 60_000);
   const { partnerFor, partners, places, needsConnect, loading: shopsLoading, error: shopsError, retry: retryShops } = usePartners(primary?.memberRevision);
   const research = useShopResearch(primary?.memberRevision);
@@ -146,12 +150,12 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   // Start discovery from Bilt HQ once, and follow the distance filter afterwards.
   useEffect(() => {
     if (!primary || primary.mode !== 'demo' || browsingLocation.source !== 'hq' || changingLocation.current) return;
-    if (primary.discovery?.source !== 'hq' && !primary.demoDiscoveryOff) void act('discovery', { source: 'hq', radius: serverRadius(radius) }, shopIds[0]).catch(() => {});
+    if (primary.discovery?.source !== 'hq' && !primary.demoDiscoveryOff) void act('discovery', { source: 'hq', radius: serverRadius(radius) }).catch(() => {});
   }, [primary?.mode, primary?.discovery?.source, browsingLocation.source]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const wanted = serverRadius(radius);
     if (!primary?.discovery || primary.discovery.radius === wanted) return;
-    const timer = setTimeout(() => { void act('discovery/radius', { radius: wanted }, shopIds[0]).catch(() => {}); }, 150);
+    const timer = setTimeout(() => { void act('discovery/radius', { radius: wanted }).catch(() => {}); }, 150);
     return () => clearTimeout(timer);
   }, [serverRadius(radius)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (activeView && primary) syncMember(primary.memberEnabled, primary.memberConnected, primary.memberRevision); }, [activeView, primary?.memberEnabled, primary?.memberConnected, primary?.memberRevision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -162,9 +166,10 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
       if (state.claim.status === 'completed') { updatePickupOrder(state.claim.id, { status: 'paid' }); continue; }
       if (!state.offer) continue;
       const destination = state.merchantLocation ?? merchantLocations[merchantId];
+      if (!destination) continue;
       const route = travelRoute(you, toScene(destination.lat, destination.lng), Math.round(intensity(dayType(), hourNow()) * 20) / 20, travelMode);
       recordPickupOrder({ id: state.claim.id, merchantId, merchant: state.merchantLocation?.name ?? state.offer.merchant,
-        item: cleanName(state.offer.name), total: state.offer.price, expires: state.claim.expires, mode: state.mode,
+        item: orderName(state.claim.order?.lines) ?? cleanName(state.offer.name), total: state.claim.order?.total ?? state.offer.price, expires: state.claim.expires, mode: state.mode,
         journey: state.mode === 'demo' ? createApproachPlan(route.points, route.seconds, undefined, route.times) : null });
     }
   }, [server.version]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,6 +181,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     for (const id of shopIds) {
       const state = server.get(id);
       const location = state?.merchantLocation ?? merchantLocations[id];
+      if (!location) continue;
       const offers = (state?.customerOffers ?? []).filter((o) => o.status === 'live');
       const heldOffer = state?.claim && state.claim.status !== 'completed' ? state.offer : null;
       if (heldOffer && !offers.some((o) => o.id === heldOffer.id)) offers.push(heldOffer);
@@ -187,7 +193,8 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
         discount, fromPrice: Math.min(...offers.map((o) => o.price)),
         available: offers.reduce((sum, o) => sum + o.available, 0), quantity: offers.reduce((sum, o) => sum + o.quantity, 0),
         expires: Math.max(...offers.map((o) => o.expires)),
-        menu: offers.map((o) => ({ name: cleanName(o.name), price: o.original, deal: true, offerId: o.id, sale: o.price })), rating: 0,
+        menu: offers.map((o) => ({ name: cleanName(o.name), price: o.original, deal: true, offerId: o.id, sale: o.price, available: o.available,
+          photo: menuPhoto({ sku: o.sku, category: o.category ?? '', name: o.name }) ?? offerPhoto({ id: o.sku, headline: o.name, category: shopCategory[id] ?? 'Lunch' }) })), rating: 0,
         server: { merchantId: id, logo: location.logo, mapUrl: location.mapUrl, gpsSource: location.gpsSource },
       });
     }
@@ -226,7 +233,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   }, [rows.map((r) => r.id).join(), levelKey, you, travelMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const approachRoute = (merchantId: string) => {
     const row = rows.find((r) => r.id === `server:${merchantId}` || r.id === `demo:${merchantId}` || r.id === merchantId);
-    const location = merchantLocations[merchantId as keyof typeof merchantLocations];
+    const location = server.get(merchantId)?.merchantLocation ?? merchantLocations[merchantId];
     const position = row?.position ?? (location ? toScene(location.lat, location.lng) : null);
     return position ? travelRoute(you, position, levelKey / 20, travelMode) : null;
   };
@@ -245,7 +252,9 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     .filter((row) => row.discount >= minDiscount)
     .filter((row) => !benefitOnly || hasBiltBenefit(benefits, row.merchant, partnerFor(row.merchant), rewardTypes))
     .filter((row) => !ask.text || `${row.merchant} ${row.headline} ${row.category} ${row.menu.map((m) => m.name).join(' ')}`.toLowerCase().includes(ask.text))
-    .sort((a, b) => sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount),
+    .sort((a, b) => sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : sort === 'points' ?
+      (Number(partnerFor(b.merchant)?.diningPartner ?? false) - Number(partnerFor(a.merchant)?.diningPartner ?? false)) ||
+      ((partnerFor(b.merchant)?.multiplier ?? 0) - (partnerFor(a.merchant)?.multiplier ?? 0)) || a.walk.seconds - b.walk.seconds : b.discount - a.discount),
   [rows, you, picked, minDiscount, ask, sort, now, walks, benefitOnly, rewardTypes, benefits, budget, partnerFor]);
 
   // A search with nothing in range widens the distance to the nearest match, unless the customer set it.
@@ -264,14 +273,27 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   for (const row of inside) if (!seen.current.has(row.id)) seen.current.set(row.id, seen.current.size ? nowMs : 0);
   for (const id of [...seen.current.keys()]) if (!inside.some((r) => r.id === id)) seen.current.delete(id);
   const fresh = (id: string) => nowMs - (seen.current.get(id) ?? 0) < 6000;
-  const visible = [...inside].sort((a, b) => Number(fresh(b.id)) - Number(fresh(a.id)));
+  const visible = sort === 'nearest' ? [...inside].sort((a, b) => Number(fresh(b.id)) - Number(fresh(a.id))) : inside;
+  const rowPhotos = useMemo(() => assignOfferPhotos(visible), [visible]);
+  const recommended = useMemo(() => {
+    const partnerRows = visible.filter((row) => partnerFor(row.merchant)?.diningPartner);
+    return partnerRows.length ? partnerRows : visible;
+  }, [visible, partnerFor]);
+  const recommendedPhotos = useMemo(() => assignOfferPhotos(recommended), [recommended]);
   const [, bump] = useState(0);
   useEffect(() => { if (inside.some((r) => fresh(r.id))) { const t = setTimeout(() => bump((n) => n + 1), 6100); return () => clearTimeout(t); } }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = rows.find((row) => row.id === selected) ?? null;
   const route = useMemo(() => active ? travelRoute(you, active.position, levelKey / 20, travelMode) : null, [active?.id, you, levelKey, travelMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const [preview, setPreview] = useState<{ id: string; top: number } | null>(null);
-  const [tab, setTab] = useState<'offers' | 'activity'>('offers');
+  const [tab, setTab] = useState<'offers' | 'activity'>(() => {
+    if (new URLSearchParams(location.search).has('checkout')) return 'activity';
+    try { return localStorage.getItem('pulse.customer-tab') === 'activity' ? 'activity' : 'offers'; }
+    catch { return 'offers'; }
+  });
+  useEffect(() => {
+    if (activeView) { try { localStorage.setItem('pulse.customer-tab', tab); } catch { /* Storage unavailable. */ } }
+  }, [activeView, tab]);
   const previewRow = preview && !active ? visible.find((r) => r.id === preview.id) ?? null : null;
   // Escape backs out of whatever is on top, one layer per press. Settings is a dialog and handles its own.
   useEffect(() => {
@@ -298,16 +320,18 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   const offerNames = new Set(rows.map((r) => r.merchant.toLowerCase()));
   const placeMarkers: MapMarker[] = places
     .filter((p) => !offerNames.has(p.name.toLowerCase()))
-    .map((p) => ({ id: `place:${p.id}`, position: toScene(p.lat!, p.lng!), title: p.name, detail: p.multiplier ? `${p.multiplier}x points` : p.cuisine ?? 'Bilt', muted: true, active: placeId === p.id }));
+    .map((p) => ({ id: `place:${p.id}`, position: toScene(p.lat!, p.lng!), title: p.name, detail: p.multiplier ? `${p.multiplier}x points` : p.cuisine ?? (p.diningPartner ? 'Bilt partner' : 'Shop'), muted: true, active: placeId === p.id, dimmed: Boolean(hoveredRecommendation) }));
   const openPlace = places.find((p) => p.id === placeId) ?? null;
   const markers: MapMarker[] = rows.map((row) => ({
-    id: row.id, position: row.position, title: money(row.fromPrice), detail: row.merchant, photo: offerPhoto(row),
-    active: row.id === selected || row.id === previewRow?.id, hidden: !visible.some((v) => v.id === row.id), fresh: fresh(row.id),
+    id: row.id, position: row.position, title: money(row.fromPrice), detail: row.merchant, photo: rowPhotos.get(row.id) ?? offerPhoto(row),
+    active: row.id === selected || row.id === previewRow?.id || row.id === hoveredRecommendation,
+    dimmed: Boolean(hoveredRecommendation && row.id !== hoveredRecommendation), hidden: !visible.some((v) => v.id === row.id), fresh: fresh(row.id),
   }));
-  const neighborhoodShops: CustomerShop[] = shopIds.map((id) => ({
-    ...(server.get(id)?.merchantLocation ?? merchantLocations[id]),
-    offers: server.get(id)?.customerOffers.filter((offer) => offer.status === 'live').length ?? 0,
-  }));
+  const neighborhoodShops: CustomerShop[] = shopIds.flatMap((id) => {
+    const state = server.get(id);
+    const shop = state?.merchantLocation ?? merchantLocations[id];
+    return shop ? [{ ...shop, offers: state?.customerOffers.filter((offer) => offer.status === 'live').length ?? 0 }] : [];
+  });
   const selectShop = (id: string) => {
     if (rows.some((row) => row.server?.merchantId === id)) openOffer(`server:${id}`);
     else { setSelected(null); setShopProfile(id); }
@@ -328,12 +352,12 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     try {
       if (next.source !== 'search') {
         await act('discovery', { source: next.source, radius: serverRadius(radius), lat: next.lat, lng: next.lng,
-          accuracy: next.accuracy, timestamp: next.timestamp }, shopIds[0]);
+          accuracy: next.accuracy, timestamp: next.timestamp });
       }
       setBrowsingLocation(next);
       setSelected(null); setPlaceId(null); setPreview(null);
       if (window.innerWidth < 1024) setMobileMap(true);
-      if (next.source !== 'search') await Promise.all(shopIds.slice(1).map((id) => refresh(id)));
+      if (next.source !== 'search') await Promise.all(shopIds.filter((id) => id !== primary?.merchantId).map((id) => refresh(id)));
     } finally { changingLocation.current = false; }
   };
   const held = pickupOrders.filter((order) => order.id.startsWith('local:') && isOwnPickup(order) && pickupStatus(order, now) === 'reserved')
@@ -360,7 +384,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
           </div>
           <div className="flex items-center justify-between gap-2 border-b border-rule">
             <SidebarTabs tab={tab} onTab={(t) => { setTab(t); setPreview(null); }} activeCount={held.length + serverClaims.length} />
-            <button type="button" aria-pressed={recommend} aria-controls="recommended-promotions" onClick={() => { setRecommend((on) => !on); if (!recommend) { setSelected(null); setPlaceId(null); if (window.innerWidth < 1024) setMobileMap(true); } setTab('offers'); setPreview(null); }} className="flex h-10 items-center gap-2 rounded-md px-2 text-[12px] font-medium text-graphite hover:bg-mist focus-visible:outline-2 focus-visible:outline-ink">
+            <button type="button" aria-pressed={recommend} aria-controls={tab === 'activity' ? 'activity-recommendations' : 'recommended-promotions'} onClick={() => { setRecommend((on) => !on); setHoveredCard(null); setHoveredCatalogue(null); if (!recommend && tab === 'offers') { setSelected(null); setPlaceId(null); if (window.innerWidth < 1024) setMobileMap(true); } setPreview(null); }} className="flex h-10 items-center gap-2 rounded-md px-2 text-[12px] font-medium text-graphite hover:bg-mist focus-visible:outline-2 focus-visible:outline-ink">
               Recommend<span aria-hidden className={cn('relative h-4 w-7 rounded-full', recommend ? 'bg-ink' : 'bg-rule')}><span className={cn('absolute top-0.5 size-3 rounded-full bg-paper', recommend ? 'right-0.5' : 'left-0.5')} /></span>
             </button>
           </div>
@@ -392,7 +416,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
           </div>
           <div className="flex items-center justify-between gap-2 text-[12px]">
             <button type="button" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-controls="customer-filters" className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-graphite ring-1 ring-inset ring-rule hover:bg-mist"><Footprints className="size-3.5" />Within {milesLabel(radius)}<ChevronDown className="size-3" /></button>
-            <label className="flex items-center gap-2 text-slate">Sort<select aria-label="Sort offers" value={sort} onChange={(event) => { const value = event.target.value; if (value === 'nearest' || value === 'ending' || value === 'deal') setSort(value); }} className="min-h-8 rounded-md border border-rule bg-paper px-2 text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-ink"><option value="nearest">Nearest</option><option value="ending">Ending soon</option><option value="deal">Biggest discount</option></select></label>
+            <label className="flex items-center gap-2 text-slate">Sort<select aria-label="Sort offers" value={sort} onChange={(event) => { const value = event.target.value; if (value === 'nearest' || value === 'ending' || value === 'deal' || value === 'points') setSort(value); }} className="min-h-8 rounded-md border border-rule bg-paper px-2 text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-ink"><option value="nearest">Nearest</option><option value="ending">Ending soon</option><option value="deal">Biggest discount</option><option value="points">Bilt points</option></select></label>
           </div>
           {autoRadius && !radiusSet && radius > chosenRadius && (
             <p className="-mt-1 text-[12.5px] text-graphite" aria-live="polite">Nothing matched within {milesLabel(chosenRadius)}, so the search widened to {milesLabel(radius)}. Move the slider to set it yourself.</p>
@@ -456,7 +480,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
         </div>
 
         {tab === 'activity' ? (
-          <ActivityView now={now} onBrowse={() => setTab('offers')}
+          <ActivityView now={now} onBrowse={() => setTab('offers')} recommendationsOpen={recommend} recommendations={recommended.slice(0, 5)}
             claims={serverClaims.map(({ id, state }) => <ClaimCard key={id} merchantId={id} state={state!} now={now} onCheckout={() => openOffer(`server:${id}`)} />)}
             held={held} onOpenHeld={(offerId) => openOffer(offerId)} onRelease={(id) => updatePickupOrder(id, { status: 'cancelled' })}
             approaches={activeView ? <CustomerApproaches routeFor={approachRoute} /> : null}
@@ -471,9 +495,9 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
             onOpenOffer={(id) => { setTab('offers'); openOffer(id); }} />
         ) : (<>
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule bg-mist/40 px-4 py-2 text-[11px] text-slate" role="status">
-          <span>{shopsLoading ? 'Updating nearby merchants…' : `${visible.length} offers in this area`}</span><span>{places.length} Bilt shops nearby</span>
+          <span>{shopsLoading ? 'Updating nearby merchants…' : `${visible.length} offers in this area`}</span><span>{places.length} shops nearby</span>
         </div>
-        <OfferCatalogue partnerFor={partnerFor} onScroll={scrollCatalogue} rows={visible} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
+        <OfferCatalogue partnerFor={partnerFor} onScroll={scrollCatalogue} onHighlight={setHoveredCatalogue} rows={visible} photos={rowPhotos} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
           onOpen={(id) => { setPreview(null); if (id === selected) setSelected(null); else openOffer(id); }}
           onPreview={(id, rect) => {
             const area = mapSection.current?.getBoundingClientRect();
@@ -496,20 +520,20 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
 
       <section ref={mapSection} className={cn("absolute inset-0 z-40 min-h-0 bg-paper lg:relative lg:inset-auto lg:z-auto lg:block lg:h-full lg:flex-1", !mobileMap && "hidden")} aria-label="Map of nearby offers">
         <Button variant="outline" className="absolute right-3 top-3 z-[110] bg-paper lg:hidden" onClick={() => { setMobileMap(false); setSelected(null); }}>Back to offers</Button>
-        {activeView && <CityMap className="absolute inset-0" ringCenter={you} radius={metres} viewKey="customer" radiusLabel={milesLabel(radius)} you={showStorePins ? you : null} maxZoomOut={CUSTOMER_MAX_ZOOM_OUT}
+        {activeView && <CityMap className="absolute inset-0" ringCenter={you} radius={metres} viewKey="customer" radiusLabel={milesLabel(radius)} you={you} maxZoomOut={CUSTOMER_MAX_ZOOM_OUT}
           paused={!prefs || editingPrefs || settingsOpen || catalogueScrolling || (window.innerWidth < 1024 && !mobileMap)}
           onRadiusChange={(m) => setRadius(Math.min(5, Math.max(0.1, m / MILE)))} onRadiusCommit={(m) => setRadius(Math.round(Math.min(5, Math.max(0.1, m / MILE)) * 20) / 20)}
           traffic={{ day: dayType(), hour: hourNow() }}
-          markers={customerMapMarkers([...placeMarkers, ...markers], you, metres, showStorePins, 5 * MILE)} onSelect={(id) => { if (id.startsWith('place:')) { setSelected(null); setPlaceId((cur) => (cur === id.slice(6) ? null : id.slice(6))); } else if (id.startsWith('shop:')) selectShop(id.slice(5)); else { setPlaceId(null); setSelected((cur) => (cur === id ? null : id)); } }} route={showStorePins ? route?.points ?? null : null} routeLegs={showStorePins ? route?.legs ?? null : null}>
+          markers={customerMapMarkers([...placeMarkers, ...markers], you, metres, 5 * MILE)} onSelect={(id) => { if (id.startsWith('place:')) { setSelected(null); setPlaceId((cur) => (cur === id.slice(6) ? null : id.slice(6))); } else if (id.startsWith('shop:')) selectShop(id.slice(5)); else { setPlaceId(null); setSelected((cur) => (cur === id ? null : id)); } }} route={route?.points ?? null} routeLegs={route?.legs ?? null}>
           <AnimatePresence>{shopsLoading && <MapProgress key="map-progress" label="Updating nearby merchants" />}</AnimatePresence>
-          <AnimatePresence>{showStorePins && openPlace && !active && <PlacePanel key={openPlace.id} place={openPlace} research={researchById.get(openPlace.id)} onClose={() => setPlaceId(null)} />}</AnimatePresence>
+          <AnimatePresence>{openPlace && !active && <PlacePanel key={openPlace.id} place={openPlace} research={researchById.get(openPlace.id)} onClose={() => setPlaceId(null)} />}</AnimatePresence>
           <AnimatePresence>
-            {recommend && activeView && !active && !openPlace && !previewRow && visible.length > 0 && <OfferCarousel key="recommendations" rows={visible} paused={!prefs || editingPrefs || settingsOpen || (window.innerWidth < 1024 && !mobileMap)} onOpen={openOffer} />}
+            {recommend && tab === 'offers' && activeView && !active && !openPlace && recommended.length > 0 && <OfferCarousel key="recommendations" rows={recommended} photos={recommendedPhotos} partnerFor={partnerFor} paused={!prefs || editingPrefs || settingsOpen || (window.innerWidth < 1024 && !mobileMap)} onOpen={openOffer} onHighlight={setHoveredCard} />}
           </AnimatePresence>
-          <AnimatePresence>{showStorePins && previewRow && <OfferPreview key="preview" row={previewRow} top={preview!.top} now={now} benefits={benefits} partner={partnerFor(previewRow.merchant)} />}</AnimatePresence>
+          <AnimatePresence>{previewRow && <OfferPreview key="preview" row={previewRow} photo={rowPhotos.get(previewRow.id)} top={preview!.top} now={now} benefits={benefits} partner={partnerFor(previewRow.merchant)} />}</AnimatePresence>
           <AnimatePresence>
-            {showStorePins && active && route && (
-              <StorePanel key={active.id} row={active} walk={route} travelMode={travelMode} onTravelMode={setTravelMode} ask={ask} benefits={benefits} partner={partnerFor(active.merchant)} research={researchById.get(active.server?.merchantId ?? active.id.replace(/^demo:/, ''))} onClose={() => setSelected(null)}
+            {active && route && (
+              <StorePanel key={active.id} row={active} photo={rowPhotos.get(active.id)} walk={route} travelMode={travelMode} onTravelMode={setTravelMode} ask={ask} benefits={benefits} partner={partnerFor(active.merchant)} research={researchById.get(active.server?.merchantId ?? active.id.replace(/^demo:/, ''))} onClose={() => setSelected(null)}
                 pickup={pickupFor(active, server.get(active.server?.merchantId ?? '__none'), pickupOrders)} onOrdered={() => setTab('activity')} />
             )}
           </AnimatePresence>
@@ -542,13 +566,14 @@ function SidebarTabs({ tab, onTab, activeCount }: { tab: 'offers' | 'activity'; 
 type LocalOrder = { id: string; merchant: string; item: string; amount: number; saved: number; at: number };
 
 /** Everything about the customer rather than the neighborhood's offers, as one connected page. */
-function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, approaches, shops, benefits, local, points, revision, partners, needsConnect, canConnect, onConnect, offerAt, onOpenOffer, connected, pointsLoading, pointsError, onRefreshPoints }: {
+function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, approaches, shops, benefits, local, points, revision, partners, needsConnect, canConnect, onConnect, offerAt, onOpenOffer, connected, pointsLoading, pointsError, onRefreshPoints, recommendationsOpen = false, recommendations = [] }: {
   connected: boolean; pointsLoading: boolean; pointsError: string | null; onRefreshPoints: () => void;
   partners: Partner[]; needsConnect: boolean; canConnect: boolean; onConnect: () => void;
   offerAt: (merchant: string) => string | null; onOpenOffer: (id: string) => void;
   now: number; onBrowse: () => void; claims: React.ReactNode[]; held: { id: string; offerId: string; item: string; merchant: string; price: number; expires: number }[];
   onOpenHeld: (offerId: string) => void; onRelease: (id: string) => void; approaches: React.ReactNode; shops: React.ReactNode;
   benefits: MemberOffer[]; local: LocalOrder[]; points: number | null; revision: number;
+  recommendationsOpen?: boolean; recommendations?: (Row & { walk: Trip })[];
 }) {
   const [serverRows, setServerRows] = useState<ServerTransaction[]>([]);
   useEffect(() => {
@@ -618,6 +643,19 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
         {approaches}
       </section>
 
+      {recommendationsOpen && <section id="activity-recommendations" aria-label="Recommended offers" className="space-y-2">
+        <h2 className="px-1 text-[14px] font-semibold text-ink">Recommended for you</h2>
+        {recommendations.length === 0 && <p className="rounded-2xl bg-paper px-4 py-3 text-[13px] text-slate">No nearby offers match your filters right now.</p>}
+        <ul className="divide-y divide-rule rounded-2xl bg-paper px-4">
+          {recommendations.map((row) => <li key={row.id}>
+            <button type="button" onClick={() => onOpenOffer(row.id)} className="flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left focus-visible:outline-2 focus-visible:outline-ink">
+              <span className="min-w-0"><span className="block truncate text-[13.5px] font-semibold text-ink">{row.merchant}</span><span className="block truncate text-[12px] text-slate">{row.headline} · {mins(row.walk.seconds)} min away</span></span>
+              <span className="shrink-0 text-[13px] font-semibold text-ink tnum">{row.discount}% off</span>
+            </button>
+          </li>)}
+        </ul>
+      </section>}
+
       {orders.length > 0 && (
         <section aria-labelledby="orders-title" className="space-y-2">
           <h2 id="orders-title" className="px-1 text-[14px] font-semibold text-ink">Recent orders</h2>
@@ -674,10 +712,11 @@ function carouselIndex(ids: string[], current: string) {
   return Math.max(0, ids.indexOf(current));
 }
 
-function OfferCarousel({ rows, onOpen, paused }: { rows: CarouselRow[]; onOpen: (id: string) => void; paused: boolean }) {
+function OfferCarousel({ rows, photos, partnerFor, onOpen, onHighlight, paused }: { rows: CarouselRow[]; photos?: Map<string, string>; partnerFor: (name: string) => Partner | null; onOpen: (id: string) => void; onHighlight: (id: string | null) => void; paused: boolean }) {
   const reducedMotion = useReducedMotion();
   const present = useIsPresent();
   const [focused, setFocused] = useState(false);
+  const [pointerInside, setPointerInside] = useState(false);
   const [selection, setSelection] = useState({ id: rows[0]?.id ?? '', turn: 0 });
   const [direction, setDirection] = useState(-1);
   const ids = rows.map((row) => row.id);
@@ -688,6 +727,7 @@ function OfferCarousel({ rows, onOpen, paused }: { rows: CarouselRow[]; onOpen: 
   useEffect(() => {
     if (top && top.id !== selection.id) setSelection((current) => ({ ...current, id: top.id }));
   }, [top?.id, selection.id]);
+  useEffect(() => { if (top && (pointerInside || focused)) onHighlight(top.id); }, [top?.id, pointerInside, focused, onHighlight]);
   const deal = (dir: number) => {
     if (n < 2) return;
     setDirection(dir);
@@ -704,26 +744,29 @@ function OfferCarousel({ rows, onOpen, paused }: { rows: CarouselRow[]; onOpen: 
       exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, x: 16, y: -6, scale: 0.98, transition: { duration: 0.16, ease: [0.16, 1, 0.3, 1] } }}
       transition={reducedMotion ? { duration: 0 } : { type: 'spring', bounce: 0, duration: 0.3 }}
       style={{ transformOrigin: 'top right', pointerEvents: present ? 'auto' : 'none' }}
-      className="absolute top-16 right-4 left-4 z-30 sm:left-auto sm:top-4 sm:w-[500px] sm:max-w-[calc(100%-2rem)]"
-      onFocusCapture={() => setFocused(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
+      className="absolute top-16 right-4 left-4 z-[310] sm:left-auto sm:top-4 sm:w-[500px] sm:max-w-[calc(100%-2rem)]"
+      onPointerEnter={() => { setPointerInside(true); onHighlight(top.id); }}
+      onPointerLeave={(event) => { setPointerInside(false); if (!event.currentTarget.contains(document.activeElement)) onHighlight(null); }}
+      onFocusCapture={() => { setFocused(true); onHighlight(top.id); }}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { setFocused(false); onHighlight(null); } }}>
       <div className="relative h-[540px] max-h-[calc(100dvh-10rem)] min-h-[280px]">
         {n > 1 && (
           <div className="absolute inset-0 translate-y-3 scale-[0.95] overflow-hidden rounded-2xl bg-paper opacity-80 shadow-lift ring-1 ring-rule" aria-hidden>
-            <CardFace row={next} />
+            <CardFace row={next} photo={photos?.get(next.id)} partner={partnerFor(next.merchant)} />
           </div>
         )}
         <AnimatePresence initial={false} custom={top.id === selection.id ? direction : 0}>
-          <SwipeCard key={`${top.id}-${selection.turn}`} skipEntrance={top.id !== selection.id} row={top} total={n} paused={paused || focused || !present} onTimeout={() => deal(-1)}
-            onFling={deal} onOpen={() => onOpen(top.id)} />
+          <SwipeCard key={`${top.id}-${selection.turn}`} skipEntrance={top.id !== selection.id} row={top} photo={photos?.get(top.id)} total={n} paused={paused || focused || !present} onTimeout={() => deal(-1)}
+          onFling={deal} onOpen={() => onOpen(top.id)} partner={partnerFor(top.merchant)} />
         </AnimatePresence>
       </div>
     </motion.section>
   );
 }
 
-function SwipeCard({ row, total, paused, onTimeout, onFling, onOpen, skipEntrance = false }: {
+function SwipeCard({ row, photo, partner, total, paused, onTimeout, onFling, onOpen, skipEntrance = false }: {
   skipEntrance?: boolean;
-  row: CarouselRow; total: number; paused: boolean; onTimeout: () => void; onFling: (dir: number) => void; onOpen: () => void;
+  row: CarouselRow; photo?: string; partner: Partner | null; total: number; paused: boolean; onTimeout: () => void; onFling: (dir: number) => void; onOpen: () => void;
 }) {
   const [dragging, setDragging] = useState(false);
   const present = useIsPresent();
@@ -760,7 +803,7 @@ function SwipeCard({ row, total, paused, onTimeout, onFling, onOpen, skipEntranc
       }}
     >
       <BackgroundGradient containerClassName="h-full" className="h-full overflow-hidden rounded-[22px] bg-white" animate={present}>
-      <CardFace row={row} />
+      <CardFace row={row} photo={photo} partner={partner} />
       </BackgroundGradient>
       <svg className="pointer-events-none absolute inset-0 z-20 size-full overflow-visible" aria-hidden="true" fill="none">
         <rect x="2" y="2" rx="22" pathLength="100" stroke="black" strokeWidth="3" strokeLinecap="round" strokeDasharray="100" strokeDashoffset={100}
@@ -771,12 +814,15 @@ function SwipeCard({ row, total, paused, onTimeout, onFling, onOpen, skipEntranc
   );
 }
 
-function CardFace({ row }: { row: CarouselRow }) {
+function CardFace({ row, photo, partner }: { row: CarouselRow; photo?: string; partner: Partner | null }) {
   return (
     <div className="pointer-events-none flex h-full flex-col">
-      <div className="h-[45%] min-h-0 w-full shrink-0 overflow-hidden"><OfferThumbnail row={row} /></div>
+      <div className="h-[45%] min-h-0 w-full shrink-0 overflow-hidden"><OfferThumbnail row={row} photo={photo} /></div>
       <div className="flex flex-1 flex-col p-4">
-        <p className="truncate text-[24px] leading-tight font-bold tracking-[-0.03em] text-ink">{row.merchant}</p>
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="min-w-0 flex-1 truncate text-[24px] leading-tight font-bold tracking-[-0.03em] text-ink">{row.merchant}</p>
+          {partner?.diningPartner && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-mist px-2 py-1 text-[11px] font-semibold text-ink"><BiltPartnerMark className="size-4 rounded-sm text-[8px]" />Bilt partner</span>}
+        </div>
         <p className="mt-0.5 truncate text-[16px] text-graphite">{row.headline}</p>
         <div className="mt-auto flex items-baseline gap-3 text-[13px] tnum">
           <span className="text-[30px] leading-none font-bold tracking-[-0.035em] text-ink">{row.discount}% off</span>
@@ -788,9 +834,10 @@ function CardFace({ row }: { row: CarouselRow }) {
   );
 }
 
-function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onScroll, onPreview, partnerFor }: {
+function OfferCatalogue({ rows, photos, selected, preview, benefits, fresh, onOpen, onScroll, onPreview, onHighlight, partnerFor }: {
   partnerFor: (name: string) => Partner | null;
-  rows: (Row & { walk: Trip })[]; selected: string | null; preview: string | null; benefits: MemberOffer[];
+  onHighlight: (id: string | null) => void;
+  rows: (Row & { walk: Trip })[]; photos?: Map<string, string>; selected: string | null; preview: string | null; benefits: MemberOffer[];
   fresh: (id: string) => boolean; onOpen: (id: string) => void; onScroll: () => void;
   onPreview: (id: string | null, rect?: DOMRect) => void;
 }) {
@@ -802,7 +849,7 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
-    <ul onScroll={() => { onScroll(); show(null, undefined, 0); }} onPointerLeave={() => show(null, undefined, 140)}
+      <ul onScroll={() => { onScroll(); show(null, undefined, 0); onHighlight(null); }} onPointerLeave={() => { show(null, undefined, 140); onHighlight(null); }}
       className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-paper px-2 py-2 [overflow-anchor:none]" aria-label="Nearby offers">
       {rows.map((row) => {
         const on = row.id === preview || row.id === selected;
@@ -811,12 +858,13 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
         return (
           <li key={row.id} data-offer-id={row.id}>
             <button type="button" onClick={() => onOpen(row.id)} aria-pressed={row.id === selected}
-              onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(row.id, e.currentTarget); }}
-              onFocus={(e) => show(row.id, e.currentTarget, 0)} onBlur={() => show(null, undefined, 120)}
+              onPointerEnter={(e) => { if (e.pointerType === 'mouse') { onHighlight(row.id); show(row.id, e.currentTarget); } }}
+              onFocus={(e) => { onHighlight(row.id); show(row.id, e.currentTarget, 0); }} onBlur={() => { onHighlight(null); show(null, undefined, 120); }}
               data-on={on}
               className={cn('offer-row group flex w-full items-center gap-4 rounded-xl! bg-paper px-3 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink',
+                partner?.diningPartner && 'bg-mist/70 ring-1 ring-ink/25 ring-inset',
                 row.id === selected && 'ring-1 ring-ink ring-inset')}>
-              <span className="offer-thumb size-20 shrink-0 overflow-hidden rounded-lg outline-1 -outline-offset-1 outline-black/10"><OfferThumbnail row={row} /></span>
+              <span className="offer-thumb size-20 shrink-0 overflow-hidden rounded-lg outline-1 -outline-offset-1 outline-black/10"><OfferThumbnail row={row} photo={photos?.get(row.id)} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="truncate text-[17px] leading-tight font-semibold text-ink">{row.merchant}</span>
@@ -826,7 +874,7 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
                 <span className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-slate tnum">
                   <span className="font-semibold text-ink">{row.discount}% off</span>
                   <span>{tripLabel(row.walk, mins(row.walk.seconds))}</span>
-                  {partner?.diningPartner ? <span className="rounded bg-mist px-1.5 py-0.5 font-medium text-ink">{partner.multiplier ? `${partner.multiplier}× Bilt points` : 'Bilt rewards'}</span> : benefit && <span>Bilt benefit</span>}
+                  {partner?.diningPartner ? <span className="inline-flex items-center gap-1.5 rounded bg-paper px-1.5 py-0.5 font-medium text-ink"><BiltPartnerMark className="size-4 rounded-sm text-[8px]" />{partner.multiplier ? `${partner.multiplier}× Bilt points` : 'Bilt rewards'}</span> : benefit && <span>Bilt benefit</span>}
                   {fresh(row.id) && <span className="font-semibold text-ink">New nearby</span>}
                 </span>
               </span>
@@ -840,6 +888,16 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
 
 /** Larger look at the hovered offer, beside the list over the map. Read-only; the row itself is the button. */
 /** A Bilt merchant from the MCP directory with no Pulse offer right now: what Bilt knows about it. */
+function BiltPartnerMark({ className }: { className?: string }) {
+  return <span role="img" aria-label="Bilt partner" className={cn('grid size-9 shrink-0 place-items-center rounded-md bg-ink text-[18px] text-paper', className)}>
+    <span aria-hidden className="grid size-[72%] grid-rows-3 border-[0.11em] border-current">
+      <span className="grid grid-cols-[1fr_2.8fr] border-b-[0.11em] border-current"><span className="border-r-[0.11em] border-current" /></span>
+      <span className="grid grid-cols-[2.8fr_1fr] border-b-[0.11em] border-current"><span className="border-r-[0.11em] border-current" /></span>
+      <span className="grid grid-cols-[1.35fr_2.45fr]"><span className="border-r-[0.11em] border-current" /></span>
+    </span>
+  </span>;
+}
+
 function PlacePanel({ place, research, onClose }: { place: Partner; research?: ResearchedShop; onClose: () => void }) {
   const terms = termsOf(place);
   const googleMapsUrl = research?.googleMapsUrl;
@@ -847,7 +905,7 @@ function PlacePanel({ place, research, onClose }: { place: Partner; research?: R
   return (
     <motion.aside
       initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16, transition: { duration: 0.12 } }} transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-      className="absolute top-4 right-4 z-[200] max-h-[calc(100%-2rem)] w-[380px] max-w-[calc(100%-2rem)] overflow-y-auto rounded-2xl border border-ink/10 bg-paper shadow-sheet"
+      className={cn('absolute top-4 right-4 z-[200] max-h-[calc(100%-2rem)] w-[380px] max-w-[calc(100%-2rem)] overflow-y-auto rounded-2xl bg-paper shadow-sheet ring-1', place.diningPartner ? 'ring-2 ring-ink' : 'ring-rule')}
       role="dialog" aria-label={place.name} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } }}>
       <div className="flex items-start justify-between gap-3 p-5 pb-3">
         <div className="min-w-0">
@@ -855,6 +913,7 @@ function PlacePanel({ place, research, onClose }: { place: Partner; research?: R
           <p className="mt-1 text-[13px] text-slate">{[place.cuisine ?? place.category, place.priceRange, place.address].filter(Boolean).join(', ')}</p>
           {place.rating !== null && <p className="mt-1.5 flex items-center gap-1 text-[13px] text-ink tnum"><Star className="size-3.5 fill-ink" />{place.rating.toFixed(1)} <span className="text-slate">on Bilt</span></p>}
         </div>
+        {place.diningPartner && <BiltPartnerMark className="ml-auto" />}
         <button type="button" onClick={onClose} aria-label="Close" className="-mt-1 -mr-2 grid size-9 shrink-0 place-items-center rounded-md text-slate hover:bg-mist hover:text-ink"><X className="size-[18px]" /></button>
       </div>
       {place.diningPartner && (
@@ -887,7 +946,7 @@ function PlacePanel({ place, research, onClose }: { place: Partner; research?: R
   );
 }
 
-function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk: Trip }; top: number; now: number; benefits: MemberOffer[]; partner: Partner | null }) {
+function OfferPreview({ row, photo, top, now, benefits, partner }: { row: Row & { walk: Trip }; photo?: string; top: number; now: number; benefits: MemberOffer[]; partner: Partner | null }) {
   const left = Math.max(0, Math.ceil((row.expires - now) / 60000));
   const benefit = benefitFor(benefits, row.merchant);
   const items = row.menu.filter((m) => m.deal).slice(0, 3);
@@ -899,7 +958,7 @@ function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk:
       aria-hidden
     >
       <div className="relative h-40 bg-mist">
-        <OfferThumbnail row={row} />
+        <OfferThumbnail row={row} photo={photo} />
         <span className="absolute bottom-3 left-3 rounded-md bg-ink px-2 py-1 text-[14px] font-bold text-paper tnum">{row.discount}% off</span>
       </div>
       <div className="p-4">
@@ -927,10 +986,10 @@ function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk:
   );
 }
 
-function OfferThumbnail({ row }: { row: Pick<Row, 'id' | 'merchant' | 'headline' | 'category' | 'server' | 'photo'> & { menu?: MenuLine[] } }) {
+function OfferThumbnail({ row, photo }: { row: Pick<Row, 'id' | 'merchant' | 'headline' | 'category' | 'server' | 'photo'> & { menu?: MenuLine[] }; photo?: string }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (row.photo && failed !== row.photo && /^\/menu-images\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(row.photo)) return <img src={row.photo} alt={row.headline} loading="lazy" onError={() => setFailed(row.photo!)} className="size-full object-cover" />;
-  return <Photo id={offerPhoto(row)} alt={`${row.headline} at ${row.merchant}`} className="size-full" />;
+  return <Photo id={photo ?? offerPhoto(row)} alt={`${row.headline} at ${row.merchant}`} className="size-full" />;
 }
 
 
@@ -953,7 +1012,13 @@ function ClaimCard({ merchantId, state, now, onCheckout }: { merchantId: string;
 
 type PanelTab = 'offer' | 'reviews' | 'info';
 
-type Pickup = { id: string; item: string; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'local' | 'demo' | 'payment' | 'checkout' } | null;
+type OrderLine = { name: string; price: number; quantity: number };
+
+function orderName(lines?: OrderLine[]) {
+  return lines?.map(({ name, quantity }) => quantity > 1 ? `${quantity} × ${cleanName(name)}` : cleanName(name)).join(', ');
+}
+
+type Pickup = { id: string; item: string; lines?: OrderLine[]; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'local' | 'demo' | 'payment' | 'checkout' } | null;
 
 /** What the customer is on their way to collect at this place, if anything. */
 function pickupFor(row: Row, state: ServerState | null, localOrders: PickupOrder[] = []): Pickup {
@@ -961,14 +1026,19 @@ function pickupFor(row: Row, state: ServerState | null, localOrders: PickupOrder
     const claim = state.claim;
     const offer = state.offer;
     return {
-      id: claim.id, item: offer ? cleanName(offer.name) : 'Your item', price: offer?.price ?? row.fromPrice, expires: claim.expires,
+      id: claim.id, lines: claim.order?.lines, item: orderName(claim.order?.lines) ?? (offer ? cleanName(offer.name) : 'Your item'), price: claim.order?.total ?? offer?.price ?? row.fromPrice, expires: claim.expires,
       phase: state.mode === 'demo' ? 'demo' : claim.status === 'checkout' ? 'checkout' : 'payment',
       confirm: async () => {
         const merchantId = row.server!.merchantId;
         if (state.mode === 'demo') { await act('claims/demo-complete', { id: claim.id }, merchantId); return true; }
         else {
-          const data = await act<ServerState & { redirect?: string }>(claim.status === 'checkout' ? 'checkout/status' : 'checkout/open', { id: claim.id }, merchantId);
+          const data = await act<ServerState & { redirect?: string; checkoutStatus?: string }>(claim.status === 'checkout' ? 'checkout/status' : 'checkout/open', { id: claim.id }, merchantId);
           if (data.redirect) location.assign(data.redirect);
+          if (data.checkoutStatus === 'completed') {
+            updatePickupOrder(claim.id, { status: 'paid' });
+            return true;
+          }
+          if (data.checkoutStatus === 'released') throw new Error('This checkout ended. Reserve your cart again.');
           return data.claim?.status === 'completed';
         }
       },
@@ -990,14 +1060,69 @@ function pickupFor(row: Row, state: ServerState | null, localOrders: PickupOrder
   return null;
 }
 
-function StorePanel({ row, walk, travelMode, onTravelMode, ask, benefits, partner, research, onClose, pickup, onOrdered }: { row: Row; walk: Trip; travelMode: TravelMode; onTravelMode: (mode: TravelMode) => void; ask: Ask; benefits: MemberOffer[]; partner: Partner | null; research?: ResearchedShop; onClose: () => void; pickup: Pickup; onOrdered?: () => void }) {
-  const reserved = Boolean(pickup);
+function StorePanel({ row, photo, walk, travelMode, onTravelMode, ask, benefits, partner, research, onClose, pickup, onOrdered }: { row: Row; photo?: string; walk: Trip; travelMode: TravelMode; onTravelMode: (mode: TravelMode) => void; ask: Ask; benefits: MemberOffer[]; partner: Partner | null; research?: ResearchedShop; onClose: () => void; pickup: Pickup; onOrdered?: () => void }) {
   const deals = row.menu.filter((m) => m.deal);
   const [tab, setTab] = useState<PanelTab>('offer');
-  const [pick, setPick] = useState(deals[0]?.name ?? '');
+  const seenPhotos = new Set<string>();
+  const itemImages = new Map<MenuLine, string>();
+  let prevItemPhoto: string | null = null;
+  for (const item of deals) {
+    if (item.photo && !seenPhotos.has(item.photo)) {
+      seenPhotos.add(item.photo);
+      itemImages.set(item, item.photo);
+      prevItemPhoto = item.photo;
+      continue;
+    }
+    const candidates = offerPhotoCandidates({ id: `${row.id}:${item.name}`, headline: item.name, category: row.category });
+    const chosen = candidates.find((k) => !seenPhotos.has(k)) ?? candidates.find((k) => k !== prevItemPhoto) ?? candidates[0];
+    if (chosen) {
+      seenPhotos.add(chosen);
+      itemImages.set(item, chosen);
+      prevItemPhoto = chosen;
+    }
+  }
+  const cartKey = `pulse.cart:${row.id}`;
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(cartKey) ?? '{}') as Record<string, number>;
+      return Object.fromEntries(Object.entries(saved).filter(([, quantity]) => Number.isInteger(quantity) && quantity > 0 && quantity <= 50));
+    } catch { return {}; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(cartKey, JSON.stringify(quantities)); } catch { /* Storage unavailable. */ }
+  }, [cartKey, quantities]);
   const [reserving, setReserving] = useState(false);
   const reservePending = useRef(false);
-  const chosen = deals.find((m) => m.name === pick) ?? deals[0];
+  const itemKey = (item: MenuLine) => item.offerId ?? item.name;
+  const priceOf = (item: MenuLine) => item.sale ?? discounted(item.price, row.discount);
+  const cart = deals.flatMap((item) => {
+    const quantity = quantities[itemKey(item)] ?? 0;
+    return quantity > 0 ? [{ item, quantity }] : [];
+  });
+  const total = cart.reduce((sum, { item, quantity }) => sum + priceOf(item) * quantity, 0);
+
+  async function reserveCart(pingMerchant = false) {
+    if (reservePending.current || !cart.length) return;
+    reservePending.current = true;
+    setReserving(true);
+    try {
+      if (row.server) {
+        const data = await act<ServerState>('claims/cart', { items: cart.map(({ item, quantity }) => ({ id: item.offerId, quantity })) }, row.server.merchantId);
+        if (pingMerchant && data.claim?.id) await act('claims/nearby', { id: data.claim.id }, row.server.merchantId);
+      } else {
+        const lines = cart.map(({ item, quantity }) => ({ name: item.name, price: priceOf(item), quantity }));
+        reserveNeighborhoodOrder({ merchantId: row.id.replace(/^demo:/, ''), merchant: row.merchant, item: orderName(lines)!,
+          total, original: cart.reduce((sum, { item, quantity }) => sum + item.price * quantity, 0), walk });
+      }
+      setQuantities({});
+      notify(pingMerchant ? `${row.merchant} knows you’re nearby.` : `Order reserved at ${row.merchant}.`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not reserve this order.', true);
+    } finally {
+      reservePending.current = false;
+      setReserving(false);
+    }
+  }
   const soldOut = row.available <= 0;
   const slower = walk.crowdSeconds > 45;
   const benefit = benefitFor(benefits, row.merchant);
@@ -1005,10 +1130,10 @@ function StorePanel({ row, walk, travelMode, onTravelMode, ask, benefits, partne
   return (
     <motion.aside
       initial={{ opacity: 0, transform: 'translateX(24px)' }} animate={{ opacity: 1, transform: 'translateX(0)' }} exit={{ opacity: 0, transform: 'translateX(16px)', transition: { duration: 0.14 } }} transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-      className="absolute inset-x-3 top-3 bottom-3 z-[100] flex origin-right flex-col overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[500px] sm:max-w-[calc(100%-2rem)]"
+      className={cn('absolute inset-x-3 top-3 bottom-3 z-[100] flex origin-right flex-col overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[500px] sm:max-w-[calc(100%-2rem)]', partner?.diningPartner ? 'ring-2 ring-ink' : 'ring-rule')}
       role="dialog" aria-label={row.merchant} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
     >
-      <div className="h-56 w-full shrink-0 overflow-hidden"><OfferThumbnail row={row} /></div>
+      <div className="h-[min(23dvh,14rem)] w-full shrink-0 overflow-hidden"><OfferThumbnail row={row} photo={photo} /></div>
 
       <header className="shrink-0 px-5 pt-5">
         <div className="flex items-start justify-between gap-3">
@@ -1017,6 +1142,7 @@ function StorePanel({ row, walk, travelMode, onTravelMode, ask, benefits, partne
             <h2 className="text-[32px] leading-[1.05] font-bold tracking-[-0.03em]">{row.merchant}</h2>
             <p className="mt-1.5 text-[13px] text-slate">{row.category}, {row.address}</p>
           </div>
+          {partner?.diningPartner && <BiltPartnerMark className="ml-auto" />}
           <button type="button" onClick={onClose} aria-label="Close" className="-mt-1 -mr-2 grid size-9 shrink-0 place-items-center rounded-md text-slate hover:bg-mist hover:text-ink"><X className="size-[18px]" /></button>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
@@ -1064,32 +1190,45 @@ function StorePanel({ row, walk, travelMode, onTravelMode, ask, benefits, partne
         {tab === 'offer' && walk.kind === 'transit' && <details className="mb-3 text-[12px] text-slate"><summary>Estimated map route</summary><TripSteps trip={walk} /></details>}
         {tab === 'offer' && <WhyThis row={row} walk={walk} ask={ask} benefits={benefits} />}
         {tab === 'offer' && benefit && <BenefitNote offer={benefit} />}
-        {tab === 'offer' && (
-          <fieldset>
-            <legend className="sr-only">Choose an item to reserve</legend>
-            <ul className="divide-y divide-rule">
-              {deals.map((m) => {
-                const on = chosen?.name === m.name;
-                return (
-                  <li key={m.name}>
-                    <label className="flex cursor-pointer items-center gap-3 py-3">
-                      <input type="radio" name="item" checked={on} onChange={() => setPick(m.name)} className="peer sr-only" />
-                      <span className={cn('grid size-[18px] shrink-0 place-items-center rounded-full ring-1 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-ink', on ? 'bg-ink ring-ink' : 'ring-fog')}>
-                        {on && <span className="size-1.5 rounded-full bg-paper" />}
-                      </span>
-                      {m.photo && /^\/menu-images\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(m.photo) && <img src={m.photo} alt={m.name} loading="lazy" className="size-14 rounded-md object-cover" />}
-                      <span className="min-w-0 flex-1 text-[14px] text-ink">{m.name}{m.source && <a href={m.source} target="_blank" rel="noopener noreferrer" className="block text-[11px] text-slate underline">Public menu source</a>}</span>
-                      <span className="text-right tnum">
-                        <span className="block text-[14px] font-semibold text-ink">{money(m.sale ?? discounted(m.price, row.discount))}</span>
-                        <s className="text-[12px] text-slate">{money(m.price)}</s>
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </fieldset>
+        {tab === 'offer' && pickup && <section aria-label="Reserved cart" className="space-y-2 py-3">
+          <h3 className="text-[14px] font-semibold">Your order</h3>
+          {(pickup.lines ?? [{ name: pickup.item, price: pickup.price, quantity: 1 }]).map((line, index) =>
+            <div key={index} className="flex justify-between gap-3 text-[13px]">
+              <span>{line.quantity} × {cleanName(line.name)}</span><span className="tnum">{money(line.price * line.quantity)}</span>
+            </div>)}
+        </section>}
+        {tab === 'offer' && !pickup && (
+          <ul aria-label="Add items to your cart" className="divide-y divide-rule">
+            {deals.map((item) => {
+              const id = itemKey(item);
+              const photo = itemImages.get(item);
+              const quantity = quantities[id] ?? 0;
+              const limit = Math.min(50, item.available ?? row.available);
+              const change = (next: number) => setQuantities((previous) => ({ ...previous, [id]: next }));
+              return (
+                <li key={id} className="flex flex-wrap items-center gap-3 py-3">
+                  {photo && /^\/menu-images\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(photo)
+                    ? <img src={photo} alt="" loading="lazy" className="size-12 rounded-md object-cover" />
+                    : photo && hasPhoto(photo)
+                      ? <Photo id={photo} alt="" className="size-12 shrink-0 rounded-md" />
+                      : <span className="grid size-12 shrink-0 place-items-center rounded-md bg-mist text-slate" aria-hidden><UtensilsCrossed className="size-4" /></span>}
+                  <span className="min-w-0 flex-1 text-[13px] text-ink">
+                    <span className="block font-medium">{item.name}</span>
+                    <span className="tnum">{money(priceOf(item))} <s className="ml-1 text-slate">{money(item.price)}</s></span>
+                  </span>
+                  {quantity === 0
+                    ? <Button variant="outline" size="sm" aria-label={`Add ${item.name}`} disabled={reserving || limit <= 0} onClick={() => change(1)}>{limit <= 0 ? 'Sold out' : 'Add'}</Button>
+                    : <div className="flex items-center gap-2" aria-label={`Cart quantity for ${item.name}`}>
+                      <Button variant="outline" size="icon-sm" aria-label={`Remove one ${item.name}`} disabled={reserving} onClick={() => change(quantity - 1)}>−</Button>
+                      <span className="min-w-4 text-center text-[13px] tnum">{quantity}</span>
+                      <Button variant="outline" size="icon-sm" aria-label={`Add one ${item.name}`} disabled={reserving || quantity >= limit} onClick={() => change(quantity + 1)}>+</Button>
+                    </div>}
+                </li>
+              );
+            })}
+          </ul>
         )}
+        {tab === 'offer' && <PhotoCredits keys={[...new Set([photo ?? offerPhoto(row), ...itemImages.values()])]} />}
         {tab === 'reviews' && <section className="space-y-3 py-2" aria-label="Customer reviews">
           {row.rating > 0 && <p className="flex items-center gap-1 text-[14px]"><Star className="size-4 fill-ink" />{row.rating.toFixed(1)}</p>}
           {research?.reviews.map((review, index) => <blockquote key={index} className="border-l border-rule pl-3 text-[13px] leading-relaxed">
@@ -1106,37 +1245,15 @@ function StorePanel({ row, walk, travelMode, onTravelMode, ask, benefits, partne
         )}
       </div>
 
-      <footer className="grid shrink-0 grid-cols-[auto_1fr] gap-2 border-t border-rule bg-paper p-3">
+      <footer className={cn('grid shrink-0 gap-2 border-t border-rule bg-paper p-3', row.server && cart.length > 0 && !pickup ? 'grid-cols-[auto_1fr_auto]' : 'grid-cols-[auto_1fr]')}>
         <DirectionsButton lat={row.lat} lng={row.lng} mode={walk.kind} className="h-11" />
-        <>{pickup ? <PickupPanel row={row} pickup={pickup} onClose={onClose} onComplete={onOrdered} /> : <StatefulButton className="h-11 text-[14px]" loading={reserving} success={reserved} disabled={soldOut || reserved || !chosen}
-          onClick={() => {
-            if (!chosen || reservePending.current) return;
-            if (row.server && chosen.offerId) {
-              reservePending.current = true;
-              setReserving(true);
-              act('claims', { id: chosen.offerId }, row.server.merchantId)
-                .then((data) => {
-                  if (data.claim) recordPickupOrder({ id: data.claim.id, merchantId: row.server!.merchantId, merchant: row.merchant,
-                    item: chosen.name, total: chosen.sale ?? discounted(chosen.price, row.discount), expires: data.claim.expires, mode: data.mode,
-                    journey: data.mode === 'demo' ? createApproachPlan(walk.points, walk.seconds, undefined, walk.times) : null });
-                  notify(`${chosen.name} reserved at ${row.merchant}. Finish the order from your reservations.`);
-                })
-                .catch((error: Error) => notify(error.message, true))
-                .finally(() => { reservePending.current = false; setReserving(false); });
-              return;
-            }
-            if (!row.server) {
-              reservePending.current = true;
-              try {
-                reserveNeighborhoodOrder({ merchantId: row.id.replace(/^demo:/, ''), merchant: row.merchant, item: chosen.name,
-                  total: chosen.sale ?? discounted(chosen.price, row.discount), original: chosen.price, walk });
-                notify(`${chosen.name} selected. Confirm your order below.`);
-              } catch (error) { notify(error instanceof Error ? error.message : 'Could not prepare your order.', true); }
-              finally { reservePending.current = false; }
-            }
-          }}>
-          {reserving ? 'Preparing order…' : reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Order for ${money(chosen.sale ?? discounted(chosen.price, row.discount))}` : 'Order'}
-        </StatefulButton>}</>
+        {pickup
+          ? <PickupPanel row={row} pickup={pickup} onClose={onClose} onComplete={onOrdered} />
+          : <StatefulButton className="h-11 text-[14px]" loading={reserving} disabled={soldOut || reserving || !cart.length} onClick={() => void reserveCart()}>
+              {reserving ? 'Reserving…' : soldOut ? 'All claimed' : cart.length ? `Reserve cart · ${money(total)}` : 'Add items to order'}
+            </StatefulButton>}
+        {!pickup && row.server && cart.length > 0 && <Button type="button" size="icon" variant="outline" className="size-11" aria-label={`Reserve selected items and tell ${row.merchant} you’re nearby`} title={`Tell ${row.merchant} you’re nearby`} disabled={soldOut || reserving}
+          onClick={() => void reserveCart(true)}><Bell aria-hidden /></Button>}
       </footer>
     </motion.aside>
   );
@@ -1163,13 +1280,16 @@ function PickupPanel({ row, pickup, onClose, onComplete }: { row: Row; pickup: N
     } catch (error) { notify((error as Error).message, true); }
     finally { pending.current = false; setBusy(false); }
   };
-  return <span className="flex flex-col gap-1.5">
-    <StatefulButton className="h-11 text-[14px]" loading={busy} success={complete} disabled={expired || complete} onClick={() => void submit()}>
-      {busy ? 'Confirming…' : expired ? 'Reservation expired' : pickup.phase === 'demo' || pickup.phase === 'local' ? `Place order · ${money(pickup.price)}` : pickup.phase === 'checkout' ? 'Check payment status' : 'Continue to Bilt'}
-    </StatefulButton>
+  return <div className="flex flex-col gap-1.5">
+    <div className="flex gap-2">
+      <StatefulButton className="h-11 min-w-0 flex-1 text-[14px]" loading={busy} success={complete} disabled={expired || complete} onClick={() => void submit()}>
+        {busy ? 'Confirming…' : expired ? 'Reservation expired' : pickup.phase === 'demo' || pickup.phase === 'local' ? `Place order · ${money(pickup.price)}` : pickup.phase === 'checkout' ? 'Check payment status' : 'Continue to Bilt'}
+      </StatefulButton>
+      {row.server && !expired && !complete && <NearbyButton key={pickup.id} className="size-11" orderId={pickup.id} merchantId={row.server.merchantId} merchant={row.merchant} />}
+    </div>
     {pickup.phase === 'demo' && !expired && <span className="text-center text-[12px] text-slate">Pays with Bilt’s test Mastercard ending 1111. No real charge.</span>}
     {(pickup.phase === 'payment' || pickup.phase === 'checkout') && !expired && <span className="text-center text-[12px] text-slate">On Bilt’s staging checkout, use the test card 5555 4444 3333 1111, 03/30, CVC 737.</span>}
-  </span>;
+  </div>;
 }
 
 /** A thin pulsing bar across the top of the map while its merchants are refreshing. */

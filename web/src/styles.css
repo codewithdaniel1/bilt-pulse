@@ -58,6 +58,9 @@
 
 @keyframes pop-in { 0% { opacity: 0; transform: scale(0.6); } 100% { opacity: 1; } }
 @keyframes marker-pop { 0% { opacity: 0; transform: translateY(calc(-100% - 8px)) scale(0.4); } 100% { opacity: 1; } }
+@keyframes pulse-mark { 0%, 100% { opacity: 0.45; transform: scale(1); } 55% { opacity: 0.16; transform: scale(1.22); } }
+.pulse-mark-ring { transform-box: fill-box; transform-origin: center; animation: pulse-mark 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pulse-mark-ring { animation: none; opacity: 0.45; } }
 
 @layer base {
   html {

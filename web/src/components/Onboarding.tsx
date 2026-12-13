@@ -38,7 +38,7 @@ export function Onboarding({ icons, initial, onDone, onCancel }: { icons: Record
     <Dialog.Overlay className="fixed inset-0 z-[200] grid place-items-center overflow-y-auto bg-ink/50 p-4">
       <Dialog.Content asChild aria-describedby="prefs-description" onPointerDownOutside={(event) => event.preventDefault()}>
       <motion.div initial={{ opacity: 0, y: 24, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-        className="w-full max-w-[560px] rounded-2xl bg-paper p-7 shadow-sheet">
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-[560px] overflow-y-auto rounded-2xl bg-paper p-7 shadow-sheet">
         <Dialog.Title asChild><h1 className="text-[30px] leading-tight font-bold tracking-[-0.03em]">What are you after?</h1></Dialog.Title>
         <Dialog.Description asChild><p id="prefs-description" className="mt-1.5 text-[14.5px] text-graphite">Pick what you like and we’ll show those deals first. You can change this any time.</p></Dialog.Description>
 

@@ -1,6 +1,6 @@
 // Adapted from Watermelon UI "stepper": per-digit spring roll with a blur hand-off,
 // rebuilt as an accessible spinbutton with Lucide glyphs and a unit suffix.
-import { useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Minus, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -18,6 +18,10 @@ export function NumberStepper({
   unit: string; onChange: (value: number) => void; disabled?: boolean;
 }) {
   const [direction, setDirection] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(String(value));
+  const inputRef = useRef<HTMLInputElement>(null);
+  const cancelledEdit = useRef(false);
   const set = (next: number) => {
     const clamped = Math.min(max, Math.max(min, next));
     if (clamped === value) return;
@@ -32,6 +36,19 @@ export function NumberStepper({
     else return;
     event.preventDefault();
   };
+  const beginEdit = (event: MouseEvent<HTMLDivElement>) => {
+    if (disabled || event.detail < 2) return;
+    cancelledEdit.current = false;
+    setDraft(String(value));
+    setEditing(true);
+    requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.select(); });
+  };
+  const finishEdit = (commit: boolean) => {
+    cancelledEdit.current = !commit;
+    setEditing(false);
+    if (!commit || !/^\d+$/.test(draft)) return;
+    set(Number(draft));
+  };
   const digits = String(value).split('');
   const button = 'grid size-8 place-items-center rounded-[6px] text-ink transition-colors hover:bg-paper active:scale-95 disabled:pointer-events-none disabled:text-fog';
 
@@ -44,9 +61,13 @@ export function NumberStepper({
         id={id} role="spinbutton" tabIndex={disabled ? -1 : 0} aria-label={label}
         aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} aria-valuetext={`${value} ${unit}`}
         aria-disabled={disabled || undefined} onKeyDown={disabled ? undefined : onKeyDown}
-        className="flex min-w-16 items-baseline justify-center gap-1 rounded-[4px] px-1 text-ink"
+        onDoubleClick={beginEdit} title={disabled ? undefined : 'Double-click to enter a number'}
+        className="flex min-w-16 items-center justify-center gap-1 rounded-[4px] px-1 text-ink"
       >
-        <span className="flex text-[17px] font-semibold tnum" aria-hidden>
+        {editing ? <input ref={inputRef} aria-label={`Enter ${label.toLowerCase()}`} inputMode="numeric" type="text" pattern="[0-9]*" value={draft}
+          onChange={(event) => setDraft(event.target.value)} onBlur={() => { if (cancelledEdit.current) return; finishEdit(true); }}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); finishEdit(true); } if (event.key === 'Escape') { event.preventDefault(); finishEdit(false); } event.stopPropagation(); }}
+          className="w-12 bg-transparent text-center text-[17px] font-semibold outline-none tnum" /> : <span className="flex text-[17px] font-semibold tnum" aria-hidden>
           {digits.map((digit, i) => (
             <span key={`${i}-${digits.length}`} className="relative inline-block h-6 w-[0.62em] overflow-hidden">
               <AnimatePresence mode="wait" initial={false} custom={direction}>
@@ -60,8 +81,8 @@ export function NumberStepper({
               </AnimatePresence>
             </span>
           ))}
-        </span>
-        <span className="text-[13px] text-slate" aria-hidden>{unit}</span>
+        </span>}
+        <span className="text-[13px] leading-none text-slate" aria-hidden>{unit}</span>
       </div>
       <button type="button" className={button} onClick={() => set(value + step)} disabled={disabled || value >= max} aria-label={`Increase ${label.toLowerCase()}`} tabIndex={-1}>
         <Plus className="size-3.5" strokeWidth={2.25} />
