@@ -525,7 +525,12 @@ function You({ position }: { position: [number, number] }) {
   );
 }
 
-function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: string) => void }) {
+/**
+ * Shop pins. Their labels render into `layer`, a fixed DOM overlay, rather than drei's default target:
+ * that default is re-read every render, and when it changes drei rebuilds each label's React root.
+ * Under React 19 the old root's unmount is deferred, so the rebuild throws "removeChild" errors.
+ */
+function Markers({ markers, onSelect, layer }: { markers: MapMarker[]; onSelect?: (id: string) => void; layer: React.RefObject<HTMLDivElement | null> }) {
   return (
     <>
       {markers.map((marker) => (
@@ -538,12 +543,12 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
             <circleGeometry args={[marker.active ? 6 : 4.5, 24]} />
             <meshBasicMaterial color="#ffffff" depthTest={false} />
           </mesh>
-          <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
+          <Html portal={layer as React.RefObject<HTMLElement>} position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
               tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
               title={[marker.title, marker.detail].filter(Boolean).join(' · ')}
-              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}inline-flex w-max max-w-[240px] origin-bottom -translate-y-[calc(100%+8px)] items-center gap-1.5 overflow-hidden rounded-md px-2.5 py-2 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[background-color,color,opacity] duration-200 tnum ${marker.active ? 'bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper text-graphite ring-1 ring-rule' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
+              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}pointer-events-auto inline-flex w-max max-w-[240px] origin-bottom -translate-y-[calc(100%+8px)] items-center gap-1.5 overflow-hidden rounded-md px-2.5 py-2 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[background-color,color,opacity] duration-200 tnum ${marker.active ? 'bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper text-graphite ring-1 ring-rule' : 'bg-ink text-paper hover:bg-paper hover:text-ink'}`}
             >
               {marker.logo && <span className="inline-block size-4 shrink-0 rounded-[3px] bg-paper bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.photo && <Photo id={marker.photo} alt="" className="size-7 shrink-0 rounded-[3px]" />}
@@ -779,6 +784,7 @@ export function CityMap({
   const handleAngle = useRef(Math.PI / 4);
   const shopLabelRef = useRef<HTMLDivElement | null>(null);
   const customerLayer = useRef<HTMLDivElement | null>(null);
+  const markerLayer = useRef<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
@@ -818,13 +824,14 @@ export function CityMap({
           {shopLabel && <PointLabelTracker point={[ringCenter[0], 46, ringCenter[1]]} target={shopLabelRef} />}
           {you && <You position={you} />}
           {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join() + ':' + (routeLegs?.length ?? 0)} points={route} legs={routeLegs} />}
-          {markers && <Markers markers={markers} onSelect={onSelect} />}
+          {markers && <Markers markers={markers} onSelect={onSelect} layer={markerLayer} />}
           <MapControls
             ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={200} maxDistance={maxZoomOut}
             screenSpacePanning={false}
           />
         </Suspense>
       </Canvas>
+      <div ref={markerLayer} className="pointer-events-none absolute inset-0 overflow-hidden" />
       {customers && customerLabels && (
         <div ref={customerLayer} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
           {customers.map((_, i) => (
