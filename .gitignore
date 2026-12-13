@@ -19,3 +19,7 @@ data/
 !web/src/data/
 /web/dist/
 graphify-out/
+
+# Netlify build output
+/public/maps/
+.netlify/

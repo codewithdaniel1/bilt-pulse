@@ -1,0 +1,13 @@
+# Netlify: build the frontend, then serve the whole app through one function that runs server.mjs.
+[build]
+  # The city overview is read at /maps/assets/ and is too large for a function response, so ship it as a static file.
+  command = "npm run build && mkdir -p public/maps/assets && cp web/dist/assets/nyc-overview.js public/maps/assets/"
+  publish = "public"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  node_bundler = "nft"
+  # Files the server reads at runtime by path, which the bundler can't trace on its own.
+  included_files = ["public/**", "web/dist/**", "web/src/data/city/**", "lib/**/*.json"]

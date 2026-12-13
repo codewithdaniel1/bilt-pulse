@@ -83,7 +83,9 @@ export function readConfig(env) {
   const mode = env.PULSE_MODE ?? 'demo';
   if (!['demo', 'staging'].includes(mode)) throw new Error('PULSE_MODE must be demo or staging.');
   const origin = env.PULSE_URL ?? 'http://localhost:45454';
-  if (!['http://localhost:45454', 'http://127.0.0.1:45454'].includes(origin)) {
+  // A hosted deploy (Netlify) opts in with PULSE_HOSTED=1 and its own https origin; Bilt sign-in stays loopback-only.
+  const hosted = env.PULSE_HOSTED === '1' && /^https:\/\/[a-z0-9.-]+$/i.test(origin);
+  if (!hosted && !['http://localhost:45454', 'http://127.0.0.1:45454'].includes(origin)) {
     throw new Error('PULSE_URL must match a registered Bilt loopback origin.');
   }
   const common = {
