@@ -13,7 +13,7 @@ export function CustomerShops({ shops, selected, query = '', onSelect, onClose }
     {matching.length > 0 && <section className="border-b border-rule bg-paper px-5 py-4" aria-labelledby="neighborhood-shops-title">
       <h2 id="neighborhood-shops-title" className="text-[14px] font-semibold">Neighborhood shops</h2>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {matching.map((item) => <button key={item.id} type="button" onClick={() => onSelect(item.id)} className="flex items-center gap-3 border border-rule p-3 text-left hover:bg-mist">
+        {matching.map((item) => <button key={item.id} type="button" onClick={() => onSelect(item.id)} className="flex items-center gap-3 border border-brand-line bg-brand-soft/60 p-3 text-left hover:bg-brand-soft">
           {item.logo && <span className="size-11 shrink-0 rounded-md bg-paper bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${item.logo})` }} aria-hidden />}
           <span className="min-w-0"><span className="block truncate text-[13px] font-semibold text-ink">{item.name}</span><span className="mt-1 block text-[12px] text-slate">{item.offers ? `${item.offers} offers available` : 'View shop · No offers right now'}</span></span>
         </button>)}

@@ -67,14 +67,14 @@ const buildingMaterial = new ShaderMaterial({
       float side = 0.55 + 0.45 * abs(dot(n.xz, normalize(vec2(0.6, 0.8))));
       float height = clamp(vWorld.y / 60.0, 0.0, 1.0);
       float inside = smoothstep(uRadius + 6.0, uRadius - 6.0, length(vWorld.xz - uCenter));
-      // Charcoal massing that dissolves into mist: with distance, toward street level, outside the radius.
+      // Cool building tones fade with distance and outside the radius.
       float shade = mix(0.6 + 0.05 * height, 0.74, roof) * (0.9 + 0.1 * side);
       float distanceFog = smoothstep(900.0, 4200.0, vDepth);
       float groundMist = (1.0 - clamp(vWorld.y / 16.0, 0.0, 1.0)) * 0.3;
       float edge = smoothstep(1100.0, 2000.0, length(vWorld.xz));
       float fog = clamp(distanceFog * 0.7 + groundMist + edge, 0.0, 1.0);
       fog = mix(min(1.0, fog + 0.38), fog * 0.55, inside);
-      gl_FragColor = vec4(vec3(mix(shade, 0.9, fog)), 1.0);
+      gl_FragColor = vec4(mix(shade * vec3(0.91, 0.99, 1.1), vec3(0.87, 0.92, 0.96), fog), 1.0);
     }`,
 });
 
@@ -252,8 +252,8 @@ function personTexture() {
   c.width = c.height = size;
   const g = c.getContext('2d')!;
   g.fillStyle = '#ffffff'; g.beginPath(); g.arc(48, 48, 44, 0, Math.PI * 2); g.fill();
-  g.lineWidth = 6; g.strokeStyle = '#000000'; g.stroke();
-  g.fillStyle = '#000000';
+  g.lineWidth = 6; g.strokeStyle = '#0f766e'; g.stroke();
+  g.fillStyle = '#0f766e';
   g.beginPath(); g.arc(48, 36, 13, 0, Math.PI * 2); g.fill();
   g.beginPath(); g.moveTo(24, 74); g.quadraticCurveTo(24, 52, 48, 52); g.quadraticCurveTo(72, 52, 72, 74); g.closePath(); g.fill();
   const texture = new CanvasTexture(c);
@@ -297,8 +297,8 @@ const unitCircle = Array.from({ length: 181 }, (_, i) => {
 });
 
 /** The radius: a hairline white circle with a faint fill and, when editable, a drag handle on its east edge. */
-function RadiusRing({ center, radius, label, editable, onChange, onCommit, live, controls, angle }: {
-  center: [number, number]; radius: number; label?: string; editable: boolean; live?: boolean; angle: React.MutableRefObject<number>;
+function RadiusRing({ center, radius, label, editable, onChange, onCommit, live, controls, angle, accent }: {
+  accent: string; center: [number, number]; radius: number; label?: string; editable: boolean; live?: boolean; angle: React.MutableRefObject<number>;
   onChange?: (m: number) => void; onCommit?: (m: number) => void; controls: React.RefObject<MapControlsImpl | null>;
 }) {
   const [dragging, setDragging] = useState(false);
@@ -391,7 +391,7 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
     <group position={[center[0], 0, center[1]]}>
       <mesh rotation-x={-Math.PI / 2} position-y={0.6} scale={radius}>
         <circleGeometry args={[1, 128]} />
-        <meshBasicMaterial color="#ffffff" transparent opacity={dragging ? 0.34 : 0.22} depthWrite={false} />
+        <meshBasicMaterial color={accent} transparent opacity={dragging ? 0.24 : 0.13} depthWrite={false} />
       </mesh>
       <group ref={ripples} position-y={0.7}>
         {[0, 1, 2].map((i) => (
@@ -402,8 +402,8 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
         ))}
       </group>
       <group scale={radius} position-y={1}>
-        <Line points={unitCircle} color="#000000" lineWidth={dragging || hover ? 6 : 4.5} transparent opacity={0.16} depthTest={false} renderOrder={9} />
-        <Line points={unitCircle} color="#ffffff" lineWidth={dragging || hover ? 2.75 : 2} depthTest={false} renderOrder={10} />
+        <Line points={unitCircle} color="#ffffff" lineWidth={dragging || hover ? 6 : 4.5} transparent opacity={0.7} depthTest={false} renderOrder={9} />
+        <Line points={unitCircle} color={accent} lineWidth={dragging || hover ? 2.75 : 2} depthTest={false} renderOrder={10} />
       </group>
       {editable && (
         <>
@@ -481,16 +481,16 @@ function PointLabelTracker({ point, target }: { point: [number, number, number];
   return null;
 }
 
-function Shop(_: { label?: string }) {
+function Shop() {
   return (
     <group>
       <mesh position={[0, 20, 0]}>
         <boxGeometry args={[2.5, 40, 2.5]} />
-        <meshBasicMaterial color="#000000" />
+        <meshBasicMaterial color="#0f766e" />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={1.4} renderOrder={11}>
         <ringGeometry args={[9, 12, 48]} />
-        <meshBasicMaterial color="#000000" depthTest={false} />
+        <meshBasicMaterial color="#0f766e" depthTest={false} />
       </mesh>
     </group>
   );
@@ -502,7 +502,7 @@ function You({ position }: { position: [number, number] }) {
     <group position={[position[0], 2, position[1]]}>
       <mesh rotation-x={-Math.PI / 2} scale={30}>
         <circleGeometry args={[1, 40]} />
-        <meshBasicMaterial color="#000000" transparent opacity={0.1} depthWrite={false} depthTest={false} />
+        <meshBasicMaterial color="#4338ca" transparent opacity={0.1} depthWrite={false} depthTest={false} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.2} renderOrder={11}>
         <circleGeometry args={[14, 40]} />
@@ -510,20 +510,20 @@ function You({ position }: { position: [number, number] }) {
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.3} renderOrder={12}>
         <circleGeometry args={[9, 40]} />
-        <meshBasicMaterial color="#000000" depthTest={false} />
+        <meshBasicMaterial color="#4338ca" depthTest={false} />
       </mesh>
     </group>
   );
 }
 
-function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: string) => void }) {
+function Markers({ markers, onSelect, accent }: { markers: MapMarker[]; onSelect?: (id: string) => void; accent: string }) {
   return (
     <>
       {markers.map((marker) => (
         <group key={marker.id} position={[marker.position[0], 0, marker.position[1]]} visible={!marker.hidden}>
           <mesh rotation-x={-Math.PI / 2} position-y={1.2} renderOrder={11}>
             <circleGeometry args={[marker.active ? 9 : 7, 24]} />
-            <meshBasicMaterial color="#000000" transparent opacity={marker.muted ? 0.25 : 1} depthTest={false} />
+            <meshBasicMaterial color={marker.compact ? "#0f766e" : accent} transparent opacity={marker.muted ? 0.25 : 1} depthTest={false} />
           </mesh>
           <mesh rotation-x={-Math.PI / 2} position-y={1.3} renderOrder={12}>
             <circleGeometry args={[marker.active ? 6 : 4.5, 24]} />
@@ -531,14 +531,14 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
           </mesh>
           {marker.compact && !marker.active ? <Html position={[0, 4, 0]} center zIndexRange={[14, 0]}>
             <button type="button" title={marker.title} aria-label={marker.title} onClick={() => onSelect?.(marker.id)}
-              className="grid size-5 place-items-center rounded-full hover:bg-ink/20 focus-visible:ring-2 focus-visible:ring-ink">
-              <span className="size-2 rounded-full bg-ink ring-1 ring-paper" />
+              className="grid size-5 place-items-center rounded-full hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
+              <span className="size-2 rounded-full bg-teal-700 ring-1 ring-paper" />
             </button>
           </Html> : <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
               tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
-              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
+              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-brand-deep ring-2 ring-brand' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-brand-deep text-paper hover:scale-110 hover:bg-paper hover:text-brand-deep'}`}
             >
               {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px]" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.photo && <Photo id={marker.photo} alt="" className={`mr-1.5 inline-block align-[-7px] rounded-[3px] ${marker.active ? 'size-7' : 'size-5'}`} />}
@@ -553,7 +553,7 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
 
 
 /** A walking route: drawn on from start to end, with the camera easing to frame it. */
-function Route({ points }: { points: [number, number][] }) {
+function Route({ points, accent }: { points: [number, number][]; accent: string }) {
   const { controls, camera } = useThree() as unknown as { controls: MapControlsImpl | null; camera: import('three').PerspectiveCamera };
   const line = useMemo(() => points.map(([x, z]) => [x, 3, z] as [number, number, number]), [points]);
   const target = useMemo(() => {
@@ -601,10 +601,10 @@ function Route({ points }: { points: [number, number][] }) {
   return (
     <group>
       <Line ref={outline} points={line} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
-      <Line ref={dashes} points={line} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
+      <Line ref={dashes} points={line} color={accent} lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
         <mesh ref={destination} rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
           <ringGeometry args={[9, 17, 32]} />
-          <meshBasicMaterial color="#000000" depthTest={false} />
+          <meshBasicMaterial color={accent} depthTest={false} />
         </mesh>
     </group>
   );
@@ -649,6 +649,7 @@ export function CityMap({
     document.addEventListener('visibilitychange', update);
     return () => document.removeEventListener('visibilitychange', update);
   }, []);
+  const accent = you ? '#4338ca' : '#0f766e';
   const level = traffic ? intensity(traffic.day, traffic.hour) : people ? intensity(people.day, people.hour) : 0.5;
   useEffect(() => {
     uniformsShared.uCenter.value = ringCenter;
@@ -656,7 +657,7 @@ export function CityMap({
   }, [ringCenter, radius]);
 
   return (
-    <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
+    <div className={`overflow-hidden bg-[linear-gradient(180deg,#edf6ff_0%,#d5e8f5_46%,#bdd7e8_100%)] ${className ?? 'relative'}`}>
       <Canvas
         frameloop={hidden ? 'never' : 'demand'}
         dpr={[1, 1.25]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
@@ -674,14 +675,14 @@ export function CityMap({
           <RadiusRing
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
-           angle={handleAngle} />
+           angle={handleAngle} accent={accent} />
           {customers && customerLabels && <CustomerLabelTracker points={customers} layer={customerLayer} />}
           {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} angle={handleAngle} />}
-          {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
+          {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop /></group>}
           {shopLabel && <PointLabelTracker point={[ringCenter[0], 46, ringCenter[1]]} target={shopLabelRef} />}
           {you && <You position={you} />}
-          {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
-          {markers && <Markers markers={markers} onSelect={onSelect} />}
+          {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} accent={accent} />}
+          {markers && <Markers markers={markers} onSelect={onSelect} accent={accent} />}
           <MapControls
             ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={200} maxDistance={maxZoomOut}
             screenSpacePanning={false}
@@ -691,17 +692,17 @@ export function CityMap({
       {customers && customerLabels && (
         <div ref={customerLayer} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
           {customers.map((_, i) => (
-            <span key={i} className={customerLabels[i] ? "absolute top-0 left-0 rounded-[4px] bg-ink px-1 py-0.5 text-[10.5px] leading-none font-semibold whitespace-nowrap text-paper tnum" : "hidden"}>{customerLabels[i]}</span>
+            <span key={i} className={customerLabels[i] ? "absolute top-0 left-0 rounded-[4px] bg-brand-deep px-1 py-0.5 text-[10.5px] leading-none font-semibold whitespace-nowrap text-paper tnum" : "hidden"}>{customerLabels[i]}</span>
           ))}
         </div>
       )}
       {shopLabel && (
-        <div ref={shopLabelRef} className="pointer-events-none absolute top-0 left-0 z-20 flex items-center gap-1.5 rounded-md bg-ink px-2.5 py-1.5 text-[12.5px] font-semibold whitespace-nowrap text-paper shadow-lift" aria-hidden>
+        <div ref={shopLabelRef} className="pointer-events-none absolute top-0 left-0 z-20 flex items-center gap-1.5 rounded-md bg-brand-deep px-2.5 py-1.5 text-[12.5px] font-semibold whitespace-nowrap text-paper shadow-lift" aria-hidden>
           <span className="size-1.5 rounded-full bg-paper" />{shopLabel}
         </div>
       )}
       {radiusLabel && (
-        <div ref={labelRef} className="pointer-events-none absolute top-0 left-0 z-10 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum" aria-hidden>{radiusLabel}</div>
+        <div ref={labelRef} className="pointer-events-none absolute top-0 left-0 z-10 rounded-[4px] bg-brand-deep px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum" aria-hidden>{radiusLabel}</div>
       )}
       {children}
     </div>

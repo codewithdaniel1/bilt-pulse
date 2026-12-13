@@ -49,7 +49,7 @@ export function CustomerTransactions({ rows, error, onRetry, onBrowse }: {
           </div>
           <div className="shrink-0 text-right tnum">
             <p className="text-[14px] font-semibold">{money(amount)}</p>
-            <p className="text-[12px] text-slate">Completed</p>
+            <p className="mt-1 rounded-full bg-positive-soft px-2 py-0.5 text-[11px] font-medium text-positive">Completed</p>
           </div>
         </li>
       ))}

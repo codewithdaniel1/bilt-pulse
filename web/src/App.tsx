@@ -5,7 +5,7 @@ import { dismiss, useToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { MerchantView } from '@/views/MerchantView';
 import { CustomerView } from '@/views/CustomerView';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { act, refresh, useServer } from '@/lib/api';
 import { clearOrderHistory } from '@/lib/store';
 import { notify } from '@/lib/toast';
@@ -29,6 +29,7 @@ export function App() {
   const search = useAppLocation();
   const params = new URLSearchParams(search);
   const view = params.get('view') === 'customer' ? 'customer' : 'merchant';
+  useLayoutEffect(() => { document.documentElement.dataset.workspace = view; }, [view]);
   const toast = useToast();
   const state = useServer(['']).get();
   const [resetting, setResetting] = useState(false);
@@ -52,9 +53,9 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
     <div onClickCapture={handleAppNavigation} className={cn("flex min-h-dvh flex-col lg:h-dvh", view === "customer" && "h-dvh overflow-hidden")}>
-      <header className="flex h-12 shrink-0 items-center gap-4 border-b border-rule bg-paper px-4 sm:px-5">
-        <a href="/" className="flex items-center gap-2 text-ink" aria-label="Bilt Pulse home">
-          <Mark />
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-brand-line bg-linear-to-r from-brand-soft to-paper px-3 sm:gap-4 sm:px-5">
+        <a href="/" className="flex shrink-0 items-center gap-2 text-brand-deep" aria-label="Bilt Pulse home">
+          <span className="grid size-7 place-items-center rounded-lg bg-brand text-paper"><Mark /></span>
           <span className="text-[15px] font-bold tracking-[-0.02em]">Bilt Pulse</span>
         </a>
         <nav aria-label="Workspace" className="flex h-full items-stretch gap-1 sm:ml-4">
@@ -63,7 +64,7 @@ export function App() {
               key={id} href={href} aria-current={view === id ? 'page' : undefined}
               className={cn(
                 '-mb-px flex items-center border-b-2 px-2.5 text-[13.5px] font-medium transition-colors',
-                view === id ? 'border-ink text-ink' : 'border-transparent text-slate hover:text-ink',
+                view === id ? 'border-brand text-brand-deep' : 'border-transparent text-slate hover:text-brand-deep',
               )}
             >
               {label}

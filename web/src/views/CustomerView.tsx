@@ -356,7 +356,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
       {activeView && (!prefs || editingPrefs) && <Onboarding icons={icons} initial={prefs} onDone={applyPrefs} onCancel={() => setEditingPrefs(false)} />}
       <aside className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-rule bg-paper lg:h-full lg:w-[600px] xl:w-[700px] 2xl:w-[760px] lg:overflow-hidden lg:border-r">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="shrink-0 space-y-3 border-b border-rule bg-paper px-5 pt-6 pb-4">
+        <div className="shrink-0 space-y-3 border-b border-brand-line bg-linear-to-b from-brand-soft to-paper px-5 pt-6 pb-4">
           <div className="flex items-end justify-between gap-3">
             <div>
               <h1 className="text-[28px] leading-none font-bold tracking-[-0.03em]">{tab === 'offers' ? 'Nearby offers' : 'Your activity'}</h1>
@@ -538,7 +538,7 @@ function DirectoryList({ merchants, status, canConnect, query, onSelect }: {
           {filtered.map((merchant) => <li key={merchant.id}>
             <button type="button" onClick={() => onSelect(merchant.id)} className="flex w-full items-center justify-between gap-3 py-2 text-left text-[13px] hover:bg-mist">
               <span>{merchant.name}</span>
-              <span className="shrink-0 text-slate">{merchant.multiplier ? `+${merchant.multiplier}× points` : merchant.source === 'bilt_mcp' ? 'Bilt listing' : 'Public listing'}</span>
+              <span className={cn("shrink-0", merchant.multiplier ? "rounded-full bg-reward-soft px-2 py-0.5 font-semibold text-reward" : "text-slate")}>{merchant.multiplier ? `+${merchant.multiplier}× points` : merchant.source === 'bilt_mcp' ? 'Bilt listing' : 'Public listing'}</span>
             </button>
           </li>)}
         </ul>}
@@ -552,11 +552,11 @@ function DirectoryList({ merchants, status, canConnect, query, onSelect }: {
  */
 function SidebarTabs({ tab, onTab, activeCount }: { tab: CustomerTab; onTab: (t: CustomerTab) => void; activeCount: number }) {
   return (
-    <div className="grid grid-cols-3 rounded-xl bg-mist p-1" role="tablist" aria-label="Sidebar">
+    <div className="grid grid-cols-3 rounded-xl bg-brand-soft p-1" role="tablist" aria-label="Sidebar">
       {([['offers', 'Offers'], ['activity', 'Activity'], ['transactions', 'Transactions']] as const).map(([id, label]) => (
         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => onTab(id)}
           className={cn('flex h-9 items-center justify-center gap-2 rounded-lg! text-[13.5px] font-semibold transition-[background-color,color,box-shadow] duration-150',
-            tab === id ? 'bg-paper text-ink shadow-lift' : 'text-slate hover:text-ink')}>
+            tab === id ? 'bg-paper text-brand-deep shadow-lift' : 'text-slate hover:text-brand-deep')}>
           {label}
           {id === 'activity' && activeCount > 0 && <span className="grid size-5 place-items-center rounded-full bg-ink text-[11px] text-paper tnum" aria-label={`${activeCount} active`}>{activeCount}</span>}
         </button>
@@ -582,7 +582,7 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
 
   return (
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-mist/60 p-4">
-      <section className="overflow-hidden rounded-2xl bg-ink text-paper" aria-label="Your Bilt rewards">
+      <section className="overflow-hidden rounded-2xl bg-linear-to-br from-indigo-950 to-brand-deep text-paper" aria-label="Your Bilt rewards">
         <div className="flex items-end justify-between gap-4 p-5">
           <div>
             <p className="text-[12.5px] text-fog">Bilt Points</p>
@@ -640,7 +640,7 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink">
                       <span className="truncate">{perk.title}</span>
-                      {perk.tag && <span className="shrink-0 rounded-md bg-ink px-1.5 py-0.5 text-[11px] font-semibold text-paper tnum">{perk.tag}</span>}
+                      {perk.tag && <span className="shrink-0 rounded-md bg-reward-soft px-1.5 py-0.5 text-[11px] font-semibold text-reward tnum">{perk.tag}</span>}
                     </p>
                     {perk.detail && <p className="mt-0.5 text-[12.5px] text-graphite">{perk.detail}</p>}
                     {perk.note && <p className="mt-0.5 text-[12px] text-slate">{perk.note}</p>}
@@ -683,7 +683,7 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onPr
               onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(row.id, e.currentTarget); }}
               onFocus={(e) => show(row.id, e.currentTarget, 0)} onBlur={() => show(null, undefined, 120)}
               className={cn('flex w-full items-center gap-4 rounded-2xl border p-3 text-left transition-[background-color,border-color,box-shadow] duration-150',
-                on ? 'border-ink/15 bg-paper shadow-lift' : 'border-transparent bg-paper/80 hover:bg-paper')}>
+                on ? 'border-brand-line bg-brand-soft shadow-lift' : 'border-rule bg-paper hover:border-brand-line hover:bg-brand-soft/50')}>
               <span className="size-20 shrink-0 overflow-hidden rounded-xl outline-1 -outline-offset-1 outline-black/10"><OfferThumbnail row={row} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-3">
@@ -692,9 +692,9 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onPr
                 </span>
                 <span className="mt-0.5 block truncate text-[13.5px] text-graphite">{row.headline}</span>
                 <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-slate tnum">
-                  <span className="font-semibold text-ink">{row.discount}% off</span>
+                  <span className="rounded-full bg-positive-soft px-2 py-0.5 font-semibold text-positive">{row.discount}% off</span>
                   <span>{mins(row.walk.seconds)} min walk</span>
-                  {partnerFor(row.merchant)?.diningPartner ? <span className="font-medium text-ink">Bilt partner</span> : benefit && <span>Bilt benefit</span>}
+                  {partnerFor(row.merchant)?.diningPartner ? <span className="rounded-full bg-reward-soft px-2 py-0.5 font-semibold text-reward">Bilt partner</span> : benefit && <span>Bilt benefit</span>}
                   {fresh(row.id) && <span className="font-semibold text-ink">New nearby</span>}
                 </span>
               </span>
@@ -890,7 +890,7 @@ function StorePanel({ row, walk, ask, benefits, partner, onClose, onPurchased, p
                       <span className={cn('grid size-[18px] shrink-0 place-items-center rounded-full ring-1 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-ink', on ? 'bg-ink ring-ink' : 'ring-fog')}>
                         {on && <span className="size-1.5 rounded-full bg-paper" />}
                       </span>
-                      {details?.itemPhotos?.[m.name] && <span className="size-11 shrink-0 rounded-md bg-cover bg-center grayscale" style={{ backgroundImage: `url(${details?.itemPhotos?.[m.name]})` }} aria-hidden />}
+                      {details?.itemPhotos?.[m.name] && <span className="size-11 shrink-0 rounded-md bg-cover bg-center" style={{ backgroundImage: `url(${details?.itemPhotos?.[m.name]})` }} aria-hidden />}
                       <span className="min-w-0 flex-1 text-[14px] text-ink">{m.name}
                         {m.availability && m.availability !== 'available' && <span className="block text-[12px] text-slate">{unavailable[m.availability]}</span>}
                       </span>

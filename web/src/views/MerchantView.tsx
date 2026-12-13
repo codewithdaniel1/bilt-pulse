@@ -267,7 +267,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
             </motion.div>
           ) : (
             <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
-              <section className="px-6 pt-6 pb-6">
+              <section className="border-b border-brand-line bg-linear-to-b from-brand-soft to-paper px-6 pt-6 pb-6">
                 <ShopHeader state={state} />
                 <Button className="mt-3" size="sm" variant="outline" disabled={!state.merchantAccess}
                   onClick={() => setAnalyticsOpen(true)}><BarChart3 className="size-4" />Sales &amp; insights</Button>
@@ -346,7 +346,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           live={groups.length > 0}
         >
           <div className="pointer-events-none absolute top-4 left-4 flex items-center gap-3 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-lift">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-mist text-ink" aria-hidden><UserRound className="size-4" strokeWidth={2.25} /></span>
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-soft text-brand-deep" aria-hidden><UserRound className="size-4" strokeWidth={2.25} /></span>
             <span className="leading-tight">
               <span className="block text-[14px] text-ink tnum"><span className="font-bold">{inside}</span> customers in your circle</span>
               <span className="block text-[12px] text-slate">{showCustomers ? 'Minutes show each one’s walk to you' : 'Hidden from the map'}</span>
@@ -480,8 +480,8 @@ function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number;
   const held = group.offers.reduce((sum, o) => sum + (o.held ?? 0), 0);
   const names = group.offers.map((o) => cleanName(o.name));
   return (
-    <section className="mx-6 mb-6 rounded-lg bg-ink p-5 text-paper" aria-label="Running discount">
-      <p className="flex items-center gap-2 text-[12.5px] font-medium text-fog"><span className="size-1.5 rounded-full bg-paper" />Running now, {milesLabel(group.radius)}</p>
+    <section className="mx-6 mb-6 rounded-lg bg-linear-to-br from-brand-deep to-teal-900 p-5 text-paper" aria-label="Running discount">
+      <p className="flex items-center gap-2 text-[12.5px] font-medium text-fog"><span className="size-2 rounded-full bg-emerald-300" />Running now, {milesLabel(group.radius)}</p>
       <p className="mt-1 text-[20px] leading-snug font-bold tracking-[-0.02em]">{group.discount}% off {groupLabel(group, menu)}</p>
       {names.length > 2 && (
         <details className="mt-1 text-[12.5px] text-fog">
