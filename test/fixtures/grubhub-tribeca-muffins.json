@@ -1,0 +1,82 @@
+[
+  {
+    "store_name": "Starbucks",
+    "store_id": "11181480",
+    "store_address": "180 W Broadway, New York, NY 10013",
+    "item_name": "Pumpkin Cream Cheese Muffin",
+    "price": 5.85,
+    "item_description": "A spiced pumpkin muffin topped with sweet cream-cheese filling and a sprinkling of chopped, spiced pepitas.\n– VEGETARIAN"
+  },
+  {
+    "store_name": "Golden Beach Deli",
+    "store_id": "14888096",
+    "store_address": "57 Beach St, New York, NY 10013",
+    "item_name": "1. Muffin",
+    "price": 2.99,
+    "item_description": "Corn, Raisin Bran, Blueberry, Banana, Walnut or Chocolate chip."
+  },
+  {
+    "store_name": "Vineyard",
+    "store_id": "8538576",
+    "store_address": "233 Broadway, New York, NY 10007",
+    "item_name": "Muffin",
+    "price": 3.99,
+    "item_description": null
+  },
+  {
+    "store_name": "Benvenuto Tribeca",
+    "store_id": "290961",
+    "store_address": "369 Greenwich St, New York , NY 10013",
+    "item_name": "Low-Fat Muffin",
+    "price": 3.95,
+    "item_description": null
+  },
+  {
+    "store_name": "Leonard Gourmet Deli",
+    "store_id": "12056808",
+    "store_address": "345 Broadway, New York, NY 10013",
+    "item_name": "Muffins",
+    "price": 3.49,
+    "item_description": null
+  },
+  {
+    "store_name": "Le Pain Quotidien (Tribeca)",
+    "store_id": "492735",
+    "store_address": "81 W Broadway, New York, NY 10007",
+    "item_name": "Pumpkin Muffin",
+    "price": 6.05,
+    "item_description": "With pumpkin seeds (Contains - Egg, Dairy, Gluten, Soy)"
+  },
+  {
+    "store_name": "Le Pain Quotidien (Tribeca)",
+    "store_id": "492735",
+    "store_address": "81 W Broadway, New York, NY 10007",
+    "item_name": "Chia Seed Muffin",
+    "price": 6.05,
+    "item_description": "(Contains - Egg, Milk, Soybean, & Wheat)"
+  },
+  {
+    "store_name": "Dunkin'",
+    "store_id": "1095596",
+    "store_address": "100 Chambers St, New York, NY 10007",
+    "item_name": "Muffins",
+    "price": 3.74,
+    "item_description": "A classic morning favorite that we're perfected over 60 years. Muffins are the perfect pair to a freshly brewed coffee. Available in the following varieties: Blueberry & Coffee"
+  },
+  {
+    "store_name": "United Grocery & Deli Corporation",
+    "store_id": "7914224",
+    "store_address": "177 Hudson St, New York, NY 10013",
+    "item_name": "12. Muffin with Butter",
+    "price": 3,
+    "item_description": null
+  },
+  {
+    "store_name": "United Grocery & Deli Corporation",
+    "store_id": "7914224",
+    "store_address": "177 Hudson St, New York, NY 10013",
+    "item_name": "Muffin with Butter and Jelly",
+    "price": 3.25,
+    "item_description": "Small cake like quick bread."
+  }
+]

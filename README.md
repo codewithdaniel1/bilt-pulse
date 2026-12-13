@@ -53,6 +53,16 @@ Create a feature branch for each change and merge through a pull request.
 
 Each collaborator signs in with their own Bilt account on their own localhost instance. Keep credentials in your local `.env` and commit only the blank `.env.example` template. Keep local databases, private keys, logs and real account exports out of commits, issues and screenshots. Review changes to dependencies and server code before running a collaborator’s branch with live credentials.
 
+## Merchant analytics
+
+The backend computes sales, profit, slow hours and item performance, finds nearby competitors with String, compares their menu prices, and suggests discounts for slow hours. See [docs/merchant-analytics-api.md](docs/merchant-analytics-api.md) for every route and field.
+
+- **Order data.** The local demo seeds a fixed two-month transaction record (Oct 14 to Dec 12, 2026) per workspace into `<database>.insights.sqlite`: receipt number, time, channel, payment method, Bilt member flag, line items, tax, tip and total. It is a coffee shop with labor and fixed costs, so it reports net profit, and it has slow stretches on Mondays 7am to 9am, Thursdays 1pm to 3pm and Saturdays 3pm to 5pm. Responses flag it with `simulated: true`. Until a real area search runs, five invented competitors stand in (`competitorsSimulated: true`). Read it with `GET /api/merchant/transactions` or export it with `GET /api/merchant/orders.csv`.
+- **Area competitors.** `POST /api/merchant/competitors/discover` searches String places around the business, keeps businesses with their own website inside the radius the owner picks (0.1 to 2 miles), centered on the business GPS fix when the request sends `lat` and `lng`, and fetches their menus through String. Only item names and prices are stored.
+- **Scraped prices.** `GET /api/merchant/scrape-list` gives the items and search terms to scrape. `POST /api/merchant/competitors/import` takes the scraped rows as JSON.
+- **Suggestions.** `POST /api/merchant/insights` sends computed numbers and your own menu names to the model, which picks up to three offers and explains them. Competitor names and page text never reach the model. Every pick is checked against the item's maximum discount and minimum contribution, and comes with the weekly break-even.
+- **Keys.** Set `STRING_API_KEY` and the `LLM_*` values in `.env` (see `.env.example`). Discounts are only suggested by the model; without a model key the insights route returns the analyzed facts and no discounts.
+
 ## Bilt staging
 
 ### Merchant directory API
