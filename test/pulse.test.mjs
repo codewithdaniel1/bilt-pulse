@@ -514,7 +514,7 @@ test('staging checkout builds a cart from the approved item and a dummy customer
     integratorSkuId: 'test-coffee', title: 'Demo coffee', lineItemType: 'PRODUCT',
     quantity: 1, unitPriceCents: 900, amountCents: 900, currency: 'USD',
   }]);
-  assert.equal(payload.redirectOverrides.paymentSuccess, 'http://localhost:45454/?view=customer&checkout=return');
+  assert.equal(payload.redirectOverrides.paymentSuccess, 'http://localhost:45454/checkout/return?id=sample-order');
   assert.equal(buildStagingCheckoutRequest({ ...input, testCustomerId: 'sponsor-fixture' }).integratorCustomerId, 'sponsor-fixture');
 });
 

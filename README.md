@@ -65,6 +65,8 @@ The backend computes sales, profit, slow hours and item performance, finds nearb
 
 ## Bilt staging
 
+To keep your existing Pulse workspace and send all carts to Bilt's hosted sandbox, set `BILT_HOSTED_CHECKOUT=1` with a staging client secret, leaving `PULSE_MODE=demo` and `PULSE_DB_PATH` unchanged. **Place order** opens Bilt for both merchant offers and sample listings. Sample carts use the displayed prices as sandbox inputs, are tracked separately, and never become merchant sales or fulfillment orders. Use only Bilt’s staging test cards.
+
 ### Merchant directory API
 
 The customer map uses `GET /api/merchants/bilt-hq-local` for 1.5 miles and `GET /api/merchants/bilt-hq` for five miles. The original 800-meter Chelsea Market directory is available at `GET /api/merchants/chelsea-market`. These endpoints load Bilt listings with a signed-in session. See the [merchant directory API handoff](docs/merchant-directory-api.md) for local setup, a frontend fetch example, response fields, and status handling.
@@ -80,8 +82,8 @@ The customer map loads the local Bilt HQ merchant directory after sign-in. Demo 
 ### Verify Checkout and run the integrated flow
 
 1. Copy `.env.example` to `.env` and enter the sponsor staging credential. Run `npm run check:checkout` to check token issuance and session-read access independently of the catalog. The command uses a fresh order ID for its read and creates no checkout session.
-2. Switch to `PULSE_MODE=staging` and fill in the confirmed merchant, item, coordinates and price. Set a private merchant workspace access code.
-3. Launch the supported item. The customer uses location discovery, reserves the offer, and connects their own Bilt account. Once member offers load, the customer can open hosted guest checkout. The member connection uses the exact localhost OAuth callback, PKCE and the documented read-only `get_offers` tool.
+2. Switch to `PULSE_MODE=staging`. Set a private merchant workspace access code and configure the storefront name and coordinates shown in Pulse, plus a sandbox item, SKU and price. The storefront name does not change the Bilt merchant tied to the partner credential. First Night verified an integrator-defined sandbox SKU such as `move-in-bedroom` (First-night bedding, $29.00); ask the track organizer whether your partner account accepts other custom line items before assuming they work.
+3. Launch the configured sandbox item. The customer uses location discovery, adds it to the cart, then chooses **Place order** to open Bilt’s hosted sandbox in the same tab. If the handoff fails, **View order** lets them retry. Hosted guest checkout does not require Bilt Member sign-in. Member MCP remains optional and does not send a member token, apply points, or redeem Bilt Cash at sandbox checkout.
 4. On Bilt’s hosted staging page, enter the Mastercard ending in `1111` from the official quick start with the dummy name `John Smith` and test ZIP code `10011`. Use a dummy email such as `pulse-demo@example.com` if prompted. Pulse sends a generated test customer ID or the sponsor’s configured dummy ID. On return, the app checks the hosted session server-side. The merchant can also check pending sessions from the dashboard. Completion counts update when Bilt reports a completed session with a payment reference and matching offer amount.
 
 The checkout endpoints take only the reservation ID. Local demo checkout automatically uses the fixed John Smith test card. In `GET /api/customer/transactions`, demo receipts include the dummy cardholder name, brand, last four digits and simulated status. The database stores only the last four digits of the fixed demo card.
@@ -93,7 +95,7 @@ The Bilt track calls for live Member MCP and Bilt Checkout. Use the sponsor’s 
 ## Status
 
 - **Local** — merchant approval, dual-radius discovery, purchase reservations, simulated checkout and merchant feedback.
-- **Live Bilt** — Member sign-in and the read-only offers call were verified with an authorized Bilt account. The guide credential returned HTTP 401 `unauthorized_client` from the documented staging token endpoint with both supported client-secret formats. Ask Bilt to confirm that the hackathon client is registered in the staging realm and enabled for hosted checkout, and to provide the supported merchant and SKU.
+- **Live Bilt** — Member sign-in and the read-only offers call were verified with an authorized Bilt account. Pulse's hosted checkout is covered by an HTTP integration fixture. The local First Night credential returned HTTP 401 `unauthorized_client` from Bilt's staging token endpoint, so Pulse could not create or verify a live sandbox session with that credential. Use a current staging credential and an item accepted by the sandbox integration; production charges are not supported.
 - **Peri** — consultation is pending. Include the real business name, the person’s name and role, supporting evidence, and the workflow the consultation validated.
 
 ## Tests

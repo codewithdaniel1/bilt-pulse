@@ -6,12 +6,14 @@ import { dismiss, useToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { MerchantView } from '@/views/MerchantView';
 import { CustomerView } from '@/views/CustomerView';
+import { BusinessSetup } from '@/views/BusinessSetup';
 
 function Mark() {
   return (
     <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
-      <circle cx="12" cy="12" r="3.2" fill="currentColor" />
-      <circle className="pulse-mark-ring" cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeOpacity="0.4" strokeWidth="1.4" />
+      <circle className="pulse-mark-wave" cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <circle className="pulse-mark-core" cx="12" cy="12" r="3.2" fill="currentColor" />
     </svg>
   );
 }
@@ -25,6 +27,7 @@ export function App() {
     try { localStorage.setItem('pulse.workspace', view); } catch { /* Storage unavailable. */ }
   }, [view]);
   const toast = useToast();
+  if (params.get('view') === 'business') return <div onClickCapture={handleAppNavigation}><BusinessSetup /></div>;
   return (
     <MotionConfig reducedMotion="user">
     <div onClickCapture={handleAppNavigation} className={cn("flex min-h-dvh flex-col lg:h-dvh", view === "customer" && "h-dvh overflow-hidden")}>
@@ -33,7 +36,10 @@ export function App() {
           <Mark />
           <span className="text-[15px] font-bold tracking-[-0.02em]">Pulse</span>
         </a>
-        <span className="ml-auto text-[12.5px] text-slate">{view === 'customer' ? 'Nearby offers' : 'My shop'}</span>
+        <div className="ml-auto flex items-center gap-3 text-[12.5px] text-slate sm:gap-5">
+          {view === 'merchant' && <a href="/?view=business" className="font-medium text-ink hover:underline">Set up a business</a>}
+          <span>{view === 'customer' ? 'Nearby offers' : 'My shop'}</span>
+        </div>
       </header>
       <main className={cn("min-h-0 min-w-0 flex-1 lg:overflow-hidden", view === "customer" && "overflow-hidden")}>
         <motion.div hidden={view !== 'merchant'} initial={false} animate={{ opacity: view === 'merchant' ? 1 : 0, x: view === 'merchant' ? 0 : 12 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }} className="h-full">

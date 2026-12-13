@@ -57,10 +57,24 @@
 }
 
 @keyframes pop-in { 0% { opacity: 0; transform: scale(0.6); } 100% { opacity: 1; } }
-@keyframes marker-pop { 0% { opacity: 0; transform: translateY(calc(-100% - 8px)) scale(0.4); } 100% { opacity: 1; } }
-@keyframes pulse-mark { 0%, 100% { opacity: 0.45; transform: scale(1); } 55% { opacity: 0.16; transform: scale(1.22); } }
-.pulse-mark-ring { transform-box: fill-box; transform-origin: center; animation: pulse-mark 2.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .pulse-mark-ring { animation: none; opacity: 0.45; } }
+@keyframes marker-pop { from { opacity: 0; scale: 0.8; } }
+.pulse-mark-wave { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-mark-core, .pulse-mark-wave { transform-box: fill-box; transform-origin: center; }
+  .pulse-mark-core { animation: pulse-core 1.15s both 3; }
+  .pulse-mark-wave { animation: pulse-wave 1.15s both 3; }
+}
+@keyframes pulse-core {
+  0%, 17%, 40%, 100% { transform: scale(1); }
+  8% { transform: scale(1.28); }
+  25% { transform: scale(1.13); }
+}
+@keyframes pulse-wave {
+  0% { opacity: 0; transform: scale(0.65); }
+  8% { opacity: 0.56; }
+  24% { opacity: 0.32; transform: scale(1.06); }
+  63%, 100% { opacity: 0; transform: scale(1.33); }
+}
 
 @layer base {
   html {
@@ -154,33 +168,44 @@ textarea {
 
 @keyframes pulse-perimeter { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 
-/* Offer list: the active row lifts off the page and its photo tilts toward the reader.
-   Lift comes from light: a tight contact shadow plus a long, soft drop. Nothing scales, so nothing clips. */
 .offer-row {
-  position: relative;
-  transform: translateY(0);
-  box-shadow: 0 0 0 0 rgb(0 0 0 / 0);
-  transition: transform 420ms var(--ease-out-expo), box-shadow 420ms var(--ease-out-expo), background-color 200ms ease-out;
-}
-.offer-row .offer-thumb {
-  transform: perspective(520px) rotateX(0) rotateY(0) translateZ(0);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-  transition: transform 520ms var(--ease-out-expo), box-shadow 520ms var(--ease-out-expo);
+  box-shadow: var(--shadow-lift);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 @media (hover: hover) {
   .offer-row:hover, .offer-row[data-on="true"] {
-    z-index: 1;
-    transform: translateY(-2px);
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 1px rgb(0 0 0 / 0.04), 0 12px 28px -14px rgb(0 0 0 / 0.32);
-  }
-  .offer-row:hover .offer-thumb, .offer-row[data-on="true"] .offer-thumb {
-    transform: perspective(520px) rotateX(5deg) rotateY(-9deg) translateZ(14px);
-    box-shadow: 6px 10px 18px -8px rgb(0 0 0 / 0.38), 1px 2px 3px rgb(0 0 0 / 0.12);
+    border-color: var(--color-fog);
+    box-shadow: 0 2px 3px rgb(0 0 0 / 0.06), 0 8px 16px -10px rgb(0 0 0 / 0.18);
   }
 }
-.offer-row:active { transform: translateY(0); transition-duration: 120ms; }
-@media (prefers-reduced-motion: reduce) {
-  .offer-row, .offer-row .offer-thumb { transform: none !important; }
+.offer-row[aria-pressed="true"] {
+  border-color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-ink);
+}
+.offer-row[data-partner="true"] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--color-paper);
+  border-color: #414145;
+  background: radial-gradient(ellipse at 18% 0%, #36363a, #18181b 58%, #101012 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.13), 0 4px 12px -7px rgb(0 0 0 / 0.55);
+}
+.offer-row[data-partner="true"]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 28%, rgb(255 255 255 / 0.08) 52%, transparent 72%);
+  transform: translateX(-100%);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .offer-row[data-partner="true"]:hover::before { transform: translateX(100%); transition: transform 620ms var(--ease-out-expo); }
+}
+.offer-row[data-partner="true"]:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  border-color: #79797e;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 7px 18px -9px rgb(0 0 0 / 0.6);
 }
 
 @keyframes label-in { from { opacity: 0; } to { opacity: 1; } }

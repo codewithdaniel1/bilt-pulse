@@ -2,7 +2,8 @@
 // "what to do next" moves as questions; answers are worked out from the same numbers the page shows.
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import { BiltMark } from '@/components/ui/bilt-mark';
 import { Button } from '@/components/ui/button';
 import { PlaceholdersAndVanishInput } from '@/components/ui/placeholders-and-vanish-input';
 import { request } from '@/lib/api';
@@ -158,7 +159,7 @@ export function InsightsChat({ ctx, onReview, chatReady, shop }: { ctx: ChatCont
       <motion.button data-insights-chat type="button" onClick={() => setOpen(true)} aria-label="Ask about your sales"
         initial="rest" whileHover="hover" whileFocus="hover" animate="rest"
         className="group pointer-events-auto flex h-14 items-center overflow-hidden rounded-full! bg-ink text-paper shadow-[0_1px_2px_rgb(0_0_0/0.2),0_14px_34px_-12px_rgb(0_0_0/0.55)] outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2">
-        <span className="grid size-14 shrink-0 place-items-center"><Sparkles className="size-5" aria-hidden /></span>
+        <span className="grid size-14 shrink-0 place-items-center"><BiltMark className="size-6 bg-paper text-[13px] text-ink" /></span>
         <motion.span variants={{ rest: { width: 0, opacity: 0 }, hover: { width: 'auto', opacity: 1 } }} transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           className="block overflow-hidden pr-0 text-[14.5px] font-medium whitespace-nowrap">
           <span className="block pr-6">Ask about your sales</span>
@@ -175,7 +176,7 @@ export function InsightsChat({ ctx, onReview, chatReady, shop }: { ctx: ChatCont
             initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.2 }}
             className="mb-2 overflow-hidden rounded-2xl bg-paper ring-1 ring-rule shadow-[0_1px_2px_rgb(0_0_0/0.06),0_16px_40px_-16px_rgb(0_0_0/0.4)]">
             <header className="flex items-center justify-between border-b border-rule px-5 py-3">
-              <span className="flex items-center gap-2 text-[14px] font-medium text-ink"><Sparkles className="size-4" aria-hidden />Insights</span>
+              <span className="flex items-center gap-2 text-[14px] font-medium text-ink"><BiltMark className="size-4 text-[8px]" />Insights</span>
               <button type="button" onClick={() => { setMessages([]); setOpen(false); }} aria-label="Close conversation" className="grid size-8 place-items-center rounded-md! text-slate hover:bg-mist hover:text-ink"><X className="size-4" /></button>
             </header>
             <div ref={log} role="log" aria-live="polite" className="max-h-[min(70vh,720px)] space-y-4 overflow-y-auto px-5 py-4">
@@ -193,7 +194,7 @@ export function InsightsChat({ ctx, onReview, chatReady, shop }: { ctx: ChatCont
             {suggestions.map((s, i) => <motion.li key={s} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}>
               <button type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => ask(s)}
                 className="flex w-full items-center gap-3 rounded-xl! px-3.5 py-3 text-left text-[15px] text-ink hover:bg-mist focus-visible:bg-mist">
-                <Sparkles className="size-4 shrink-0 text-slate" aria-hidden />{s}
+                <BiltMark className="size-4 text-[8px]" />{s}
               </button>
             </motion.li>)}
           </motion.ul>}

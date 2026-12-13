@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useThree } from '@react-three/fiber';
-import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, InstancedMesh, Matrix4, MeshLambertMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide } from 'three';
 import earcut from 'earcut';
 import { toScene } from '@/lib/geo';
 import { loadCityOverview, type CityOverviewData } from '@/lib/city-overview';
@@ -26,19 +26,8 @@ function landGeometry(polygons: CityOverviewData['shoreline']) {
   return geometry;
 }
 
-function OverviewBlocks({ data }: { data: CityOverviewData }) {
-  const { blocks, roads } = useMemo(() => {
-    const material = new MeshLambertMaterial({ color: '#bcc0c2' });
-    const blocks = new InstancedMesh(new BoxGeometry(1, 1, 1), material, data.blocks.length / 4);
-    const matrix = new Matrix4();
-    for (let i = 0; i < data.blocks.length; i += 4) {
-      const x = data.blocks[i], z = data.blocks[i + 1], height = data.blocks[i + 2], width = data.blocks[i + 3];
-      const h = height * 0.45;
-      matrix.makeScale(width, h, width).setPosition(x, h / 2, z);
-      blocks.setMatrixAt(i / 4, matrix);
-    }
-    blocks.instanceMatrix.needsUpdate = true;
-    blocks.computeBoundingSphere();
+function OverviewRoads({ data }: { data: CityOverviewData }) {
+  const roads = useMemo(() => {
     const roads = new BufferGeometry();
     const points = new Float32Array(data.roads.length / 2 * 3);
     for (let i = 0; i < data.roads.length; i += 2) {
@@ -46,13 +35,10 @@ function OverviewBlocks({ data }: { data: CityOverviewData }) {
     }
     roads.setAttribute('position', new BufferAttribute(points, 3));
     roads.computeBoundingSphere();
-    return { blocks, roads };
+    return roads;
   }, [data]);
-  useEffect(() => () => { blocks.geometry.dispose(); (blocks.material as MeshLambertMaterial).dispose(); roads.dispose(); }, [blocks, roads]);
-  return <>
-    <primitive object={blocks} />
-    <lineSegments geometry={roads} renderOrder={1}><lineBasicMaterial color="#ffffff" transparent opacity={0.55} depthWrite={false} /></lineSegments>
-  </>;
+  useEffect(() => () => roads.dispose(), [roads]);
+  return <lineSegments geometry={roads} renderOrder={1}><lineBasicMaterial color="#bfc4c7" transparent opacity={0.68} depthWrite={false} /></lineSegments>;
 }
 
 /** Coastlines render immediately; the borough overview loads outside the main app bundle. */
@@ -68,10 +54,8 @@ export function CityOverview() {
   }, [invalidate]);
   useEffect(() => () => { land?.dispose(); }, [land]);
   return <>
-    <ambientLight intensity={1.1} />
-    <directionalLight position={[-6000, 12000, 4000]} intensity={0.65} />
-    <mesh rotation-x={-Math.PI / 2} position-y={-3} renderOrder={-10}><planeGeometry args={[200000, 200000]} /><meshBasicMaterial color="#dce1e4" depthTest={false} depthWrite={false} /></mesh>
-    {land && <mesh geometry={land}><meshBasicMaterial color="#eeeeeb" side={DoubleSide} /></mesh>}
-    {data && <OverviewBlocks data={data} />}
+    <mesh rotation-x={-Math.PI / 2} position-y={-3} renderOrder={-10}><planeGeometry args={[200000, 200000]} /><meshBasicMaterial color="#dce4e8" depthTest={false} depthWrite={false} /></mesh>
+    {land && <mesh geometry={land}><meshBasicMaterial color="#f0f0ed" side={DoubleSide} /></mesh>}
+    {data && <OverviewRoads data={data} />}
   </>;
 }

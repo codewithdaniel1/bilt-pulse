@@ -1,7 +1,6 @@
 import { DropdownMenu } from 'radix-ui';
 import { Check, ChevronUp, LogIn, LogOut, Settings2, Store, UserRound } from 'lucide-react';
-import { connect, disconnect, loadPoints, useMember } from '@/lib/member';
-import { Button } from '@/components/ui/button';
+import { connect, disconnect, useMember } from '@/lib/member';
 
 export function SidebarAccounts({ view, enabled, connected, onSettings }: {
   view: 'customer' | 'merchant'; enabled: boolean; connected: boolean; onSettings?: () => void;
@@ -30,15 +29,14 @@ export function SidebarAccounts({ view, enabled, connected, onSettings }: {
           {view === 'customer' && <div className="px-3 py-2 text-[12px] text-slate">
             <span className="block font-semibold text-ink">Bilt account</span>
             <span className="block">{signedIn ? `${member.points?.toLocaleString() ?? '—'} points · Connected` : 'Sign in to see points and partner rewards'}</span>
-            {signedIn && <button type="button" className="mt-1 text-ink underline" onClick={() => void loadPoints()}>Refresh points</button>}
           </div>}
           {enabled && <DropdownMenu.Item disabled={member.busy} className={itemClass} onSelect={() => void (signedIn ? disconnect() : connect())}>
             {signedIn ? <LogOut className="size-4" /> : <LogIn className="size-4" />}{signedIn ? 'Disconnect Bilt' : 'Sign in with Bilt'}
           </DropdownMenu.Item>}
+          {onSettings && <DropdownMenu.Item className={itemClass} onSelect={onSettings}><Settings2 className="size-4" />Settings</DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-    {view === 'customer' && <Button type="button" variant="outline" className="h-auto min-h-14 gap-2 px-4" onClick={onSettings}><Settings2 className="size-4" />Settings</Button>}
     </div>
     {member.error && <p role="alert" className="mt-2 px-2 text-[12px] text-slate">{member.error}</p>}
   </footer>;

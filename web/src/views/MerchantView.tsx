@@ -13,6 +13,7 @@ import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { ScheduleStartPicker } from '@/components/ScheduleStartPicker';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { IncomingOrders } from '@/components/IncomingOrders';
 import { MerchantTransactions } from '@/components/MerchantTransactions';
@@ -60,9 +61,12 @@ export const cleanName = (name: string) => {
 };
 
 type Scope = { kind: 'store' } | { kind: 'category'; category: string } | { kind: 'items'; skus: string[] };
-type When = { kind: 'now'; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
+type When = { kind: 'now'; minutes: number } | { kind: 'once'; startsAt: string; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
+const durationOptions = [[30, '30 min'], [60, '1 hour'], [90, '90 min'], [120, '2 hours']] as const;
+const durationLabel = (minutes: number) => durationOptions.find(([value]) => minutes === value)?.[1] ?? `${minutes} min`;
+const dateTimeLabel = (date: string) => new Date(date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number; replaces?: string[] };
-type Schedule = Draft & { id: string; on: boolean; lastRun: string | null };
+type Schedule = Draft & { id: string; on: boolean; lastRun: string | null; result?: 'started' | 'failed' };
 
 const itemsIn = (menu: MenuEntry[], scope: Scope) =>
   scope.kind === 'store' ? menu : scope.kind === 'category' ? menu.filter((i) => i.category === scope.category) : menu.filter((i) => scope.skus.includes(i.sku));
@@ -80,7 +84,20 @@ const daysLabel = (days: number[]) => {
   return d === '0,1,2,3,4,5,6' ? 'Every day' : d === '1,2,3,4,5' ? 'Weekdays' : d === '0,6' ? 'Weekends' : [...days].sort().map((x) => DAYS[x]).join(', ');
 };
 
-// Weekly schedules live in the browser; the open merchant tab starts them on time.
+function scheduledMinutes(when: When, now: number) {
+  if (when.kind === 'now') return 0;
+  if (when.kind === 'once') {
+    const start = Date.parse(when.startsAt);
+    if (!Number.isFinite(start) || now < start || !durationOptions.some(([minutes]) => minutes === when.minutes)) return 0;
+    const remaining = Math.floor((start + when.minutes * 60_000 - now) / 60_000);
+    return remaining >= 5 ? remaining : 0;
+  }
+  const date = new Date(now), hour = date.getHours() + date.getMinutes() / 60;
+  if (!when.days.includes(date.getDay()) || hour < when.start || hour >= when.end) return 0;
+  return Math.min(120, Math.max(5, Math.round((when.end - hour) * 60)));
+}
+
+// ponytail: schedules run in the open merchant tab; move to a server job if they must run while it is closed.
 const scheduleKey = (merchant: string) => `bilt-pulse:schedules:${merchant}`;
 const loadSchedules = (merchant: string): Schedule[] => { try { return JSON.parse(localStorage.getItem(scheduleKey(merchant)) ?? '[]'); } catch { return []; } };
 
@@ -126,7 +143,10 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const day = today();
   const hour = previewHour ?? nowHour();
 
-  useEffect(() => { localStorage.setItem(scheduleKey(merchantId), JSON.stringify(schedules)); }, [schedules, merchantId]);
+  useEffect(() => {
+    try { localStorage.setItem(scheduleKey(merchantId), JSON.stringify(schedules)); }
+    catch { if (schedules.length) notify('Schedules could not be saved in this browser. Keep this tab open.', true); }
+  }, [schedules, merchantId]);
   useEffect(() => {
     if (state && !state.merchantAccess && !state.merchantNeedsCode) void act('merchant/access', {}, merchantId).catch(() => {});
   }, [state?.merchantAccess, state?.merchantNeedsCode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -142,13 +162,21 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   // Start any schedule whose window is open now, once per day.
   useEffect(() => {
     if (!activeView || !state?.merchantAccess || !menu.length) return;
-    const date = new Date(now), h = date.getHours() + date.getMinutes() / 60, stamp = date.toDateString();
+    const stamp = new Date(now).toDateString();
     for (const s of schedules) {
-      if (!s.on || s.when.kind !== 'schedule' || s.lastRun === stamp) continue;
-      if (!s.when.days.includes(date.getDay()) || h < s.when.start || h >= s.when.end) continue;
-      const minutes = Math.min(120, Math.max(5, Math.round((s.when.end - h) * 60)));
-      setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, lastRun: stamp } : x)));
-      void publish(state, merchantId, menu, { ...s, when: { kind: 'now', minutes } }).then((n) => n && notify(`Your scheduled discount started: ${s.discount}% off ${scopeLabel(menu, s.scope)}.`));
+      if (!s.on || s.lastRun === (s.when.kind === 'once' ? s.when.startsAt : stamp)) continue;
+      const minutes = scheduledMinutes(s.when, now);
+      if (!minutes) continue;
+      const lastRun = s.when.kind === 'once' ? s.when.startsAt : stamp;
+      setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, lastRun } : x)));
+      void publish(state, merchantId, menu, { ...s, when: { kind: 'now', minutes } })
+        .then((n) => {
+          setSchedules((all) => all.map((x) => x.id === s.id ? { ...x, result: n ? 'started' : 'failed' } : x));
+          notify(n ? `Your scheduled offer started: ${scopeLabel(menu, s.scope)}.` : 'Your scheduled offer could not start.', !n);
+        }).catch((error) => {
+          setSchedules((all) => all.map((x) => x.id === s.id ? { ...x, result: 'failed' } : x));
+          notify(error instanceof Error ? error.message : 'Could not start the scheduled offer.', true);
+        });
     }
   }, [activeView, now, state?.merchantAccess, menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -207,7 +235,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     active: focusedPickup === order.id,
   }));
   // Your own shop is the centre of the circle (drawn with shopLabel); the rest are labelled pins.
-  const shopMarkers = Object.values(merchantLocations).filter((merchant) => merchant.id !== state?.merchantId).map((merchant) => {
+  const shopMarkers = state?.merchantId === '11th-street-cafe' ? [] : Object.values(merchantLocations).filter((merchant) => merchant.id !== state?.merchantId).map((merchant) => {
     const entry = directory.find((item) => item.id === merchant.id);
     const listing = entry ? { ...merchant, name: entry.name, lat: entry.location.lat, lng: entry.location.lng,
       logo: entry.logo ?? merchant.logo } : merchant;
@@ -224,7 +252,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     const sku = params.get('sku'), discount = Number(params.get('discount'));
     if (!sku || !menu.some((i) => i.sku === sku)) return;
     linked.current = true;
-    setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
+    setDraft({ scope: { kind: 'items', skus: [sku] }, discount: Number.isFinite(discount) && discount > 0 ? discount : state?.mode === 'staging' ? 0 : 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
   }, [menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Escape backs out of the discount flow, then a focused pickup.
@@ -257,14 +285,16 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     }} />;
 
   function startNew() {
-    setDraft({ scope: { kind: 'store' }, discount: 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
+    setDraft({ scope: { kind: 'store' }, discount: state?.mode === 'staging' ? 0 : 20, when: { kind: 'now', minutes: 60 }, radius: freeRadius(radius), limit: 10 });
   }
   async function submit(next: Draft) {
     const settled = { ...next, radius: freeRadius(next.radius) };
-    if (settled.when.kind === 'schedule') {
-      setSchedules((all) => [{ ...settled, id: Math.random().toString(36).slice(2, 9), on: true, lastRun: null }, ...all]);
+    if (settled.when.kind !== 'now') {
+      if (settled.when.kind === 'once' && !(Date.parse(settled.when.startsAt) > Date.now())) throw new Error('Choose a future date and time.');
+      const when = settled.when.kind === 'once' ? { ...settled.when, startsAt: new Date(settled.when.startsAt).toISOString() } : settled.when;
+      setSchedules((all) => [{ ...settled, when, id: crypto.randomUUID(), on: true, lastRun: null }, ...all]);
       setDraft(null);
-      notify(`Saved. It starts ${daysLabel(settled.when.days).toLowerCase()} at ${hourLabel(settled.when.start)}.`);
+      notify(`Schedule saved. Keep the merchant workspace open to start the offer.`);
       return;
     }
     let count: number;
@@ -296,7 +326,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
         <AnimatePresence mode="wait" initial={false}>
           {draft ? (
             <motion.div key="wizard" className="h-full" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
-              <Wizard menu={menu} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} inside={(d) => customers.filter((c) => c.distanceMiles <= d).length} quiet={busyness <= 0.5} />
+              <Wizard menu={menu} allowFixedPrice={state.mode === 'staging'} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} inside={(d) => customers.filter((c) => c.distanceMiles <= d).length} quiet={busyness <= 0.5} />
             </motion.div>
           ) : (
             <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
@@ -364,9 +394,10 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[14px] font-medium text-ink">{s.discount}% off {scopeLabel(menu, s.scope)}</p>
                           {s.when.kind === 'schedule' && <p className="text-[12.5px] text-slate">{daysLabel(s.when.days)}, {hourLabel(s.when.start)} to {hourLabel(s.when.end)}</p>}
+                          {s.when.kind === 'once' && <p className="text-[12.5px] text-slate">{dateTimeLabel(s.when.startsAt)} · {durationLabel(s.when.minutes)}{s.result === 'started' ? ' · Started' : s.result === 'failed' ? ' · Could not start' : s.lastRun ? ' · Starting…' : ''}</p>}
                         </div>
                         <button type="button" onClick={() => setSchedules((all) => all.filter((x) => x.id !== s.id))} className="text-[12.5px] text-slate hover:text-ink">Remove</button>
-                        <Switch on={s.on} label={`${s.discount}% off ${scopeLabel(menu, s.scope)}`} onToggle={() => setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, on: !x.on } : x)))} />
+                        {!(s.when.kind === 'once' && s.lastRun) && <Switch on={s.on} label={`${s.discount}% off ${scopeLabel(menu, s.scope)}`} onToggle={() => setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, on: !x.on } : x)))} />}
                       </li>
                     ))}
                   </ul>
@@ -729,39 +760,51 @@ export function PhotoCredits({ keys }: { keys: string[] }) {
 }
 
 // The three-step "Start a discount" flow. Double-click a choice to pick it and move on.
-function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet }: {
-  menu: MenuEntry[]; draft: Draft; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: (d: Draft) => void | Promise<void>; inside: (miles: number) => number; quiet: boolean;
+function recommendSettings(items: MenuEntry[], inside: (miles: number) => number, quiet: boolean, allowFixedPrice: boolean) {
+  if (!items.length) return null;
+  const ceiling = quiet ? 25 : 15;
+  const discount = [25, 20, 15, 10, 5, 4, 3, 2, 1, 0].find((value) => (allowFixedPrice || value > 0) && value <= ceiling && !tooDeep(items, value).length);
+  if (discount === undefined) return null;
+  const radius = areas.find(({ miles }) => inside(miles) >= 25)?.miles ?? 1;
+  const limit = Math.min(50, Math.max(3, Math.ceil(predictBuyers(inside(radius), discount, 999) * 1.25 / items.length)));
+  const when = { kind: 'now' as const, minutes: quiet ? 90 : 60 };
+  return { discount, radius, limit, when };
+}
+
+function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet, allowFixedPrice }: {
+  menu: MenuEntry[]; allowFixedPrice: boolean; draft: Draft; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: (d: Draft) => void | Promise<void>; inside: (miles: number) => number; quiet: boolean;
 }) {
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const presets = [10, 15, 20, 25, 30, 40];
+  const minDiscount = allowFixedPrice ? 0 : 1;
+  if (allowFixedPrice) presets.unshift(0);
   const [customDiscount, setCustomDiscount] = useState(!presets.includes(draft.discount));
   const [customValue, setCustomValue] = useState(String(draft.discount));
-  const discountOk = Number.isInteger(draft.discount) && draft.discount >= 1 && draft.discount <= 100
+  const discountOk = Number.isInteger(draft.discount) && draft.discount >= minDiscount && draft.discount <= 100
     && (!customDiscount || (customValue.trim() !== '' && Number(customValue) === draft.discount));
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const items = itemsIn(menu, draft.scope);
   const blocked = tooDeep(items, draft.discount);
   const usable = items.length - blocked.length;
   const when = draft.when;
-  const whenOk = when.kind === 'now' || (when.days.length > 0 && when.end > when.start);
+  const whenOk = when.kind === 'now' || (when.kind === 'once' ? Date.parse(when.startsAt) > Date.now() : when.days.length > 0 && when.end > when.start);
   const editing = Boolean(draft.replaces?.length);
   const titles = [editing ? 'Edit: what’s on sale?' : 'What’s on sale?', 'How much, and when?', editing ? 'Check and save' : 'Check and start'];
   const people = inside(draft.radius);
   const cap = draft.limit * Math.max(1, usable);
   const expected = predictBuyers(people, draft.discount, cap);
-  /** A discount every item can afford, aimed at about 15%; the smallest circle with 25 or more customers; enough stock for the expected buyers. */
+  const suggested = step === 1 ? recommendSettings(items, inside, quiet, allowFixedPrice) : null;
   function recommend() {
-    const safest = Math.min(...items.map((i) => i.maxDiscount).filter((d) => d > 0), 40);
-    const discount = [25, 20, 15, 10].find((d) => d <= safest && (quiet || d <= 15)) ?? Math.max(5, Math.floor(safest / 5) * 5);
-    const radius = [0.25, 0.35, 0.5, 0.75, 1].find((r) => inside(r) >= 25) ?? 1;
-    const perItem = Math.max(3, Math.ceil((predictBuyers(inside(radius), discount, 999) * 1.25) / Math.max(1, items.length)));
-    setCustomDiscount(![10, 15, 20, 25, 30, 40].includes(discount)); setCustomValue(String(discount));
-    set({ discount, radius, limit: Math.min(50, perItem), when: { kind: 'now', minutes: quiet ? 90 : 60 } });
-    notify(`Recommended: ${discount}% off for ${quiet ? '90 minutes' : '1 hour'} within ${milesLabel(radius)}, ${Math.min(50, perItem)} ${items.length > 1 ? 'of each item' : 'orders'}.`);
+    if (!suggested) return;
+    setCustomDiscount(!presets.includes(suggested.discount));
+    setCustomValue(String(suggested.discount));
+    set(suggested);
   }
   const next = () => setStep((s) => Math.min(2, s + 1));
-  const duration = when.kind === 'now' ? (when.minutes >= 60 ? `${when.minutes / 60} hour${when.minutes > 60 ? 's' : ''}` : `${when.minutes} minutes`) : '';
+  const timing = when.kind === 'now' ? `starting now for ${durationLabel(when.minutes)}`
+    : when.kind === 'once' ? `on ${dateTimeLabel(when.startsAt)} for ${durationLabel(when.minutes)}`
+      : `${daysLabel(when.days).toLowerCase()}, ${hourLabel(when.start)} to ${hourLabel(when.end)}`;
 
   return (
     <div className="flex min-h-full flex-col">
@@ -778,48 +821,51 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet }: {
         {step === 0 && <ScopeStep menu={menu} scope={draft.scope} onScope={(scope) => set({ scope })} onConfirm={next} />}
         {step === 1 && (
           <div className="space-y-6">
-            <button type="button" onClick={recommend}
+            {suggested && <button type="button" onClick={recommend}
               className="flex w-full items-center justify-between gap-3 rounded-lg bg-mist px-4 py-3 text-left ring-1 ring-rule ring-inset transition-colors hover:bg-rule/60">
               <span><span className="block text-[14px] font-semibold text-ink">Use recommended settings</span>
-                <span className="block text-[12.5px] text-slate">Picks the discount, length, reach and order limit from your margins and who’s nearby</span></span>
+                <span className="block text-[12.5px] text-slate">Gold highlights your suggested discount, timing, reach and order limit.</span></span>
               <span className="shrink-0 text-[13px] font-medium text-ink">Apply</span>
-            </button>
+            </button>}
             <Field label="How much off?">
               <div className="grid grid-cols-3 gap-2">
-                {presets.map((d) => <Tile key={d} big on={!customDiscount && draft.discount === d} onClick={() => { setCustomDiscount(false); setCustomValue(String(d)); set({ discount: d }); }}>{d}%</Tile>)}
+                {presets.map((d) => <Tile key={d} big suggested={d === suggested?.discount} on={!customDiscount && draft.discount === d} onClick={() => { setCustomDiscount(false); setCustomValue(String(d)); set({ discount: d }); }}>{d === 0 ? 'Fixed price' : `${d}%`}</Tile>)}
               </div>
               <div className="mt-2">
-                <Tile on={customDiscount} onClick={() => { setCustomDiscount(true); setCustomValue(String(draft.discount)); }}>Custom percentage</Tile>
+                <Tile suggested={Boolean(suggested && !presets.includes(suggested.discount))} sub={suggested && !presets.includes(suggested.discount) ? `Suggested: ${suggested.discount}%` : undefined} on={customDiscount} onClick={() => { setCustomDiscount(true); setCustomValue(String(draft.discount)); }}>Custom percentage</Tile>
               </div>
               {customDiscount && (
                 <div className="mt-3 space-y-1.5">
                   <label htmlFor="custom-discount" className="text-[13px] font-medium text-ink">Discount percentage</label>
                   <div className="relative">
-                    <Input id="custom-discount" type="number" inputMode="numeric" min={1} max={100} step={1} autoFocus
+                    <Input id="custom-discount" type="number" inputMode="numeric" min={minDiscount} max={100} step={1} autoFocus
                       value={customValue} aria-invalid={!discountOk} aria-describedby="custom-discount-help"
                       className="h-12 pr-10 text-[16px]" onFocus={(event) => event.target.select()}
                       onChange={(event) => {
                         const value = event.target.value;
                         setCustomValue(value);
                         const discount = Number(value);
-                        if (value.trim() !== '' && Number.isInteger(discount) && discount >= 1 && discount <= 100) set({ discount });
+                        if (value.trim() !== '' && Number.isInteger(discount) && discount >= minDiscount && discount <= 100) set({ discount });
                       }} />
                     <span className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[16px] text-slate" aria-hidden>%</span>
                   </div>
-                  <p id="custom-discount-help" className="text-[12.5px] text-slate">{discountOk ? 'Enter a whole percentage from 1 to 100. Item limits and minimum margins still apply.' : 'Enter a whole percentage from 1 to 100.'}</p>
+                  <p id="custom-discount-help" className="text-[12.5px] text-slate">Enter a whole percentage from {minDiscount} to 100.{discountOk ? ' Item limits and minimum margins still apply.' : ''}</p>
                 </div>
               )}
             </Field>
-            <Field label="When?">
-              <div className="grid grid-cols-2 gap-2">
-                <Tile on={when.kind === 'now'} onClick={() => set({ when: { kind: 'now', minutes: 60 } })}>Right now</Tile>
-                {!editing && <Tile on={when.kind === 'schedule'} onClick={() => set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}>Every week</Tile>}
+            <Field label="When should it start?">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="Start timing">
+                <Tile suggested={Boolean(suggested)} on={when.kind === 'now'} onClick={() => { if (when.kind !== 'now') set({ when: { kind: 'now', minutes: suggested?.when.minutes ?? 60 } }); }} sub="Go live immediately">Start now</Tile>
+                {!editing && <Tile on={when.kind === 'once'} onClick={() => { if (when.kind !== 'once') set({ when: { kind: 'once', startsAt: '', minutes: when.kind === 'now' ? when.minutes : 60 } }); }} sub="Pick a date and time">Schedule once</Tile>}
+                {!editing && <Tile on={when.kind === 'schedule'} onClick={() => { if (when.kind !== 'schedule') set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } }); }} sub="Repeat on chosen days">Repeat weekly</Tile>}
               </div>
-              {when.kind === 'now' ? (
-                <div className="mt-2 grid grid-cols-4 gap-2">
-                  {([[30, '30 min'], [60, '1 hour'], [90, '90 min'], [120, '2 hours']] as const).map(([m, l]) => (
-                    <Tile key={m} small on={when.minutes === m} onClick={() => set({ when: { kind: 'now', minutes: m } })}>{l}</Tile>
-                  ))}
+              {when.kind === 'once' && <ScheduleStartPicker value={when.startsAt} invalid={Boolean(when.startsAt && !whenOk)} onChange={(startsAt) => set({ when: { ...when, startsAt } })} />}
+              {when.kind !== 'schedule' ? (
+                <div className="mt-3 space-y-2" role="group" aria-label="Offer duration">
+                  <p className="text-[13px] font-semibold text-ink">How long should it run?</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{durationOptions.map(([m, l]) => (
+                    <Tile key={m} small suggested={m === suggested?.when.minutes} on={when.minutes === m} onClick={() => set({ when: { ...when, minutes: m } })}>{l}</Tile>
+                  ))}</div>
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
@@ -840,15 +886,19 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet }: {
                   {when.end <= when.start && <p className="text-[12.5px] font-medium text-ink">Pick an end time after the start.</p>}
                 </div>
               )}
+              {when.kind !== 'now' && <p className="mt-2 text-[12px] text-slate">Times use this device’s time zone. Keep the merchant workspace open at the start time.</p>}
             </Field>
             <Field label="Who hears about it?">
               <div className="grid grid-cols-3 gap-2">
-                {areas.map((a) => <Tile key={a.miles} on={Math.abs(draft.radius - a.miles) < 0.01} onClick={() => set({ radius: a.miles })} sub={`${a.sub}, ${inside(a.miles)} customers`}>{a.label}</Tile>)}
+                {areas.map((a) => <Tile key={a.miles} suggested={a.miles === suggested?.radius} on={Math.abs(draft.radius - a.miles) < 0.01} onClick={() => set({ radius: a.miles })} sub={`${a.sub}, ${inside(a.miles)} customers`}>{a.label}</Tile>)}
               </div>
               <p className="mt-2 text-[12.5px] text-slate tnum">Now {milesLabel(draft.radius)}, {people} customers. Drag the circle on the map to set any distance.</p>
             </Field>
             <Field label="How many discounted orders?">
-              <NumberStepper id="limit" label="How many discounted orders" value={draft.limit} min={1} max={50} unit={usable > 1 ? 'of each item' : 'orders'} onChange={(limit) => set({ limit })} />
+              <div className={cn(suggested && 'rounded-md bg-[#fff7e4] p-1 ring-1 ring-[#a07833] ring-inset')}>
+                <NumberStepper id="limit" label="How many discounted orders" value={draft.limit} min={1} max={50} unit={usable > 1 ? 'of each item' : 'orders'} onChange={(limit) => set({ limit })} />
+                {suggested && <p className="px-2 pt-1 text-[12px] font-medium text-[#694b16]">Suggested: {suggested.limit} {usable > 1 ? 'of each item' : 'orders'}</p>}
+              </div>
               <p className="mt-2 text-[12.5px] text-slate tnum">Expect about <strong className="font-semibold text-ink">{expected} buyers</strong> from the {people} customers within {milesLabel(draft.radius)}.</p>
             </Field>
           </div>
@@ -856,8 +906,8 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet }: {
         {step === 2 && (
           <div className="space-y-5">
             <p className="text-[16px] leading-relaxed text-ink">
-              <strong>{draft.discount}% off {scopeLabel(menu, draft.scope)}</strong>,{' '}
-              {when.kind === 'now' ? `starting now for ${duration}` : `${daysLabel(when.days).toLowerCase()}, ${hourLabel(when.start)} to ${hourLabel(when.end)}`}, for the {people} Pulse customers within {milesLabel(draft.radius)}. Up to {cap} discounted {cap === 1 ? 'order' : 'orders'}, about {expected} expected.
+              <strong>{draft.discount === 0 ? 'Fixed-price offer for' : `${draft.discount}% off`} {scopeLabel(menu, draft.scope)}</strong>,{' '}
+              {timing}, for the {people} Pulse customers within {milesLabel(draft.radius)}. Up to {cap} discounted {cap === 1 ? 'order' : 'orders'}, about {expected} expected.
             </p>
             <div className="rounded-md bg-mist p-4">
               <p className="text-[12.5px] text-slate">Customers see</p>
@@ -883,7 +933,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside, quiet }: {
         ) : (
           <Button size="lg" className="h-12 w-full text-[15px]" disabled={busy || !usable || !whenOk || !discountOk}
             onClick={async () => { setBusy(true); try { await onSubmit(draft); } catch (error) { notify(error instanceof Error ? error.message : 'Could not start the discount. Try again.', true); } finally { setBusy(false); } }}>
-            {busy ? (editing ? 'Saving' : 'Starting') : editing ? 'Save changes' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
+            {busy ? (editing ? 'Saving' : 'Starting') : editing ? 'Save changes' : when.kind === 'now' ? 'Start the offer' : 'Save schedule'}
           </Button>
         )}
       </div>
@@ -939,16 +989,17 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <div><p className="mb-2 text-[14px] font-semibold text-ink">{label}</p>{children}</div>;
 }
 
-function Tile({ on, onClick, onDoubleClick, children, sub, big, small }: {
-  on: boolean; onClick: () => void; onDoubleClick?: () => void; children: React.ReactNode; sub?: string; big?: boolean; small?: boolean;
+function Tile({ on, onClick, onDoubleClick, children, sub, big, small, suggested = false }: {
+  on: boolean; onClick: () => void; onDoubleClick?: () => void; children: React.ReactNode; sub?: string; big?: boolean; small?: boolean; suggested?: boolean;
 }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick} onDoubleClick={onDoubleClick}
       className={cn('w-full rounded-md px-3 text-left whitespace-nowrap ring-1 transition-colors ring-inset',
         big ? 'h-14 text-center text-[18px] font-bold' : small ? 'h-10 text-center text-[13px] font-medium' : 'py-3 text-[14.5px] font-semibold',
-        on ? 'bg-ink text-paper ring-ink' : 'bg-paper text-ink ring-rule hover:ring-fog')}>
-      {children}
-      {sub && <span className={cn('block truncate text-[12px] font-normal', on ? 'text-fog' : 'text-slate')}>{sub}</span>}
+        suggested ? on ? 'bg-[#f3dfab] text-ink ring-2 ring-[#8a6322]' : 'bg-[#fff7e4] text-ink ring-[#a07833] hover:ring-[#694b16]'
+          : on ? 'bg-ink text-paper ring-ink' : 'bg-paper text-ink ring-rule hover:ring-fog')}>
+      {children}{suggested && <span className="sr-only"> (suggested)</span>}
+      {sub && <span className={cn('block truncate text-[12px] font-normal', suggested ? 'text-[#694b16]' : on ? 'text-fog' : 'text-slate')}>{sub}</span>}
     </button>
   );
 }

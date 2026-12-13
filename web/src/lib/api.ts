@@ -11,7 +11,9 @@ export type ServerOffer = {
 export type MenuEntry = { sku: string; name: string; category: string; price: number; cost: number; minimumContribution: number; inventory: number; maxDiscount: number };
 export type MerchantLocation = { id: string; name: string; address: string; neighborhood?: string; lat: number; lng: number; mapUrl?: string; logo?: string; gpsSource?: string };
 export type ServerState = {
-  mode: 'demo' | 'staging'; memberEnabled: boolean; merchantAccess: boolean; merchantNeedsCode: boolean;
+  mode: 'demo' | 'staging'; memberEnabled: boolean; checkoutEnabled?: boolean; sampleCheckoutEnabled?: boolean;
+  sampleOrder?: { id: string; status: 'held' | 'checkout'; merchant: string; order: { total: number; lines: { name: string; price: number; quantity: number }[] } } | null;
+  merchantAccess: boolean; merchantNeedsCode: boolean;
   demoResetVersion: string | null; merchantId: string; merchants: { id: string; name: string }[];
   merchantLocation: MerchantLocation | null; menu: MenuEntry[];
   merchantOffers: ServerOffer[];

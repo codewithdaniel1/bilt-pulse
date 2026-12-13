@@ -94,15 +94,18 @@ export function readConfig(env) {
     googleKey: env.GOOGLE_MAPS_API_KEY?.trim() || null,
     groq: groqConfig(env),
   };
-  if (mode === 'demo') return { ...common, product: demoMenu[0], menu: demoMenu, merchantLocation: cafeLocation, merchantCode: null };
-  const config = {
-    ...common,
-    merchantCode: requireEnv(env, 'MERCHANT_ACCESS_CODE'),
+  const checkoutConfig = mode === 'staging' || env.BILT_HOSTED_CHECKOUT === '1' ? {
     credentials: {
-      clientId: env.BILT_CHECKOUT_CLIENT_ID || 'partner-bilt-hackathon',
+      clientId: env.BILT_CHECKOUT_CLIENT_ID?.trim() || 'partner-bilt-hackathon',
       secret: requireEnv(env, 'BILT_CHECKOUT_CLIENT_SECRET'),
     },
     checkoutCustomerId: env.BILT_CHECKOUT_CUSTOMER_ID?.trim() || null,
+  } : {};
+  if (mode === 'demo') return { ...common, ...checkoutConfig, product: demoMenu[0], menu: demoMenu, merchantLocation: cafeLocation, merchantCode: null };
+  const config = {
+    ...common,
+    ...checkoutConfig,
+    merchantCode: requireEnv(env, 'MERCHANT_ACCESS_CODE'),
     product: {
       merchant: requireEnv(env, 'MERCHANT_NAME'), name: requireEnv(env, 'OFFER_ITEM_NAME'),
       sku: requireEnv(env, 'BILT_CHECKOUT_ITEM_SKU'),
@@ -206,13 +209,35 @@ function resetDemoWorkspaces(workspaces, index = 0) {
   if (workspace) workspace.store.resetDemo(() => resetDemoWorkspaces(workspaces, index + 1));
 }
 
+function sampleCartLines(input) {
+  const label = (value) => typeof value === 'string' && value.trim() && value.trim().length <= 120 && !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() : null;
+  const merchant = label(input.merchant);
+  if (!merchant || Object.keys(input).length !== 2 || !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 20) {
+    throw new HttpError(422, 'Choose a shop and up to 20 different sandbox items.');
+  }
+  const seen = new Set();
+  let total = 0;
+  const lines = input.items.map((item) => {
+    const name = label(item?.name);
+    const { price, original, quantity } = item ?? {};
+    if (!name || Object.keys(item).length !== 4 || seen.has(name) || !Number.isSafeInteger(price) || price < 1
+      || !Number.isSafeInteger(original) || original < price || original > 100_000
+      || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 50) throw new HttpError(422, 'A sandbox item has an invalid price or quantity.');
+    seen.add(name);
+    total += price * quantity;
+    return { product: { merchant, name, sku: `pulse-sample-${digest(JSON.stringify([merchant, name])).slice(0, 24)}` }, price, original, quantity };
+  });
+  if (total > 100_000) throw new HttpError(422, 'Sandbox orders cannot exceed $1,000.');
+  return lines;
+}
+
 export function createPulseServer(config, services = {}) {
   const { origin, mode, product, memberEnabled = mode === 'staging' } = config;
   const sessions = new Map();
   const checkoutOperations = new Set();
   let demoResetVersion = randomBytes(12).toString('base64url');
   const directoryReads = new WeakMap();
-  const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
+  const checkout = services.checkout ?? (config.credentials ? createCheckoutClient(config.credentials) : null);
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
   const memberCardLimitCheck = services.checkBiltCardLimit ?? checkBiltCardLimit;
@@ -344,6 +369,10 @@ export function createPulseServer(config, services = {}) {
       workspaces.set(location.id, openWorkspace(location, menu[0], menu, database));
     }
   }
+  // Browser-generated quotes are accepted only by the isolated staging checkout store, never as merchant sales.
+  const sampleWorkspace = mode === 'demo' && checkout ? { id: 'sample-checkout', store: openStore(
+    config.database === ':memory:' ? ':memory:' : `${config.database}.sample-checkouts.sqlite`, product, 'sandbox', Date.now, [],
+  ) } : null;
   const merchants = [...workspaces.values()].map(({ id, product, location }) => ({
     id, name: product.merchant, logo: location?.logo ?? null,
   }));
@@ -353,8 +382,13 @@ export function createPulseServer(config, services = {}) {
     return session;
   }
 
+  const visitorKey = (request) => /(?:^|;\s*)pulse_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
+  function keepVisitorCookie(response, key, session, now = Date.now()) {
+    response.setHeader('Set-Cookie', `pulse_session=${key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.max(0, Math.floor((session.expires - now) / 1000))}`);
+  }
+
   function sessionFor(request, response, create = true) {
-    const key = /(?:^|;\s*)pulse_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
+    const key = visitorKey(request);
     const existing = sessions.get(key);
     const now = Date.now();
     if (existing && existing.expires > now) return existing;
@@ -373,9 +407,7 @@ export function createPulseServer(config, services = {}) {
     }, id);
     store.rememberVisitor(digest(id), session.customer, session.expires);
     sessions.set(id, session);
-    // Keep the visitor and linked Bilt account for this browser session only.
-    // A session cookie survives account/workspace switches in the tab and clears when the browser closes.
-    response.setHeader('Set-Cookie', `pulse_session=${id}; HttpOnly; SameSite=Lax; Path=/`);
+    keepVisitorCookie(response, id, session, now);
     return session;
   }
 
@@ -462,13 +494,23 @@ export function createPulseServer(config, services = {}) {
     return read.result;
   }
 
+  function sampleOrder(customer) {
+    if (!sampleWorkspace) return null;
+    const { store } = sampleWorkspace;
+    const claim = store.openReservation(customer, Date.now());
+    if (!claim) return null;
+    const order = store.orderFor(claim.id);
+    return { id: claim.id, status: claim.status, merchant: order.lines[0].product.merchant, order: publicOrder(order) };
+  }
+
   function state(session, workspace, selectedOfferId) {
     const { product, menu, store, location: merchantLocation } = workspace;
     const location = customerLocation(session, workspace);
     const customer = store.customerView(session.customer, location, selectedOfferId);
     const merchantOffers = session.merchant ? store.merchantOffers() : [];
     return {
-      mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
+      mode, memberEnabled, checkoutEnabled: Boolean(checkout), sampleCheckoutEnabled: Boolean(sampleWorkspace),
+      ...(workspace === primary && sampleWorkspace ? { sampleOrder: sampleOrder(session.customer) } : {}), merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
       demoResetVersion: mode === 'demo' ? demoResetVersion : null,
       merchantId: workspace.id, merchants,
       sessionExpiresAt: session.expires,
@@ -552,22 +594,21 @@ export function createPulseServer(config, services = {}) {
   }
 
   function applyStatus(store, data, claim) {
-    if (['COMPLETED', 'CAPTURED'].includes(data.status) && data.checkoutPaymentId) {
+    if (data.status === 'COMPLETED' && data.checkoutPaymentId) {
       store.finishCheckout(claim.id, data.sessionId, 'completed');
     } else if (['CANCELLED', 'EXPIRED', 'FAILED', 'REVERSED'].includes(data.status)) {
       store.finishCheckout(claim.id, data.sessionId, 'released');
     }
   }
 
-  async function openCheckout(store, session, id) {
-    if (!session.member || !session.checkedOffers) throw new HttpError(403, 'Connect to Bilt and check member offers first.');
+  async function openCheckout({ store, id: merchantId }, session, id) {
     const { claim } = store.readClaim(id, session.customer);
     const { lines, total } = store.orderFor(id);
     if (claim.status === 'completed') return null;
     if (checkoutOperations.has(id)) throw new HttpError(409, 'Checkout is already opening. Try again in a moment.');
     checkoutOperations.add(id);
     try {
-      const request = buildStagingCheckoutRequest({ orderId: id, lines, origin, testCustomerId: config.checkoutCustomerId });
+      const request = buildStagingCheckoutRequest({ orderId: id, lines, origin, testCustomerId: config.checkoutCustomerId, merchantId: merchantId === primary.id ? undefined : merchantId });
       const payload = store.startCheckout(id, session.customer, request);
       let result;
       try {
@@ -606,12 +647,32 @@ export function createPulseServer(config, services = {}) {
     }
   }
 
+  async function checkoutReturn(request, response, url) {
+    const id = url.searchParams.get('id');
+    const merchantId = url.searchParams.get('merchant');
+    const workspace = merchantId === sampleWorkspace?.id ? sampleWorkspace : merchantId ? workspaces.get(merchantId) : primary;
+    const session = sessionFor(request, response, false);
+    let result = 'missing';
+    if (checkout && workspace && session && id && /^[a-f0-9-]{36}$/i.test(id)) {
+      try {
+        const { store } = workspace;
+        const { claim } = store.readClaim(id, session.customer);
+        await updateCheckout(store, claim);
+        result = store.readClaim(id, session.customer).claim.status;
+      } catch (error) { if (error.status !== 404) result = 'retry'; }
+    }
+    const query = new URLSearchParams({ view: 'customer', checkout: result });
+    if (workspace && workspace !== sampleWorkspace && merchantId) query.set('merchant', merchantId);
+    response.writeHead(303, { Location: `/?${query}` });
+    response.end();
+  }
+
   async function handle(request, response) {
     headers(response);
     if (request.headers.host !== new URL(origin).host) {
       // Canonicalize only known loopback page loads; API origin checks stay strict.
       if (request.method === 'GET' && ['localhost:45454', '127.0.0.1:45454'].includes(request.headers.host)
-        && (request.url === '/' || request.url?.startsWith('/?'))) {
+        && (request.url === '/' || request.url?.startsWith('/?') || request.url?.startsWith('/checkout/return?'))) {
         response.writeHead(303, { Location: `${origin}${request.url}` });
         return response.end();
       }
@@ -619,6 +680,7 @@ export function createPulseServer(config, services = {}) {
     }
     const url = new URL(request.url, origin);
     const path = url.pathname;
+    if (request.method === 'GET' && path === '/checkout/return') return checkoutReturn(request, response, url);
     const merchantDirectory = merchantDirectories.get(path);
     if (request.method === 'GET' && path === '/api/locations/search') {
       const query = url.searchParams.get('q')?.trim() ?? '';
@@ -730,7 +792,7 @@ export function createPulseServer(config, services = {}) {
     }
     if (request.method === 'GET' && path === '/api/customer/transactions') {
       const session = sessionFor(request, response, false);
-      const transactions = session ? [...workspaces.values()]
+      const transactions = session ? [...workspaces.values(), ...(sampleWorkspace ? [sampleWorkspace] : [])]
         .flatMap(({ store }) => store.transactions(session.customer))
         .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0)).slice(0, 10) : [];
       return json(response, 200, { transactions });
@@ -898,7 +960,7 @@ export function createPulseServer(config, services = {}) {
       store.reserve(input.id, session.customer, customerLocation(session, workspace), input.afterClaimId);
     } else if (path === '/api/claims/cart') {
       store.reserveCart(input.items, session.customer, customerLocation(session, workspace));
-    } else if (path === '/api/claims/demo-complete' && mode === 'demo') {
+    } else if (path === '/api/claims/demo-complete' && mode === 'demo' && !checkout) {
       store.completeDemo(input.id, session.customer);
     } else if (path === '/api/claims/nearby') {
       store.nearby(input.id, session.customer);
@@ -962,8 +1024,27 @@ export function createPulseServer(config, services = {}) {
       } finally {
         read.running = false;
       }
+    } else if (path === '/api/checkout/sample/open' && sampleWorkspace) {
+      const lines = sampleCartLines(input);
+      throttle(session, 'sampleCheckoutOpen', 2500, 'Wait a moment before opening Bilt again.');
+      const id = sampleWorkspace.store.reserveSampleCart(session.customer, lines);
+      const redirect = await openCheckout(sampleWorkspace, session, id);
+      const key = visitorKey(request);
+      if (redirect && key) keepVisitorCookie(response, key, session);
+      return json(response, 200, { redirect, sampleOrder: sampleOrder(session.customer) });
+    } else if (path === '/api/checkout/sample/check' && sampleWorkspace) {
+      if (typeof input.id !== 'string' || Object.keys(input).length !== 1) throw new HttpError(400, 'Send only the reservation ID.');
+      throttle(session, 'sampleCheckoutRead', 2500, 'Wait a moment before checking again.');
+      const { claim } = sampleWorkspace.store.readClaim(input.id, session.customer);
+      const redirect = claim.status === 'held' ? await openCheckout(sampleWorkspace, session, claim.id) : null;
+      if (claim.status === 'checkout') await updateCheckout(sampleWorkspace.store, claim);
+      const key = visitorKey(request);
+      if (redirect && key) keepVisitorCookie(response, key, session);
+      return json(response, 200, { redirect, checkoutStatus: sampleWorkspace.store.readClaim(input.id, session.customer).claim.status });
     } else if (path === '/api/checkout/open' && checkout) {
-      const redirect = await openCheckout(store, session, input.id);
+      const redirect = await openCheckout(workspace, session, input.id);
+      const key = visitorKey(request);
+      if (redirect && key) keepVisitorCookie(response, key, session);
       extra = { redirect, checkoutStatus: store.readClaim(input.id, session.customer).claim.status };
     } else if (path === '/api/checkout/status' && checkout) {
       if ((session.lastCheckoutRead ?? 0) > Date.now() - 2500) throw new HttpError(429, 'Wait a moment before checking again.');
@@ -998,6 +1079,7 @@ export function createPulseServer(config, services = {}) {
   });
   server.once('close', () => {
     clearInterval(cleanup);
+    sampleWorkspace?.store.close();
     for (const workspace of workspaces.values()) {
       workspace.store.close();
       workspace.insights.close();

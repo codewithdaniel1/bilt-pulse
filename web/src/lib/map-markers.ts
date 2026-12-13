@@ -5,8 +5,13 @@ import type { MapMarker } from '@/components/map/CityMap';
 export function customerMapMarkers(markers: MapMarker[], center: [number, number], radiusMetres: number, directoryRadiusMetres = radiusMetres): MapMarker[] {
   return uniqueShopMarkers(markers.filter((marker) => {
     const distance = Math.hypot(marker.position[0] - center[0], marker.position[1] - center[1]);
-    return distance <= (marker.id.startsWith('place:') ? directoryRadiusMetres : radiusMetres);
+    return !hiddenMerchant(marker) && distance <= (marker.id.startsWith('place:') ? directoryRadiusMetres : radiusMetres);
   }));
+}
+
+function hiddenMerchant(marker: MapMarker) {
+  const names = /^(?:catch(?: nyc?| new york)?|kobrick coffee(?: co\.?| company)?)$/i;
+  return names.test(marker.title.trim()) || names.test(marker.detail.trim());
 }
 
 /** Directory entries, workspace pins and offers can describe the same shop. */
@@ -14,10 +19,10 @@ export function uniqueShopMarkers(markers: MapMarker[]): MapMarker[] {
   const shops = new Map<string, MapMarker>();
   const workspacePins = new Map<string, MapMarker>();
   const workspace = (marker: MapMarker) => /^(?:shop|server):/.test(marker.id);
-  const priority = (marker: MapMarker) => (marker.active ? 100 : 0)
+  const priority = (marker: MapMarker) => (marker.active ? 100 : marker.highlighted ? 50 : 0)
     + (marker.id.startsWith('server:') ? 40 : marker.id.startsWith('shop:') ? 30 : marker.id.startsWith('demo:') ? 20 : 10);
   const names = (marker: MapMarker) => [marker.title, marker.detail].map((name) => name.toLowerCase()
-    .replace(/\b(?:co|company|nyc|new york)\b/g, '').replace(/[^a-z0-9]/g, '')).filter(Boolean);
+    .replace(/\b(?:co|company|nyc|new york|ny)\b/g, '').replace(/[^a-z0-9]/g, '')).filter(Boolean);
   for (const marker of markers) {
     if (marker.hidden) continue;
     const id = marker.id.replace(/^(?:place|shop|server|demo):/, '');

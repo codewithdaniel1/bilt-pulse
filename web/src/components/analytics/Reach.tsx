@@ -3,7 +3,7 @@ import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react
 import { motion } from 'motion/react';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { elasticityLabel, reachFor, TIME_VALUE_PER_MIN, WALK_MIN_PER_MILE, type Reach as ReachModel, type ReachItem } from './reach';
+import { elasticityLabel, reachFor, TIME_VALUE_PER_MIN, WALK_MIN_PER_MILE, type Reach as ReachModel, type ReachItem } from './reach-model';
 
 const ease = [0.16, 1, 0.3, 1] as const;
 const miles = (minutes: number) => (minutes / WALK_MIN_PER_MILE).toFixed(2);

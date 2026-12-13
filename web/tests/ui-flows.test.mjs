@@ -19,8 +19,8 @@ const server = await createServer({
   plugins: [{
     name: 'expose-ui-flow-checks', enforce: 'pre',
     transform(code, id) {
-      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail, ActivityView, StorePanel };`;
-      if (id.endsWith('/src/views/MerchantView.tsx')) return `${code}\nexport { MenuSection };`;
+      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail, ActivityView, StorePanel, quickCartItem, ActivityCart, availableCartLines };`;
+      if (id.endsWith('/src/views/MerchantView.tsx')) return `${code}\nexport { MenuSection, recommendSettings, scheduledMinutes }; `;
       if (id.endsWith('/src/components/MerchantAnalytics.tsx')) return `${code}\nexport { SalesChannels };`;
       if (id.endsWith('/src/lib/api.ts')) return `${code}\nexport const getCachedState = getState;`;
       if (id.endsWith('/src/lib/member.ts')) return `${code}\nexport const getMemberSnapshot = () => state;`;
@@ -133,7 +133,7 @@ test('neighborhood ordering preserves the chosen item, confirms once and creates
   assert.equal(pickup.price, 1280);
   assert.equal(pickup.phase, 'local');
   const html = renderToStaticMarkup(createElement(PickupPanel, { row: { merchant: input.merchant }, pickup, onClose() {} }));
-  assert.match(html, /Place order/);
+  assert.match(html, /Complete checkout/);
   assert.doesNotMatch(html, /Mastercard|staging|test card/);
   assert.equal(await pickup.confirm(), true);
   assert.equal(await pickup.confirm(), true);
@@ -204,6 +204,11 @@ test('map labels merge directory and workspace pins without merging distinct bra
   const branch = { ...place, id: 'place:kobrick-second-branch' };
   assert.equal(uniqueShopMarkers([place, branch]).length, 2);
   assert.deepEqual(uniqueShopMarkers([place, { ...offer, hidden: true }]), [place]);
+  const catchOffer = { ...offer, id: 'demo:catch-ny', detail: 'Catch NY', highlighted: true };
+  const catchPin = { ...shop, id: 'shop:catch-nyc', title: 'Catch NYC' };
+  assert.deepEqual(uniqueShopMarkers([catchPin, catchOffer]), [catchOffer]);
+  const selected = { ...catchPin, active: true };
+  assert.deepEqual(uniqueShopMarkers([selected, catchOffer]), [selected]);
 });
 
 test('11th Street Cafe disappears outside the radius and reappears inside, including its selected shop pin', async () => {
@@ -232,6 +237,23 @@ test('customer map shows store pins without a Bilt account, limited to the chose
   ];
   assert.equal(customerMapMarkers(pins, [0, 0], 100).length, 2);
   assert.deepEqual(customerMapMarkers(pins, [0, 0], 15).map((pin) => pin.id), ['shop:cafe']);
+  const hidden = ['Catch NYC', 'Catch NY', 'Kobrick Coffee Co.'].map((title, index) => ({ id: `shop:${index}`, title, detail: '', position: [5, 0] }));
+  assert.deepEqual(customerMapMarkers([...hidden, ...pins], [0, 0], 100), pins);
+});
+
+test('merchant suggestions respect margin and fixed-price staging; a one-time schedule runs only in its window', async () => {
+  const { recommendSettings, scheduledMinutes } = await server.ssrLoadModule('/src/views/MerchantView.tsx');
+  const item = { price: 1000, cost: 700, minimumContribution: 0, maxDiscount: 2 };
+  assert.deepEqual(recommendSettings([item], (miles) => miles === 0.25 ? 30 : 80, true), {
+    discount: 2, radius: 0.25, limit: 3, when: { kind: 'now', minutes: 90 },
+  });
+  assert.equal(recommendSettings([{ ...item, maxDiscount: 0 }], () => 30, false, true).discount, 0);
+  assert.equal(recommendSettings([{ ...item, maxDiscount: 0 }], () => 30, false), null);
+  const when = { kind: 'once', startsAt: '2026-12-20T15:30', minutes: 30 };
+  const start = Date.parse(when.startsAt);
+  assert.equal(scheduledMinutes(when, start - 1), 0);
+  assert.equal(scheduledMinutes(when, start + 600_000), 20);
+  assert.equal(scheduledMinutes(when, start + 26 * 60_000), 0);
 });
 
 test('merchant menus render native images and avoid a pancake photo for wraps', () => {
@@ -284,17 +306,40 @@ test('saved server reservations remain visible despite old reload markers', asyn
   } finally { globalThis.fetch = previousFetch; globalThis.sessionStorage = previousSession; }
 });
 
-test('connected accounts show a points error and refresh action instead of asking to connect', async () => {
+test('swipe quick-add picks the advertised deal and never substitutes a different item', async () => {
+  const { quickCartItem } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+  const item = { name: 'Sandwich', deal: true, available: 2 };
+  const row = { headline: item.name, available: 3, menu: [{ name: 'Soup', deal: true }, item] };
+  assert.equal(quickCartItem(row), item);
+  assert.equal(quickCartItem({ ...row, menu: [row.menu[0], { ...item, available: 0 }] }), undefined);
+  assert.equal(quickCartItem({ ...row, headline: '2 items on offer' }), undefined);
+});
+
+test('Activity cart has a separate Place order action and rejects stale quantities', async () => {
+  const { ActivityCart, availableCartLines } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+  const item = { name: 'Sandwich', deal: true, price: 1200, sale: 900, offerId: 'offer-1', available: 2 };
+  const row = { id: 'server:cafe', merchant: 'Cafe', available: 2, menu: [item], server: { merchantId: 'cafe' } };
+  assert.deepEqual(availableCartLines(row, { 'offer-1': 2 }), [{ item, quantity: 2, price: 900 }]);
+  assert.deepEqual(availableCartLines(row, { 'offer-1': 3 }), []);
+  assert.deepEqual(availableCartLines(row, { 'offer-1': 1, expired: 1 }), []);
+  const html = renderToStaticMarkup(createElement(ActivityCart, { carts: { [row.id]: { 'offer-1': 2 } }, rows: [row], placing: null, hasOrder: () => false }));
+  assert.match(html, /Place order/);
+  assert.match(html, /2 × Sandwich/);
+});
+
+test('connected accounts show a points error without a manual refresh action', async () => {
   const { ActivityView } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
   const html = renderToStaticMarkup(createElement(ActivityView, {
     now: Date.now(), connected: true, points: null, pointsLoading: false, pointsError: 'Bilt could not load points.',
-    onRefreshPoints() {}, onBrowse() {}, claims: [], held: [], onOpenHeld() {}, onRelease() {}, approaches: null,
+    cart: createElement('section', { 'aria-label': 'Cart' }),
+    onBrowse() {}, claims: [], held: [], onOpenHeld() {}, onRelease() {}, approaches: null,
     shops: null, benefits: [], local: [], revision: 0, partners: [], needsConnect: false, canConnect: true,
     onConnect() {}, offerAt: () => null, onOpenOffer() {},
   }));
   assert.match(html, /Bilt could not load points/);
-  assert.match(html, /Refresh points/);
-  assert.doesNotMatch(html, /Connect Bilt to see/);
+  assert.doesNotMatch(html, /Refresh points/);
+  assert.doesNotMatch(html, /Connect Bilt to see|Recommended for you/);
+  assert.match(html, /aria-label="Your Bilt rewards"[\s\S]*aria-label="Cart"/);
 });
 
 test('sidebar sync cannot restart the current account load or erase a points failure', async () => {
@@ -383,7 +428,7 @@ test('inline order confirmation completes without collecting card details', asyn
 
 
 
-  assert.match(html, /Place order/);
+  assert.match(html, /Complete checkout/);
   assert.doesNotMatch(html, /Card number|Name on card|Security code|Order summary|role="dialog"/);
   const previousFetch = globalThis.fetch;
   const posted = [];
