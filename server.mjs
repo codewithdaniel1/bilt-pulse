@@ -106,6 +106,7 @@ export function readConfig(env) {
     },
   };
   if (config.merchantCode.length < 12) throw new Error('MERCHANT_ACCESS_CODE must have at least 12 characters.');
+  config.menu = [{ ...config.product, category: 'Menu' }];
   return config;
 }
 
@@ -384,7 +385,7 @@ export function createPulseServer(config, services = {}) {
       demoResetVersion: mode === 'demo' ? demoResetVersion : null,
       merchantId: workspace.id, merchants,
       sessionExpiresAt: session.expires,
-      merchantLocation,
+      merchantLocation: merchantLocation ?? { id: workspace.id, name: product.merchant, address: '', lat: product.lat, lng: product.lng },
       product: {
         name: product.name, merchant: product.merchant, price: product.price,
         inventory: product.inventory, maxDiscount: product.maxDiscount,

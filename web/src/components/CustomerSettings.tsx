@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { money, time } from '@/lib/format';
 import { notify } from '@/lib/toast';
 import { useCustomerAccounts } from '@/lib/customer-accounts';
+import { connect, disconnect, loadPoints, useMember } from '@/lib/member';
 
 const sample = { points: 48210, cash: 12500, tier: 'Gold', cardEnding: '4242', cardBalance: 21450, creditLimit: 1000000 };
 
@@ -32,6 +33,36 @@ export function CustomerSettings({ open, onOpenChange, onPreferences }: { open: 
 }
 
 function ConnectedAccounts() {
+  const member = useMember();
+  return member.enabled ? <LiveAccounts /> : <DemoAccounts />;
+}
+
+function LiveAccounts() {
+  const member = useMember();
+  const [refreshing, setRefreshing] = useState(false);
+  const wholeDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  return <section aria-label="Connected accounts" className="space-y-3">
+    <div className="flex items-center justify-between gap-3">
+      <h3 className="text-[16px] font-semibold">Connected accounts</h3>
+      <Button size="sm" variant="outline" disabled={member.busy} onClick={() => void (member.connected ? disconnect() : connect())}>
+        {member.connected ? 'Disconnect' : 'Connect Bilt'}
+      </Button>
+    </div>
+    {member.connected && <div className="rounded-xl border border-rule p-4">
+      <dl className="grid grid-cols-2 gap-4">
+        <AccountValue label="Bilt Points" value={member.points?.toLocaleString() ?? 'Unavailable'} />
+        <AccountValue label="Total credit limit" value={member.cardLimit === null ? 'Unavailable' : wholeDollars.format(member.cardLimit / 100)} />
+      </dl>
+      <Button className="mt-3" size="sm" variant="ghost" disabled={refreshing} onClick={async () => {
+        setRefreshing(true);
+        try { await loadPoints(); } finally { setRefreshing(false); }
+      }}><RefreshCw className="size-3.5" />{refreshing ? 'Refreshing…' : 'Refresh'}</Button>
+    </div>}
+    {member.error && <p role="alert" className="text-[12px] text-slate">{member.error}</p>}
+  </section>;
+}
+
+function DemoAccounts() {
   const { accounts, setAccounts } = useCustomerAccounts();
   const [updated, setUpdated] = useState(Date.now);
   return (

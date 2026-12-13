@@ -11,9 +11,9 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { IncomingOrders } from '@/components/IncomingOrders';
 import { MerchantTransactions } from '@/components/MerchantTransactions';
+import { MerchantAnalytics } from '@/components/MerchantAnalytics';
 import { MerchantBiltPanel } from '@/components/MerchantBiltPanel';
 import { hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
-import { merchantLocations } from '@/data/locations';
 import { act, refresh, request, useServer, type MenuEntry, type ServerOffer, type ServerState } from '@/lib/api';
 import { MILE, toScene } from '@/lib/geo';
 import { money } from '@/lib/format';
@@ -48,7 +48,7 @@ export const cleanName = (name: string) => {
 
 type Scope = { kind: 'store' } | { kind: 'category'; category: string } | { kind: 'items'; skus: string[] };
 type When = { kind: 'now'; minutes: number } | { kind: 'schedule'; days: number[]; start: number; end: number };
-type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number };
+type Draft = { scope: Scope; discount: number; when: When; radius: number; limit: number; replacing?: ServerOffer };
 type Schedule = Draft & { id: string; on: boolean; lastRun: string | null };
 
 const itemsIn = (menu: MenuEntry[], scope: Scope) =>
@@ -90,7 +90,6 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     ...backendState,
     merchantLocation: { ...backendState.merchantLocation, name: listing.name,
       address: listing.address ?? backendState.merchantLocation.address,
-      lat: listing.location.lat, lng: listing.location.lng,
       logo: listing.logo ?? backendState.merchantLocation.logo,
       mapUrl: listing.mapUrl ?? backendState.merchantLocation.mapUrl },
   } : backendState;
@@ -107,6 +106,22 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const hour = previewHour ?? nowHour();
 
   useEffect(() => { localStorage.setItem(scheduleKey(merchantId), JSON.stringify(schedules)); }, [schedules, merchantId]);
+  const resetVersion = useRef<string | null>(null);
+  useEffect(() => {
+    const reset = () => { setSchedules([]); setDraft(null); setFocusedPickup(null); };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === scheduleKey(merchantId) && event.newValue === null) reset();
+    };
+    window.addEventListener('pulse-demo-reset', reset);
+    window.addEventListener('storage', handleStorage);
+    const version = state?.demoResetVersion ?? null;
+    if (resetVersion.current && version && version !== resetVersion.current) reset();
+    resetVersion.current = version;
+    return () => {
+      window.removeEventListener('pulse-demo-reset', reset);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [merchantId, state?.demoResetVersion]);
   useEffect(() => {
     if (state && !state.merchantAccess && !state.merchantNeedsCode) void act('merchant/access', {}, merchantId).catch(() => {});
   }, [state?.merchantAccess, state?.merchantNeedsCode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -141,8 +156,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
 
   const customers = state?.demoCustomers ?? [];
   const [showCustomers, setShowCustomers] = useState(true);
-  // The server spreads demo customers in rings around the shop, some over the river; show each on the nearest street.
-  const customerPoints = useMemo(() => customers.map((c) => onStreet(toScene(c.lat, c.lng))), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const customerPoints = useMemo(() => customers.map((c) => toScene(c.lat, c.lng)), [customers]);
   // Each customer's walk to the shop at the selected hour, from the street network and sidewalk crowding.
   const customerOutside = useMemo(() => customers.map((c) => c.distanceMiles > radius), [customers.length, radius]); // eslint-disable-line react-hooks/exhaustive-deps
   const customerWalks = useMemo(() => customerPoints.map((p) => walkAt(p, walkField)), [customerPoints, walkField]);
@@ -174,16 +188,6 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
     detail: `${minutes === 0 ? 'Arriving' : `${minutes} min`}`,
     active: focusedPickup === order.id,
   }));
-  // Your own shop is the centre of the circle (drawn with shopLabel); the rest are labelled pins.
-  const shopMarkers = Object.values(merchantLocations).filter((merchant) => merchant.id !== state?.merchantId).map((merchant) => {
-    const entry = directory.find((item) => item.id === merchant.id);
-    const listing = entry ? { ...merchant, name: entry.name, lat: entry.location.lat, lng: entry.location.lng,
-      logo: entry.logo ?? merchant.logo } : merchant;
-    return { id: `shop:${merchant.id}`, position: toScene(listing.lat, listing.lng), title: listing.name,
-      detail: merchant.id === state?.merchantId ? 'Your shop' : merchant.neighborhood ?? 'Open shop', logo: listing.logo,
-      active: merchant.id === state?.merchantId };
-  });
-
   // A suggestion link (/?view=merchant&sku=…&discount=…) opens the flow with that item and discount filled in.
   const linked = useRef(false);
   useEffect(() => {
@@ -217,8 +221,20 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   function startNew() {
     setDraft({ scope: { kind: 'store' }, discount: 20, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
   }
+  function editOffer(offer: ServerOffer) {
+    setDraft({ replacing: offer, scope: { kind: 'items', skus: [offer.sku] }, discount: offer.discount,
+      when: { kind: 'now', minutes: offer.minutes ?? 60 }, radius: offer.radius, limit: Math.max(1, offer.available || offer.quantity) });
+  }
   async function submit(next: Draft) {
     const settled = { ...next, radius: snap(next.radius) };
+    if (settled.replacing && settled.when.kind === 'now') {
+      const original = settled.replacing;
+      await act('merchant/relaunch', { id: original.id, sku: original.sku, trigger: original.trigger,
+        discount: settled.discount, quantity: settled.limit, radius: settled.radius, minutes: settled.when.minutes }, merchantId);
+      setDraft(null);
+      notify('Offer relaunched successfully.');
+      return;
+    }
     if (settled.when.kind === 'schedule') {
       setSchedules((all) => [{ ...settled, id: Math.random().toString(36).slice(2, 9), on: true, lastRun: null }, ...all]);
       setDraft(null);
@@ -226,7 +242,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
       return;
     }
     const count = await publish(state!, merchantId, menu, settled);
-    if (count) { setDraft(null); notify(`Your discount is live on ${count} ${count === 1 ? 'item' : 'items'}. Nearby customers are being told now.`); }
+    if (count) { setDraft(null); notify(`Launched successfully for ${count} ${count === 1 ? 'item' : 'items'}.`); }
   }
 
   return (
@@ -273,6 +289,14 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
               )}
 
               <MerchantTransactions merchantId={merchantId} completed={state.merchantAnalytics?.completed ?? 0} />
+              {state.mode === 'staging' && Boolean(state.pendingCheckouts) && <div className="px-6 pb-3">
+                <Button size="sm" variant="outline" onClick={() => void act('merchant/reconcile', {}, merchantId)
+                  .then(() => notify('Checkout status refreshed.')).catch((error: Error) => notify(error.message, true))}>Check pending payments</Button>
+              </div>}
+              <MerchantAnalytics key={state.merchantId} merchantId={merchantId} onEditSuggestion={(sku, discount) => {
+                setDraft({ scope: { kind: 'items', skus: [sku] }, discount, when: { kind: 'now', minutes: 60 }, radius: snap(radius), limit: 10 });
+              }} />
+              <OfferManagement offers={state.merchantOffers} merchantId={merchantId} onEdit={editOffer} />
 
               {schedules.length > 0 && (
                 <section className="border-t border-rule px-6 py-5" aria-labelledby="saved-title">
@@ -294,14 +318,6 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
 
               <BusyHours day={day} hour={hour} preview={previewHour !== null} schedules={schedules} onPick={setPreviewHour} onNow={() => setPreviewHour(null)} />
               <MenuSection menu={menu} />
-              {state.mode === 'demo' && state.demoResetVersion && (
-                <div className="border-t border-rule px-6 py-4">
-                  <button type="button" className="text-[13px] text-slate underline decoration-rule underline-offset-4 hover:text-ink"
-                    onClick={() => act('merchant/reset-demo', { resetVersion: state.demoResetVersion }, merchantId).then(() => notify('Workspace reset. Offers and orders are cleared.')).catch((e: Error) => notify(e.message, true))}>
-                    Reset workspace
-                  </button>
-                </div>
-              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -316,12 +332,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           onRadiusCommit={(m) => setRadius(snap(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
           customers={showCustomers ? customerPoints : []} customerOutside={customerOutside} shopLabel={`Your shop: ${location_?.name ?? ''}`} customerLabels={showCustomers ? customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : '')) : undefined}
-          markers={[...shopMarkers, ...pickupMarkers]} onSelect={(id) => {
-            if (id.startsWith('shop:')) {
-              const merchant = id.slice(5);
-              if (merchant !== state.merchantId) navigate(`/?view=merchant&merchant=${encodeURIComponent(merchant)}`);
-            } else focusPickup(id);
-          }} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
+          markers={pickupMarkers} onSelect={focusPickup} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
           live={groups.length > 0}
         >
           <div className="pointer-events-none absolute top-4 left-4 flex items-center gap-3 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-lift">
@@ -351,22 +362,6 @@ function walkAt([x, z]: [number, number], field: Float32Array[]) {
     }
   });
   return Math.max(1, Math.round(best));
-}
-
-/** Nearest point on a walkable street (used to place demo customers on land). */
-let streetPoints: Float32Array | null = null;
-function onStreet([x, z]: [number, number]): [number, number] {
-  if (!streetPoints) {
-    const all: number[] = [];
-    for (const s of streets) if (s.weight >= 0.2) for (let i = 0; i < s.points.length; i += 2) all.push(s.points[i], s.points[i + 1]);
-    streetPoints = Float32Array.from(all);
-  }
-  let best = 0, bestD = Infinity;
-  for (let i = 0; i < streetPoints.length; i += 2) {
-    const d = (streetPoints[i] - x) ** 2 + (streetPoints[i + 1] - z) ** 2;
-    if (d < bestD) { bestD = d; best = i; }
-  }
-  return [streetPoints[best], streetPoints[best + 1]];
 }
 
 /** Publish one server offer per item in the scope. Returns how many went live. */
@@ -505,6 +500,32 @@ function LiveCard({ group, now, merchantId, menu }: { group: Group; now: number;
   );
 }
 
+function OfferManagement({ offers, merchantId, onEdit }: {
+  offers: ServerOffer[]; merchantId: string; onEdit: (offer: ServerOffer) => void;
+}) {
+  const [deleting, setDeleting] = useState<string | null>(null);
+  if (!offers.length) return null;
+  return <section className="border-t border-rule px-6 py-5" aria-label="All launches">
+    <h2 className="text-[15px] font-semibold">All launches</h2>
+    <ul className="mt-2 divide-y divide-rule">
+      {offers.map((offer) => <li key={offer.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+        <div className="min-w-0"><p className="text-[14px] font-medium">{cleanName(offer.name)}</p>
+          <p className="text-[12px] text-slate">{offer.discount}% off · {offer.status.replace('_', ' ')}</p></div>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => onEdit(offer)}>Edit &amp; relaunch</Button>
+          <Button size="sm" variant="ghost" disabled={deleting !== null} onClick={async () => {
+            if (!window.confirm(`Delete the offer for ${cleanName(offer.name)}?`)) return;
+            setDeleting(offer.id);
+            try { await act('merchant/delete', { id: offer.id }, merchantId); notify('Offer deleted.'); }
+            catch (error) { notify((error as Error).message, true); }
+            finally { setDeleting(null); }
+          }}>{deleting === offer.id ? 'Deleting…' : 'Delete'}</Button>
+        </div>
+      </li>)}
+    </ul>
+  </section>;
+}
+
 function AccessForm({ merchantId }: { merchantId: string }) {
   const [code, setCode] = useState('');
   return (
@@ -585,12 +606,13 @@ function MenuSection({ menu }: { menu: MenuEntry[] }) {
 function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
   menu: MenuEntry[]; draft: Draft; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: (d: Draft) => void | Promise<void>; inside: (miles: number) => number;
 }) {
-  const [step, setStep] = useState(0);
+  const firstStep = draft.replacing ? 1 : 0;
+  const [step, setStep] = useState(firstStep);
   const [busy, setBusy] = useState(false);
   const presets = [10, 15, 20, 25, 30, 40];
   const [customDiscount, setCustomDiscount] = useState(!presets.includes(draft.discount));
   const [customValue, setCustomValue] = useState(String(draft.discount));
-  const discountOk = Number.isInteger(draft.discount) && draft.discount >= 1 && draft.discount <= 100
+  const discountOk = Number.isInteger(draft.discount) && draft.discount >= 0 && draft.discount <= 100
     && (!customDiscount || (customValue.trim() !== '' && Number(customValue) === draft.discount));
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const items = itemsIn(menu, draft.scope);
@@ -605,10 +627,10 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
   return (
     <div className="flex min-h-full flex-col">
       <div className="flex items-center justify-between px-6 pt-5">
-        <button type="button" disabled={busy} onClick={() => (step ? setStep(step - 1) : onCancel())} className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate hover:text-ink">
-          <ArrowLeft className="size-4" />{step ? 'Back' : 'Cancel'}
+        <button type="button" disabled={busy} onClick={() => (step > firstStep ? setStep(step - 1) : onCancel())} className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate hover:text-ink">
+          <ArrowLeft className="size-4" />{step > firstStep ? 'Back' : 'Cancel'}
         </button>
-        <span className="text-[12.5px] text-slate">Step {step + 1} of 3</span>
+        <span className="text-[12.5px] text-slate">Step {step + 1 - firstStep} of {3 - firstStep}</span>
       </div>
       <h1 className="px-6 pt-4 text-[26px] leading-tight font-bold tracking-[-0.03em]">{titles[step]}</h1>
       {step === 0 && <p className="px-6 pt-1 text-[12.5px] text-slate">Tap to choose, or double-click to choose and continue.</p>}
@@ -635,18 +657,18 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
                         const value = event.target.value;
                         setCustomValue(value);
                         const discount = Number(value);
-                        if (value.trim() !== '' && Number.isInteger(discount) && discount >= 1 && discount <= 100) set({ discount });
+                        if (value.trim() !== '' && Number.isInteger(discount) && discount >= 0 && discount <= 100) set({ discount });
                       }} />
                     <span className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[16px] text-slate" aria-hidden>%</span>
                   </div>
-                  <p id="custom-discount-help" className="text-[12.5px] text-slate">{discountOk ? 'Enter a whole percentage from 1 to 100. Item limits and minimum margins still apply.' : 'Enter a whole percentage from 1 to 100.'}</p>
+                  <p id="custom-discount-help" className="text-[12.5px] text-slate">Enter a whole percentage from 0 to 100 within the item’s discount limit.</p>
                 </div>
               )}
             </Field>
             <Field label="When?">
               <div className="grid grid-cols-2 gap-2">
                 <Tile on={when.kind === 'now'} onClick={() => set({ when: { kind: 'now', minutes: 60 } })}>Right now</Tile>
-                <Tile on={when.kind === 'schedule'} onClick={() => set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}>Every week</Tile>
+                {!draft.replacing && <Tile on={when.kind === 'schedule'} onClick={() => set({ when: { kind: 'schedule', days: [1, 2, 3, 4, 5], start: 14, end: 16 } })}>Every week</Tile>}
               </div>
               {when.kind === 'now' ? (
                 <div className="mt-2 grid grid-cols-4 gap-2">
@@ -716,7 +738,7 @@ function Wizard({ menu, draft, onChange, onCancel, onSubmit, inside }: {
         ) : (
           <Button size="lg" className="h-12 w-full text-[15px]" disabled={busy || !usable || !whenOk || !discountOk}
             onClick={async () => { setBusy(true); try { await onSubmit(draft); } catch (error) { notify(error instanceof Error ? error.message : 'Could not start the discount. Try again.', true); } finally { setBusy(false); } }}>
-            {busy ? 'Starting' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
+            {busy ? 'Starting' : draft.replacing ? 'Relaunch offer' : when.kind === 'now' ? 'Start the discount' : 'Save it'}
           </Button>
         )}
       </div>
