@@ -18,3 +18,4 @@ data/
 .DS_Store
 !web/src/data/
 /web/dist/
+graphify-out/
