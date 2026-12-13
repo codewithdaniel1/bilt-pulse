@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { ArrowLeft, Check, CreditCard, RefreshCw, Settings2, UserRound } from 'lucide-react';
+import { connect, disconnect, loadPoints, useMember } from '@/lib/member';
 import { Button } from '@/components/ui/button';
-import { money, time } from '@/lib/format';
+import { money } from '@/lib/format';
 import { notify } from '@/lib/toast';
-import { useCustomerAccounts } from '@/lib/customer-accounts';
 
-const sample = { points: 48210, cash: 12500, tier: 'Gold', cardEnding: '4242', cardBalance: 21450, creditLimit: 1000000 };
 
 export function CustomerSettings({ open, onOpenChange, onPreferences }: { open: boolean; onOpenChange: (open: boolean) => void; onPreferences: () => void }) {
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -31,46 +30,42 @@ export function CustomerSettings({ open, onOpenChange, onPreferences }: { open: 
   </Dialog.Root>;
 }
 
+/** The member's real Bilt account, through the server's Member MCP routes. */
 function ConnectedAccounts() {
-  const { accounts, setAccounts } = useCustomerAccounts();
-  const [updated, setUpdated] = useState(Date.now);
+  const member = useMember();
   return (
-      <div>
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-[16px] font-semibold">Connected accounts</h3>
-          <Button size="sm" variant="ghost" onClick={() => { setUpdated(Date.now()); notify('Account data refreshed.'); }}><RefreshCw className="size-3.5" />Refresh</Button>
-        </div>
-        <div className="mt-3 space-y-3">
-          <div className="rounded-xl border border-rule p-4">
-            <div className="flex items-center gap-3">
-              <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-mist"><UserRound className="size-5" /></span>
-              <div className="min-w-0 flex-1"><p className="text-[15px] font-semibold">Bilt member</p><p className="mt-0.5 text-[12.5px] text-slate">{accounts.member ? 'Member account · Gold status' : 'Account disconnected'}</p></div>
-              <Button size="sm" variant="outline" aria-label={accounts.member ? 'Disconnect Bilt member account' : 'Connect Bilt member account'} onClick={() => {
-                setAccounts((current) => current.member ? { member: false, card: false } : { ...current, member: true });
-              }}>{accounts.member ? 'Disconnect' : 'Connect'}</Button>
-            </div>
-            {accounts.member && <>
-              <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium"><Check className="size-3.5" />Connected</p>
-              <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-rule pt-4">
-                <AccountValue label="Bilt Cash" value={money(sample.cash)} />
-                <AccountValue label="Status" value={sample.tier} />
-              </dl>
-            </>}
-          </div>
-          <div className="rounded-xl border border-rule p-4">
-            <div className="flex items-center gap-3">
-              <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-mist"><CreditCard className="size-5" /></span>
-              <div className="min-w-0 flex-1"><p className="text-[15px] font-semibold">Bilt Card</p><p className="mt-0.5 text-[12.5px] text-slate">{accounts.card ? `Card · ending ${sample.cardEnding}` : accounts.member ? 'No card connected' : 'Connect the member account first'}</p></div>
-              <Button size="sm" variant="outline" disabled={!accounts.member} aria-label={accounts.card ? 'Disconnect Bilt Card' : 'Connect Bilt Card'} onClick={() => setAccounts((current) => ({ ...current, card: !current.card }))}>{accounts.card ? 'Disconnect' : 'Connect'}</Button>
-            </div>
-            {accounts.card && <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-rule pt-4">
-              <AccountValue label="Card balance" value={money(sample.cardBalance)} />
-              <AccountValue label="Total credit limit" value={money(sample.creditLimit)} />
-            </dl>}
-          </div>
-        </div>
-        <p className="mt-3 text-[11.5px] leading-relaxed text-slate">Sample account data · updated {time.format(updated)}. No real accounts are linked.</p>
+    <div>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-[16px] font-semibold">Bilt account</h3>
+        {member.connected && <Button size="sm" variant="ghost" onClick={() => void loadPoints()}><RefreshCw className="size-3.5" />Refresh</Button>}
       </div>
+      <div className="mt-3 rounded-xl border border-rule p-4">
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-mist"><UserRound className="size-5" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[15px] font-semibold">Bilt member</p>
+            <p className="mt-0.5 text-[12.5px] text-slate">{member.connected ? 'Connected' : member.enabled ? 'Not connected' : 'Bilt sign-in is off on this server'}</p>
+          </div>
+          {member.enabled && (
+            <Button size="sm" variant="outline" disabled={member.busy} onClick={() => void (member.connected ? disconnect() : connect())}>
+              {member.connected ? 'Disconnect' : 'Connect Bilt'}
+            </Button>
+          )}
+        </div>
+        {member.connected && (
+          <>
+            <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium"><Check className="size-3.5" />Signed in with Bilt</p>
+            <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-rule pt-4">
+              <AccountValue label="Bilt Points" value={member.points === null ? 'Loading' : member.points.toLocaleString()} />
+              <AccountValue label="Bilt Card credit limit" value={member.cardLimit === null ? 'Not available' : money(member.cardLimit)} />
+            </dl>
+          </>
+        )}
+        {!member.enabled && <p className="mt-3 text-[12.5px] text-slate">Start the server with <code className="rounded bg-mist px-1 py-0.5">BILT_MEMBER_ENABLED=1 npm start</code> to sign in.</p>}
+        {member.error && <p role="alert" className="mt-3 text-[12.5px] text-ink">{member.error}</p>}
+      </div>
+      <p className="mt-3 flex items-center gap-1.5 text-[12px] text-slate"><CreditCard className="size-3.5" />Points and card details come straight from your Bilt account.</p>
+    </div>
   );
 }
 

@@ -3,11 +3,12 @@ import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Apple, Check, ChevronDown, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Navigation, Phone, Search,
+  Apple, Check, ChevronDown, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Phone, Search,
   SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
 } from 'lucide-react';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
+import { DirectionsButton } from '@/components/DirectionsButton';
 import { Input } from '@/components/ui/input';
 import { DiscountFilter } from '@/components/ui/discount-filter';
 import { DistanceSlider } from '@/components/ui/distance-slider';
@@ -28,7 +29,7 @@ import { connect, disconnect, loadOffers, syncMember, useMember } from '@/lib/me
 import { MILE, distance, formatMiles, toScene } from '@/lib/geo';
 import { money, time } from '@/lib/format';
 import { walkingRoute, type Walk } from '@/lib/route';
-import { cancelReservation, discounted, pay, reserve, useWorkspace } from '@/lib/store';
+const discounted = (price: number, discount: number) => price - Math.round((price * discount) / 100);
 import { notify } from '@/lib/toast';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
@@ -56,10 +57,9 @@ const shopIds = Object.keys(merchantLocations);
 const serverRadius = (miles: number) => miles;
 
 export function CustomerView({ activeView = true }: { activeView?: boolean }) {
-  const workspace = useWorkspace();
-  const server = useServer(activeView ? shopIds : []);
+  const server = useServer(activeView ? shopIds : [], 8000);
   const member = useMember();
-  const now = useNow(15_000, activeView);
+  const now = useNow(30_000, activeView);
   const you = useMemo(() => toScene(biltHq.lat, biltHq.lng), []);
   const [prefs, setPrefs] = useState<Prefs | null>(loadPrefs);
   const [editingPrefs, setEditingPrefs] = useState(false);
@@ -103,11 +103,6 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     setSelected(id);
     if (window.innerWidth < 1024) setMobileMap(true);
   };
-  useEffect(() => {
-    for (const reservation of workspace.reservations) {
-      if (reservation.status === 'reserved' && reservation.expires <= now) cancelReservation(reservation.id);
-    }
-  }, [workspace.reservations, now]);
   const primary = server.get(shopIds[0]);
   const { partnerFor, partners, places, needsConnect } = usePartners(primary?.memberRevision);
   const [placeId, setPlaceId] = useState<string | null>(null);
@@ -159,7 +154,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
       });
     }
     return list;
-  }, [server.version, workspace.claimedNearby]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [server.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const level = intensity(dayType(), hourNow());
   const levelKey = Math.round(level * 20);
@@ -268,7 +263,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     return next;
   });
   const filterCount = (budget !== null ? 1 : 0) + (minDiscount ? 1 : 0) + (benefitOnly ? 1 : 0) + (sort !== 'nearest' ? 1 : 0);
-  const held = workspace.reservations.filter((r) => r.status === 'reserved');
+  const held: { id: string; offerId: string; item: string; merchant: string; price: number; expires: number }[] = [];
   const serverClaims = shopIds.map((id) => ({ id, state: server.get(id) })).filter(({ state }) => state?.claim && state.claim.status !== 'completed');
 
   return (
@@ -365,10 +360,10 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
         {tab === 'activity' ? (
           <ActivityView now={now} onBrowse={() => setTab('offers')}
             claims={serverClaims.map(({ id, state }) => <ClaimCard key={id} merchantId={id} state={state!} now={now} onCheckout={() => openOffer(`server:${id}`)} />)}
-            held={held} onOpenHeld={(offerId) => openOffer(offerId)} onRelease={cancelReservation}
+            held={held} onOpenHeld={(offerId) => openOffer(offerId)} onRelease={() => {}}
             approaches={activeView ? <CustomerApproaches routeFor={(merchantId) => approachRoutes.get(merchantId) ?? null} /> : null}
             shops={<CustomerShops shops={neighborhoodShops} selected={activeView ? shopProfile : null} onSelect={selectShop} onClose={() => setShopProfile(null)} />}
-            benefits={benefits} local={workspace.transactions} points={member.connected ? member.points : null} revision={server.version}
+            benefits={benefits} local={[]} points={member.connected ? member.points : null} revision={server.version}
             partners={partners} needsConnect={needsConnect || Boolean(primary?.memberEnabled && !primary.memberConnected)} canConnect={Boolean(primary?.memberEnabled)} onConnect={() => void connect()}
             offerAt={(name) => rows.find((r) => r.merchant.toLowerCase() === name.toLowerCase() || name.toLowerCase().includes(r.merchant.toLowerCase()))?.id ?? null}
             onOpenOffer={(id) => { setTab('offers'); openOffer(id); }} />
@@ -412,7 +407,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
           <AnimatePresence>
             {active && route && (
               <StorePanel key={active.id} row={active} walk={route} ask={ask} benefits={benefits} partner={partnerFor(active.merchant)} onClose={() => setSelected(null)}
-                pickup={pickupFor(active, server.get(active.server?.merchantId ?? '__none'), workspace.reservations)} />
+                pickup={pickupFor(active, server.get(active.server?.merchantId ?? '__none'))} />
             )}
           </AnimatePresence>
         </CityMap>}
@@ -620,7 +615,6 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
 /** Larger look at the hovered offer, beside the list over the map. Read-only; the row itself is the button. */
 /** A Bilt merchant from the MCP directory with no Pulse offer right now: what Bilt knows about it. */
 function PlacePanel({ place, onClose }: { place: Partner; onClose: () => void }) {
-  const directions = `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}&travelmode=walking`;
   const terms = termsOf(place);
   return (
     <motion.aside
@@ -644,7 +638,7 @@ function PlacePanel({ place, onClose }: { place: Partner; onClose: () => void })
       {place.description && <p className="mx-5 mt-3 text-[13px] leading-relaxed text-graphite">{place.description}</p>}
       <p className="mx-5 mt-3 rounded-lg bg-mist px-3 py-2 text-[12.5px] text-slate">No Pulse offer here right now.</p>
       <div className="flex gap-2 p-5 pt-4">
-        <Button asChild variant="outline" className="h-10 flex-1"><a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Directions</a></Button>
+        {place.lat !== null && place.lng !== null && <DirectionsButton lat={place.lat} lng={place.lng} className="h-10 flex-1" />}
         {place.website && <Button asChild variant="outline" className="h-10 flex-1"><a href={place.website.startsWith('http') ? place.website : `https://${place.website}`} target="_blank" rel="noopener noreferrer"><Globe className="size-4" />Website</a></Button>}
       </div>
     </motion.aside>
@@ -724,7 +718,7 @@ type PanelTab = 'offer' | 'info';
 type Pickup = { id: string; item: string; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'demo' | 'payment' | 'checkout' } | null;
 
 /** What the customer is on their way to collect at this place, if anything. */
-function pickupFor(row: Row, state: ServerState | null, reservations: { id: string; offerId: string; item: string; price: number; expires: number; status: string }[]): Pickup {
+function pickupFor(row: Row, state: ServerState | null): Pickup {
   if (row.server && state?.claim && state.claim.status !== 'completed') {
     const claim = state.claim;
     const offer = state.offer;
@@ -742,13 +736,11 @@ function pickupFor(row: Row, state: ServerState | null, reservations: { id: stri
       },
     };
   }
-  const held = reservations.find((r) => r.offerId === row.id && r.status === 'reserved' && r.expires > Date.now());
-  return held ? { id: held.id, item: held.item, price: held.price, expires: held.expires, phase: 'demo', confirm: async () => { pay(held.id); return true; } } : null;
+  return null;
 }
 
 function StorePanel({ row, walk, ask, benefits, partner, onClose, pickup }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[]; partner: Partner | null; onClose: () => void; pickup: Pickup }) {
   const reserved = Boolean(pickup);
-  const directions = `https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lng}&travelmode=walking`;
   const deals = row.menu.filter((m) => m.deal);
   const [tab, setTab] = useState<PanelTab>('offer');
   const [pick, setPick] = useState(deals[0]?.name ?? '');
@@ -846,9 +838,7 @@ function StorePanel({ row, walk, ask, benefits, partner, onClose, pickup }: { ro
       </div>
 
       <footer className="grid shrink-0 grid-cols-[auto_1fr] gap-2 border-t border-rule bg-paper p-3">
-        <Button asChild variant="outline" className="h-11 px-4">
-          <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation className="size-4" />Directions</a>
-        </Button>
+        <DirectionsButton lat={row.lat} lng={row.lng} className="h-11" />
         <>{pickup ? <PickupPanel row={row} pickup={pickup} onClose={onClose} /> : <Button className="h-11 text-[14px]" disabled={soldOut || reserved || !chosen || reserving}
           onClick={() => {
             if (!chosen || reservePending.current) return;
@@ -865,10 +855,8 @@ function StorePanel({ row, walk, ask, benefits, partner, onClose, pickup }: { ro
                 .finally(() => { reservePending.current = false; setReserving(false); });
               return;
             }
-            const id = reserve({ offerId: row.id, merchant: row.merchant, item: chosen.name, price: discounted(chosen.price, row.discount), original: chosen.price });
-            recordPickupOrder({ id, merchantId: row.id, merchant: row.merchant, item: chosen.name,
-              total: discounted(chosen.price, row.discount), expires: Date.now() + 20 * 60_000, mode: 'demo' });
-            notify(`${chosen.name} reserved at ${row.merchant}. Pay within 20 minutes.`);
+            // Every offer comes from a Pulse shop; there is no local reservation path.
+            notify('This offer is no longer available.', true);
           }}>
           {reserving ? 'Reserving…' : reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Reserve for ${money(chosen.sale ?? discounted(chosen.price, row.discount))}` : 'Reserve'}
         </Button>}</>

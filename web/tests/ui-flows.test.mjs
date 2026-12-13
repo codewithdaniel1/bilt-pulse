@@ -26,7 +26,6 @@ const server = await createServer({
 });
 after(() => server.close());
 const { pickupFor, PickupPanel, OfferThumbnail } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
-const store = await server.ssrLoadModule('/src/lib/store.ts');
 const member = await server.ssrLoadModule('/src/lib/member.ts');
 const expires = Date.now() + 1_200_000;
 const row = {
@@ -42,7 +41,7 @@ const state = {
 };
 
 test('pickup uses the reserved offer, not the first available menu item', () => {
-  const pickup = pickupFor(row, state, []);
+  const pickup = pickupFor(row, state);
   assert.equal(pickup.item, 'Actually reserved');
   assert.equal(pickup.price, 750);
   assert.equal(pickup.phase, 'checkout');
@@ -52,15 +51,15 @@ test('checking pending payment does not report order completion', async () => {
   const previousFetch = globalThis.fetch;
   try {
     globalThis.fetch = async () => new Response(JSON.stringify(state));
-    assert.equal(await pickupFor(row, state, []).confirm(), false);
+    assert.equal(await pickupFor(row, state).confirm(), false);
     globalThis.fetch = async () => new Response(JSON.stringify({ ...state, claim: { ...state.claim, status: 'completed' } }));
-    assert.equal(await pickupFor(row, state, []).confirm(), true);
+    assert.equal(await pickupFor(row, state).confirm(), true);
   } finally { globalThis.fetch = previousFetch; }
 });
 
 test('inline order action checks pending payment without a checkout screen', () => {
   const html = renderToStaticMarkup(createElement(PickupPanel, {
-    row, pickup: pickupFor(row, state, []), walk: { seconds: 120, metres: 150 },
+    row, pickup: pickupFor(row, state), walk: { seconds: 120, metres: 150 },
     directions: 'https://example.com', onClose() {},
   }));
   assert.match(html, /Check payment status/);
@@ -69,30 +68,6 @@ test('inline order action checks pending payment without a checkout screen', () 
 
 
   assert.doesNotMatch(html, /I’ve picked it up|with your Bilt Card/);
-});
-
-test('duplicate demo reservation does not consume another item', () => {
-  const item = { offerId: 'ui-test-offer', merchant: 'Cafe', item: 'Coffee', price: 300, original: 500 };
-  store.reserve(item);
-  store.reserve(item);
-  const saved = JSON.parse(storage.get('bilt-pulse:workspace:v2'));
-  assert.equal(saved.reservations.filter((r) => r.offerId === item.offerId).length, 1);
-  assert.equal(saved.claimedNearby[item.offerId], 1);
-});
-
-test('expired demo hold cannot be paid and releases its inventory', () => {
-  const saved = JSON.parse(storage.get('bilt-pulse:workspace:v2'));
-  const held = saved.reservations.find((r) => r.offerId === 'ui-test-offer');
-  const originalNow = Date.now;
-  const count = saved.transactions.length;
-  try {
-    Date.now = () => held.expires + 1;
-    assert.throws(() => store.pay(held.id), /reservation expired/);
-    assert.equal(pickupFor({ id: held.offerId }, null, [held]), null);
-  } finally { Date.now = originalNow; }
-  const afterExpiry = JSON.parse(storage.get('bilt-pulse:workspace:v2'));
-  assert.equal(afterExpiry.transactions.length, count);
-  assert.equal(afterExpiry.claimedNearby[held.offerId], 0);
 });
 
 test('a real merchant without a bundled photo still has a labeled thumbnail', () => {
@@ -143,7 +118,7 @@ test('failed disconnect keeps the account connected and displays an error', asyn
 
 test('inline order confirmation completes without collecting card details', async () => {
   const previewState = { ...state, mode: 'demo', claim: { ...state.claim, status: 'held' } };
-  const pickup = pickupFor(row, previewState, []);
+  const pickup = pickupFor(row, previewState);
   const html = renderToStaticMarkup(createElement(PickupPanel, {
     row, pickup, walk: { seconds: 120, metres: 150 }, directions: 'https://example.com', onClose() {},
   }));

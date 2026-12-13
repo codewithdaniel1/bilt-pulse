@@ -1,6 +1,6 @@
 // Bilt partner rewards for places, from the server's Member MCP merchant directory
 // (`diningRewards`). Bonus points come with any card linked to Bilt, not only the Bilt Card.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export type Bonus = { text: string | null; description: string | null; disclaimer: string | null; earnedWith: string | null; multiplier: number | null };
 export type Partner = {
@@ -57,11 +57,15 @@ export function usePartners(memberRevision: number | null | undefined) {
       .catch(() => {});
     return () => controller.abort();
   }, [memberRevision]);
+  const places = useMemo(() => [...partners.values()].filter((p) => p.lat !== null && p.lng !== null), [partners]);
+  const diningPartners = useMemo(() => [...partners.values()].filter((p) => p.diningPartner)
+    .sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0) || (a.distanceMeters ?? 9e9) - (b.distanceMeters ?? 9e9)), [partners]);
+  const partnerFor = useCallback((name: string) => partners.get(norm(name)) ?? null, [partners]);
   return {
     /** Every Bilt merchant from the directory that has a location. */
-    places: [...partners.values()].filter((p) => p.lat !== null && p.lng !== null),
-    partnerFor: (name: string) => partners.get(norm(name)) ?? null,
-    partners: [...partners.values()].filter((p) => p.diningPartner).sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0) || (a.distanceMeters ?? 9e9) - (b.distanceMeters ?? 9e9)),
+    places,
+    partnerFor,
+    partners: diningPartners,
     needsConnect,
   };
 }

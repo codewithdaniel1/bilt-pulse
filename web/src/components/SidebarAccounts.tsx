@@ -2,16 +2,15 @@ import { useEffect } from 'react';
 import { DropdownMenu } from 'radix-ui';
 import { Check, ChevronUp, LogIn, LogOut, Settings2, Store, UserRound } from 'lucide-react';
 import { connect, disconnect, syncMember, useMember } from '@/lib/member';
+import { notify } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
-import { useCustomerAccounts } from '@/lib/customer-accounts';
 
 export function SidebarAccounts({ view, enabled, connected, onSettings }: {
   view: 'customer' | 'merchant'; enabled: boolean; connected: boolean; onSettings?: () => void;
 }) {
   const member = useMember();
-  const { accounts, setAccounts } = useCustomerAccounts();
   useEffect(() => { syncMember(enabled, connected); }, [enabled, connected]);
-  const signedIn = enabled ? member.connected : accounts.member;
+  const signedIn = member.connected;
   const itemClass = 'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-[13px] text-ink outline-none data-[highlighted]:bg-mist data-[disabled]:opacity-50';
   return <footer className="z-20 mt-auto shrink-0 border-t border-rule bg-paper p-3">
     <div className="flex items-stretch gap-2">
@@ -33,7 +32,7 @@ export function SidebarAccounts({ view, enabled, connected, onSettings }: {
           <DropdownMenu.Separator className="my-1 h-px bg-rule" />
           <DropdownMenu.Item disabled={member.busy} className={itemClass} onSelect={() => {
             if (enabled) void (signedIn ? disconnect() : connect());
-            else setAccounts(signedIn ? { member: false, card: false } : { member: true, card: false });
+            else notify('Bilt sign-in is off on this server. Start it with BILT_MEMBER_ENABLED=1 npm start.', true);
           }}>{signedIn ? <LogOut className="size-4" /> : <LogIn className="size-4" />}{signedIn ? 'Log out' : 'Sign in'}</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
