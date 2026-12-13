@@ -21,12 +21,6 @@ export function Reach({ items, historyDays, period }: { items: ReachItem[]; hist
         <h2 id="reach-title" className="text-[13.5px] font-semibold tracking-[-0.01em]">How far customers walk, and what they'll pay</h2>
         <p className="text-[12px] text-slate">{period}. Walking time is valued at ${(TIME_VALUE_PER_MIN * 60 / 100).toFixed(0)} an hour, so every minute is part of the price.</p>
       </div>
-      <label className="flex items-center gap-2 text-[12.5px] text-slate">Item
-        <select value={selected.item.sku} onChange={(e) => setSku(e.target.value)}
-          className="h-8 max-w-[14rem] truncate rounded-md border border-rule bg-paper px-2 text-[13px] text-ink">
-          {rows.map((r) => <option key={r.item.sku} value={r.item.sku}>{r.item.name}</option>)}
-        </select>
-      </label>
     </header>
 
     <div className="grid grid-cols-1 gap-0 lg:grid-cols-2 [&>*]:min-w-0">

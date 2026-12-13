@@ -33,6 +33,9 @@
   --color-brass-deep: #694b16;
   --color-brass-soft: #f3dfab;
   --color-brass-wash: #fff7e4;
+  /* Gain and loss: money in vs money out, used only where the sign is the point. */
+  --color-gain: #2e7d4f;
+  --color-loss: #c0392b;
 
   /* shadcn semantic aliases, mapped onto the same scale */
   --color-background: #ffffff;

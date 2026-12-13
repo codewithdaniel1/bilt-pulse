@@ -93,7 +93,7 @@ function Delta({ value, unit = '%', digits = 1 }: { value: number | null | undef
   if (value === null || value === undefined || !Number.isFinite(value)) return <span className="text-slate">—</span>;
   const up = value >= 0;
   const Icon = up ? ArrowUpRight : ArrowDownRight;
-  return <span className={cn('inline-flex items-center gap-0.5 font-medium tnum', up ? 'text-ink' : 'text-slate')}>
+  return <span className={cn('inline-flex items-center gap-0.5 font-medium tnum', up ? 'text-gain' : 'text-loss')}>
     <Icon className="size-3.5" aria-hidden />{up ? '+' : '−'}{Math.abs(value).toFixed(digits)}{unit}
   </span>;
 }
@@ -440,7 +440,7 @@ function Drivers({ current, compare }: { current: Period; compare: Comparison })
             const top = lead && w.weekday === lead.weekday;
             return <div key={w.weekday} className="relative">
               <motion.span className={cn('absolute inset-x-[18%] rounded-[3px]', w.change >= 0 ? 'bottom-1/2 rounded-b-none' : 'top-1/2 rounded-t-none',
-                top ? 'bg-brass' : w.change >= 0 ? 'bg-graphite/60' : 'bg-fog/80')}
+                w.change >= 0 ? (top ? 'bg-gain' : 'bg-gain/55') : (top ? 'bg-loss' : 'bg-loss/45'))}
                 initial={{ height: 0 }} animate={{ height: `${h}%` }} transition={{ duration: 0.5, delay: i * 0.04, ease }} />
               <span className={cn('absolute inset-x-0 text-center text-[10px] text-slate tnum', w.change >= 0 ? 'top-[calc(50%+4px)]' : 'bottom-[calc(50%+4px)]')}>
                 {Math.abs(w.change) >= 100 ? `${w.change >= 0 ? '+' : '−'}${dollars(Math.abs(w.change)).replace('$', '$')}` : ''}
@@ -519,7 +519,7 @@ function Trend({ current, compare, closedDays }: { current: Period; compare: Com
       </p>
     </div>
     <div className="relative px-2 pt-2 pb-3 sm:px-3">
-      <span aria-hidden className="pointer-events-none absolute top-2 left-3 text-[10.5px] text-fog tnum sm:left-4">{format(high)}</span>
+      <span aria-hidden className="pointer-events-none block pb-2 pl-1 text-[10.5px] text-slate tnum sm:pl-1">{format(high)}</span>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-[190px] w-full touch-none"
         role="img" aria-label={`Daily ${metric === 'netProfit' ? 'net profit' : metric}, ${spanLabel(current)}, against ${compare.label}`}
         onPointerMove={scrub} onPointerDown={scrub} onPointerLeave={() => setIndex(null)}>
@@ -580,14 +580,14 @@ function DemandHeatmap({ heatmap, windows, period }: { heatmap: number[][]; wind
             const slow = windowAt(day, hour);
             const active = hovered?.day === day && hovered.hour === hour;
             return <span key={hour} onPointerEnter={() => setHovered({ day, hour })}
-              className={cn('h-7 rounded-[4px] transition-shadow duration-150', slow && 'outline-1 -outline-offset-1 outline-dashed outline-ink/45',
+              className={cn('h-7 rounded-[4px] transition-shadow duration-150', slow && 'outline-[1.5px] -outline-offset-1 outline-dashed outline-brass-deep',
                 active && 'ring-2 ring-ink ring-offset-1 ring-offset-paper')}
-              style={{ backgroundColor: orders ? `rgb(0 0 0 / ${(0.05 + 0.85 * orders / (max || 1)).toFixed(3)})` : 'var(--color-mist)' }} />;
+              style={{ backgroundColor: orders ? `rgb(29 78 156 / ${(0.06 + 0.88 * orders / (max || 1)).toFixed(3)})` : 'var(--color-mist)' }} />;
           })}
         </div>)}
       </div>
       <div className="mt-3 flex items-center justify-end gap-2 text-[11px] text-slate" aria-hidden>
-        <span>Fewer</span><span className="h-2 w-28 rounded-full bg-gradient-to-r from-black/5 to-black/90" /><span>More</span>
+        <span>Fewer</span><span className="h-2 w-28 rounded-full bg-gradient-to-r from-[rgb(29_78_156/0.06)] to-[rgb(29_78_156/0.94)]" /><span>More</span>
       </div>
     </div>
     <div className="sr-only">
@@ -642,8 +642,8 @@ function MenuItems({ items, period, busy, onFind, onImport, note }: {
           label={(tile) => typeof tile.trend === 'number' ? signed(tile.trend) : ''} />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 pb-3 text-[11.5px] text-slate sm:px-5" aria-hidden>
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-ink" />More units this week than last</span>
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-mist ring-1 ring-ink" />Fewer units</span>
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-gain" />More units this week than last</span>
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-[#f6dcd8] ring-1 ring-loss" />Fewer units</span>
       </div>
       <ol className="sr-only">{blockItems.map((item) => <li key={item.sku}>{item.name}: {format(item[sort])}{typeof item.trendPct === 'number' ? `, units ${signed(item.trendPct)} this week` : ''}</li>)}</ol>
     </div> : top.length ? <div className="overflow-x-auto">
@@ -707,6 +707,7 @@ function ProfitBreakdown({ current, totals }: { current: Period; totals: Analyti
     { label: 'Net profit', from: Math.min(0, t.netProfit), to: Math.max(0, t.netProfit), kind: 'total' as const },
   ];
   const floor = Math.min(0, t.netProfit);
+  const tone = (step: (typeof steps)[number]) => (step.kind === 'cost' || (step.label === 'Net profit' && t.netProfit < 0) ? 'loss' : 'gain');
   const span = t.revenue - floor || 1;
   const pos = (v: number) => ((v - floor) / span) * 100;
   const excluded = [totals.taxCollected ? `${dollars(totals.taxCollected)} sales tax` : null, totals.tips ? `${dollars(totals.tips)} tips` : null].filter(Boolean);
@@ -715,7 +716,7 @@ function ProfitBreakdown({ current, totals }: { current: Period; totals: Analyti
       <div role="img" aria-label={`Revenue ${dollars(t.revenue)}, goods and fees ${dollars(t.revenue - t.profit)}, labor ${dollars(t.labor)}, overhead ${dollars(t.overhead)}, net profit ${dollars(t.netProfit)}.`}
         className="relative flex h-36 items-stretch gap-2 border-b border-rule">
         {steps.map((step, i) => <div key={step.label} className="relative flex-1">
-          <motion.span className={cn('absolute inset-x-0 rounded-[3px]', step.kind === 'total' ? 'bg-ink' : 'bg-fog/70')}
+          <motion.span className={cn('absolute inset-x-0 rounded-[3px]', tone(step) === 'loss' ? 'bg-loss/85' : 'bg-gain')}
             style={{ bottom: `${pos(step.from)}%` }} initial={{ height: 0 }} animate={{ height: `${pos(step.to) - pos(step.from)}%` }}
             transition={{ duration: 0.6, delay: i * 0.05, ease }} />
           {i < steps.length - 1 && <span aria-hidden className="absolute -right-2 left-full border-t border-dashed border-ink/30" style={{ bottom: `${pos(step.kind === 'cost' ? step.from : step.to)}%` }} />}
@@ -723,7 +724,7 @@ function ProfitBreakdown({ current, totals }: { current: Period; totals: Analyti
       </div>
       <ul className="mt-2 flex gap-2" aria-hidden>
         {steps.map((step) => <li key={step.label} className="min-w-0 flex-1">
-          <span className="block text-[11px] font-semibold text-ink tnum sm:text-[12.5px]">{step.kind === 'cost' ? `−${dollars(step.to - step.from)}` : dollars(step.label === 'Net profit' ? t.netProfit : step.to)}</span>
+          <span className={cn('block text-[11px] font-semibold tnum sm:text-[12.5px]', tone(step) === 'loss' ? 'text-loss' : step.label === 'Net profit' ? 'text-gain' : 'text-ink')}>{step.kind === 'cost' ? `−${dollars(step.to - step.from)}` : dollars(step.label === 'Net profit' ? t.netProfit : step.to)}</span>
           <span className="block text-[11px] leading-tight text-slate">{step.label}</span>
         </li>)}
       </ul>
@@ -732,13 +733,13 @@ function ProfitBreakdown({ current, totals }: { current: Period; totals: Analyti
   </Section>;
 }
 
-const channelShades: Record<string, string> = { in_store: '#000000', pickup: '#a07833', delivery: '#bdbdbd' };
+const channelShades: Record<string, string> = { in_store: '#3566a8', pickup: '#a07833', delivery: '#2f9488' };
 const channelPercent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
 function SalesChannels({ channels, period }: { channels: Channel[]; period?: string }) {
   const total = channels.reduce((s, c) => s + c.orders, 0);
   const slices = channels.filter((c) => c.orders > 0).map((c, i) => ({
-    ...c, label: c.channel.replaceAll('_', ' '), color: channelShades[c.channel] ?? ['#000', '#686868', '#bdbdbd', '#e3e3e3'][i % 4],
+    ...c, label: c.channel.replaceAll('_', ' '), color: channelShades[c.channel] ?? ['#3566a8', '#a07833', '#2f9488', '#8a6bb0'][i % 4],
     share: channelPercent.format(c.orders / total), width: (c.orders / total) * 100,
     kept: typeof c.profit === 'number' && c.revenue > 0 ? Math.round((c.profit / c.revenue) * 100) : null,
   }));

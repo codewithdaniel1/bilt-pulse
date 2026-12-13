@@ -87,8 +87,8 @@ function Project({ laid, max, onPlaced }: { laid: (Tile & Rect)[]; max: number; 
 // One geometry, scaled per block. Face order: +x, -x, +y (top), -y, +z, -z.
 const unit = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
 const palette = {
-  up: { top: '#000000', top2: '#2a2a2a', side: '#3b3b3b', front: '#272727', edge: '#5c5c5c', text: '#ffffff', muted: 'rgba(255,255,255,0.72)' },
-  down: { top: '#efefef', top2: '#ffffff', side: '#cfcfcf', front: '#dedede', edge: '#000000', text: '#000000', muted: 'rgba(0,0,0,0.6)' },
+  up: { top: '#2e7d4f', top2: '#3a8f5c', side: '#256843', front: '#1f5a3a', edge: '#5aa77a', text: '#ffffff', muted: 'rgba(255,255,255,0.8)' },
+  down: { top: '#f6dcd8', top2: '#fbeae7', side: '#e6bcb5', front: '#efcbc5', edge: '#c0392b', text: '#7a1f16', muted: 'rgba(122,31,22,0.75)' },
   other: { top: '#f7f7f7', top2: '#ffffff', side: '#dadada', front: '#e8e8e8', edge: '#9a9a9a', text: '#686868', muted: '#686868' },
 };
 
