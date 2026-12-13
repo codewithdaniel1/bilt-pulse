@@ -8,7 +8,7 @@ export type Partner = {
   /** Restaurant bonus rate when Bilt gives one clear, single rate (e.g. 3 for 3x). */
   multiplier: number | null; bonuses: Bonus[];
 };
-export type DirectoryMerchant = Partner & { id: string; lat: number; lng: number; logo: string | null };
+export type DirectoryMerchant = Partner & { id: string; lat: number; lng: number; source: 'bilt_mcp' | 'public' };
 type Directory = { biltStatus?: string; merchants?: Record<string, unknown>[] };
 
 const norm = (name: string) => name.toLowerCase().normalize('NFKD').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -25,9 +25,9 @@ function rewardsOf(m: Record<string, unknown>) {
   return { multiplier: Number.isFinite(rate) && rate > 0 ? rate : null, bonuses };
 }
 
-export function usePartners(memberRevision: string | number | null | undefined, region: 'bilt-hq-local' | 'bilt-hq') {
+export function usePartners(enabled: boolean, memberRevision: string | number | null | undefined, region: 'bilt-hq-local' | 'bilt-hq') {
   const [result, setResult] = useState<{ key: string; merchants: DirectoryMerchant[]; status: string }>();
-  const key = memberRevision == null ? null : `${memberRevision}:${region}`;
+  const key = enabled ? `${memberRevision ?? 'guest'}:${region}` : null;
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
@@ -41,12 +41,12 @@ export function usePartners(memberRevision: string | number | null | undefined, 
         const merchants: DirectoryMerchant[] = [];
         for (const m of data.merchants ?? []) {
           const loc = m.location as { lat?: unknown; lng?: unknown } | null;
-          if (m.source !== 'bilt_mcp' || typeof m.id !== 'string' || typeof m.name !== 'string'
+          if ((m.source !== 'bilt_mcp' && m.source !== 'public') || typeof m.id !== 'string' || typeof m.name !== 'string'
             || typeof loc?.lat !== 'number' || typeof loc?.lng !== 'number') continue;
-          const rewards = rewardsOf(m);
+          const rewards = m.source === 'bilt_mcp' ? rewardsOf(m) : { multiplier: null, bonuses: [] };
           merchants.push({
-            id: m.id, lat: loc.lat, lng: loc.lng, logo: str(m.logo),
-            name: m.name, diningPartner: m.diningPartner === true || rewards.bonuses.length > 0, ...rewards,
+            id: m.id, lat: loc.lat, lng: loc.lng, source: m.source,
+            name: m.name, diningPartner: m.source === 'bilt_mcp' && (m.diningPartner === true || rewards.bonuses.length > 0), ...rewards,
             distanceMeters: typeof m.distanceMeters === 'number' ? m.distanceMeters : null, address: str(m.address),
           });
         }
@@ -59,14 +59,15 @@ export function usePartners(memberRevision: string | number | null | undefined, 
   }, [key, region]);
   const current = result?.key === key ? result : undefined;
   const merchants = current?.merchants ?? [];
+  const partners = merchants.filter((p) => p.diningPartner);
   return {
-    partnerFor: (name: string, id?: string, address?: string) => merchants.find((merchant) => merchant.id === id)
-      ?? merchants.find((merchant) => norm(merchant.name) === norm(name)
+    partnerFor: (name: string, id?: string, address?: string) => partners.find((merchant) => merchant.id === id)
+      ?? partners.find((merchant) => norm(merchant.name) === norm(name)
         && (!address || norm(merchant.address ?? '').split(' new york')[0] === norm(address).split(' new york')[0])) ?? null,
-    partners: merchants.filter((p) => p.diningPartner).sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0) || (a.distanceMeters ?? 9e9) - (b.distanceMeters ?? 9e9)),
+    partners: partners.sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0) || (a.distanceMeters ?? 9e9) - (b.distanceMeters ?? 9e9)),
     merchants,
     status: current?.status ?? (key ? 'loading' : 'connect_bilt'),
-    needsConnect: !key || current?.status === 'connect_bilt',
+    needsConnect: memberRevision == null || current?.status === 'connect_bilt',
   };
 }
 

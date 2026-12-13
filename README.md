@@ -25,7 +25,7 @@ The merchant dashboard maps the café and includes a link to its listing. Offer 
 
 **Offer analytics** summarizes live offers, active reservations, completed checkouts, and order subtotals across the workspace. Top items are ranked by completed checkouts. Demo sales are simulated, and staging totals are limited to verified test checkouts.
 
-After checkout, **Activity** shows recent Pulse orders for that browser session. Receipts include the item, merchant, amount and completion time. Demo receipts also show the test cardholder name and masked card.
+After checkout, the customer’s **Transactions** tab shows recent Pulse orders for that browser session. Receipts include the item, merchant, amount and completion time. Demo receipts also show the test cardholder name and masked card.
 
 Use **Start another discount** while an offer is live. **All launches** lists the shop’s offers and lets the merchant edit, relaunch, or delete individual offers. Use **End now** to stop a running discount. The customer’s offer panel lists all active launches for that shop and marks offers outside the customer’s discovery radius. Customers can reserve eligible nearby offers and hold one reservation at a time per merchant workspace. Offers for the same item share inventory. Existing reservations keep their original terms, and completed orders remain in Transactions.
 
