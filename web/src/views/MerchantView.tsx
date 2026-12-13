@@ -687,7 +687,7 @@ function MenuSection({ menu, researched = [] }: { menu: MenuEntry[]; researched?
   const shownPhotos = new Set<string>();
   let prevPhoto: string | null = null;
   return (
-    <details className="group border-t border-rule px-6 py-4">
+    <details open className="group border-t border-rule px-6 py-4">
       <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold text-ink">
         <span>Your menu <span className="font-normal text-slate">· {menu.length} items</span></span>
         <ChevronDown className="size-4 text-slate transition-transform group-open:rotate-180" />

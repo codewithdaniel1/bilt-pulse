@@ -574,7 +574,7 @@ function Markers({ markers, onSelect, layer, routePanel, overview }: { markers: 
           onPointerEnter={(event) => { if (event.pointerType !== 'touch') setHovered(marker.id); }} onPointerLeave={clearHover}
           onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setHovered(marker.id); }} onBlur={clearHover}
           className="group pointer-events-auto relative grid size-7 cursor-pointer place-items-center rounded-full focus-visible:outline-ink">
-          {compact && <span aria-hidden data-map-dot className="size-1.5 rounded-full bg-slate ring-1 ring-paper" />}
+          {compact && <span aria-hidden data-map-dot className={`rounded-full ring-2 ring-paper shadow-[0_1px_3px_rgb(0_0_0/0.35)] ${overview ? 'size-3 bg-ink' : 'size-2 bg-graphite'}`} />}
           <span aria-hidden className={`${compact ? 'hidden group-focus-visible:flex' : 'flex'} ${marker.fresh && !emphasized ? 'motion-safe:animate-[marker-pop_520ms_ease-out] ' : ''}absolute bottom-[calc(50%+11px)] left-1/2 w-max max-w-[225px] -translate-x-1/2 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] leading-none font-semibold shadow-lift tnum ${emphasized ? `bg-paper text-ink ring-2 ring-ink outline-1 outline-offset-2 outline-paper ${routePanel && focused ? 'lg:max-xl:max-w-[132px] xl:max-2xl:max-w-[180px]' : ''}` : marker.muted ? 'bg-paper text-graphite ring-1 ring-rule' : 'bg-ink text-paper ring-1 ring-rule'}`}>
             {!compact && <span className={`pointer-events-none absolute top-full left-1/2 h-2.5 w-px -translate-x-1/2 ${emphasized || !marker.muted ? 'bg-ink' : 'bg-fog'}`} /> }
             {marker.logo && <span className="size-4 shrink-0 rounded-[3px] bg-paper bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${marker.logo})` }} />}
@@ -970,7 +970,7 @@ export function CityMap({
           <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />
           {customers && customers.length > 0 && <Customers points={customers} outside={customerOutside} />}
           {people && <People level={level} center={ringCenter} radius={radius} onCount={people.onCount} />}
-          {radiusVisible && <RadiusRing
+          {<RadiusRing
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
             angle={handleAngle} onLabelVisibility={setRadiusLabelVisible} />}
