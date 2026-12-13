@@ -5,11 +5,6 @@ import { dismiss, useToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { MerchantView } from '@/views/MerchantView';
 import { CustomerView } from '@/views/CustomerView';
-import { useState } from 'react';
-import { act, refresh, useServer } from '@/lib/api';
-import { clearOrderHistory } from '@/lib/store';
-import { notify } from '@/lib/toast';
-import { Button } from '@/components/ui/button';
 
 const nav = [
   { id: 'merchant', label: 'My shop', href: '/?view=merchant' },
@@ -30,25 +25,6 @@ export function App() {
   const params = new URLSearchParams(search);
   const view = params.get('view') === 'customer' ? 'customer' : 'merchant';
   const toast = useToast();
-  const state = useServer(['']).get();
-  const [resetting, setResetting] = useState(false);
-  const resetDemo = async () => {
-    if (!state?.demoResetVersion || !window.confirm('Reset demo offers, orders, and schedules across all shops?')) return;
-    setResetting(true);
-    try {
-      await act('merchant/reset-demo', { resetVersion: state.demoResetVersion });
-      clearOrderHistory();
-      for (const { id } of state.merchants) localStorage.removeItem(`bilt-pulse:schedules:${id}`);
-      localStorage.removeItem('bilt-pulse:schedules:');
-      window.dispatchEvent(new Event('pulse-demo-reset'));
-      await Promise.all(state.merchants.map(({ id }) => refresh(id)));
-      notify('Demo reset.');
-    } catch (error) {
-      notify((error as Error).message, true);
-    } finally {
-      setResetting(false);
-    }
-  };
   return (
     <MotionConfig reducedMotion="user">
     <div onClickCapture={handleAppNavigation} className={cn("flex min-h-dvh flex-col lg:h-dvh", view === "customer" && "h-dvh overflow-hidden")}>
@@ -70,8 +46,6 @@ export function App() {
             </a>
           ))}
         </nav>
-        {state?.mode === 'demo' && <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={resetting}
-          onClick={() => void resetDemo()}>{resetting ? 'Resetting…' : 'Reset demo'}</Button>}
       </header>
       <main className={cn("min-h-0 min-w-0 flex-1 lg:overflow-hidden", view === "customer" && "overflow-hidden")}>
         <motion.div hidden={view !== 'merchant'} initial={false} animate={{ opacity: view === 'merchant' ? 1 : 0, x: view === 'merchant' ? 0 : 12 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }} className="h-full">
