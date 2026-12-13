@@ -19,13 +19,13 @@ const server = await createServer({
   plugins: [{
     name: 'expose-ui-flow-checks', enforce: 'pre',
     transform(code, id) {
-      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail };`;
+      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail, reserveServerOffer };`;
       if (id.endsWith('/src/lib/member.ts')) return `${code}\nexport const getMemberSnapshot = () => state;`;
     },
   }],
 });
 after(() => server.close());
-const { pickupFor, PickupPanel, OfferThumbnail } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+const { pickupFor, PickupPanel, OfferThumbnail, reserveServerOffer } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
 const store = await server.ssrLoadModule('/src/lib/store.ts');
 const member = await server.ssrLoadModule('/src/lib/member.ts');
 const expires = Date.now() + 1_200_000;
@@ -162,6 +162,23 @@ test('inline order confirmation completes without collecting card details', asyn
     };
     assert.equal(await pickup.confirm(), true);
     assert.deepEqual(posted, [{ url: '/api/claims/demo-complete?merchant=cafe', body: { id: 'claim-1' } }]);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test('a repeat purchase sends the completed claim for the selected offer', async () => {
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  try {
+    globalThis.fetch = async (url, options) => {
+      requests.push([url, options?.body && JSON.parse(options.body)]);
+      const claim = options?.method === 'POST' ? { id: 'next', status: 'held' } : { id: 'previous', status: 'completed' };
+      return new Response(JSON.stringify({ ...state, mode: 'demo', claim }));
+    };
+    assert.equal((await reserveServerOffer('second', 'cafe')).claim.id, 'next');
+    assert.deepEqual(requests, [
+      ['/api/state?merchant=cafe&offer=second', undefined],
+      ['/api/claims?merchant=cafe', { id: 'second', afterClaimId: 'previous' }],
+    ]);
   } finally { globalThis.fetch = previousFetch; }
 });
 
