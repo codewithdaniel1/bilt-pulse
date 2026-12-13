@@ -4,8 +4,10 @@ import { hasFreshLocation, isOwnPickup, pickupStatus, previewApproach, stopAppro
 import { useNow } from '@/lib/useNow';
 import { money } from '@/lib/format';
 import { notify } from '@/lib/toast';
+import { approachAt } from '@/lib/approach';
+import type { Trip } from '@/lib/transit';
 
-export function CustomerApproaches({ routeFor }: { routeFor: (merchantId: string) => [number, number][] | null }) {
+export function CustomerApproaches({ routeFor }: { routeFor: (merchantId: string) => Trip | null }) {
   const orders = usePickupOrders();
   const now = useNow(15_000, orders.some((order) => isOwnPickup(order) && order.status === 'reserved'));
   const active = orders.filter((order) => isOwnPickup(order) && ['reserved', 'paid'].includes(pickupStatus(order, now)));
@@ -32,21 +34,22 @@ export function CustomerApproaches({ routeFor }: { routeFor: (merchantId: string
   );
 }
 
-export function ApproachSharing({ orderId, route }: { orderId: string; route: [number, number][] | null }) {
+export function ApproachSharing({ orderId, route }: { orderId: string; route: Trip | null }) {
   const order = usePickupOrders().find((item) => item.id === orderId);
-  const now = useNow(5000, Boolean(order?.location));
+  const now = useNow(1000, Boolean(order?.location || order?.journey));
   if (!order) return null;
-  const sharing = Boolean(order.location);
+  const sharing = Boolean(order.location || order.journey);
+  const progress = order.journey ? approachAt(order.journey, now) : null;
   return (
     <div className="mt-3 space-y-2">
-      {sharing && <p role="status" className="flex items-center gap-1.5 text-[12px] text-ink"><MapPin className="size-3.5" />{hasFreshLocation(order, now) ? 'Approach is showing on the merchant map' : 'Waiting for a route update'}</p>}
+      {sharing && <p role="status" className="flex items-center gap-1.5 text-[12px] text-ink"><MapPin className="size-3.5" />{progress?.arrived ? 'You have arrived at the shop' : hasFreshLocation(order, now) ? `Approach is showing on the merchant map${progress ? ` · ${Math.ceil(progress.secondsRemaining / 60)} min away` : ''}` : 'Waiting for a route update'}</p>}
       <div className="flex flex-wrap gap-2">
         {sharing ? (
           <Button size="sm" variant="outline" onClick={() => stopApproach(orderId)}><Square className="size-3.5" />Stop tracking</Button>
         ) : (
           <>
             {route && <Button size="sm" variant="ghost" onClick={() => {
-              try { previewApproach(orderId, route); } catch (error) { notify(error instanceof Error ? error.message : 'Could not preview the approach.', true); }
+              try { previewApproach(orderId, route.points, route.seconds, route.times); } catch (error) { notify(error instanceof Error ? error.message : 'Could not start the approach.', true); }
             }}><Navigation className="size-3.5" />Start approach</Button>}
           </>
         )}

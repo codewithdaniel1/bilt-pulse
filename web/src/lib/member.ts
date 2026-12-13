@@ -40,6 +40,7 @@ export function syncMember(enabled: boolean, connected: boolean, nextRevision?: 
 }
 
 export async function loadPoints() {
+  if (state.loadingPoints) return;
   const current = connection;
   set({ loadingPoints: true, pointsError: null });
   try {
@@ -69,10 +70,10 @@ export async function loadOffers() {
   }
 }
 
-export async function connect(merchant?: string) {
+export async function connect(merchant?: string, returnTo?: 'merchant-analytics') {
   set({ busy: true, error: null });
   try {
-    const { redirect } = await request<{ redirect?: string }>('member/connect', {}, merchant);
+    const { redirect } = await request<{ redirect?: string }>('member/connect', returnTo ? { returnTo } : {}, merchant);
     if (redirect) location.assign(redirect);
   } catch (error) {
     set({ error: (error as Error).message });

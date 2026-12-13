@@ -19,8 +19,9 @@ const server = await createServer({
   plugins: [{
     name: 'expose-ui-flow-checks', enforce: 'pre',
     transform(code, id) {
-      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail, ActivityView };`;
+      if (id.endsWith('/src/views/CustomerView.tsx')) return `${code}\nexport { pickupFor, PickupPanel, OfferThumbnail, ActivityView, StorePanel };`;
       if (id.endsWith('/src/views/MerchantView.tsx')) return `${code}\nexport { MenuSection };`;
+      if (id.endsWith('/src/components/MerchantAnalytics.tsx')) return `${code}\nexport { SalesChannels };`;
       if (id.endsWith('/src/lib/api.ts')) return `${code}\nexport const getCachedState = getState;`;
       if (id.endsWith('/src/lib/member.ts')) return `${code}\nexport const getMemberSnapshot = () => state;`;
     },
@@ -80,6 +81,117 @@ test('a merchant without its own photo receives a labeled food photograph', () =
   assert.match(html, /cat-espresso/);
 });
 
+test('neighborhood restaurant menus offer ordering instead of a menu-search action', async () => {
+  const { StorePanel } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+  const html = renderToStaticMarkup(createElement(StorePanel, {
+    row: { id: 'demo:order-cafe', merchant: 'Neighborhood Cafe', headline: 'Chicken Tacos', category: 'Lunch',
+      address: '1 Main St', lat: 40.74, lng: -74, position: [0, 0], discount: 20, fromPrice: 1280,
+      available: 10, quantity: 10, expires: Date.now() + 600000, rating: 0, simulated: true,
+      menu: [{ name: 'Chicken Tacos', price: 1600, sale: 1280, deal: true }] },
+    walk: { points: [[0, 0], [100, 0]], times: [0, 100], metres: 100, seconds: 100, crowdSeconds: 0, busiest: null, kind: 'walk',
+      legs: [{ kind: 'walk', points: [[0, 0], [100, 0]], metres: 100, seconds: 100 }] },
+    travelMode: 'best', onTravelMode() {},
+    ask: { maxPrice: null, maxWalk: null, categories: [], text: '' }, benefits: [], partner: null, pickup: null, onClose() {},
+  }));
+  assert.match(html, /Order for \$12\.80/);
+  assert.doesNotMatch(html, /Find menu|View menu/);
+  assert.match(html, /role="radiogroup"[^>]*>.*Fastest.*Walk.*Subway.*Bike/);
+});
+
+test('a shop reached by subway shows the line, stops and travel-mode choice', async () => {
+  const { StorePanel } = await server.ssrLoadModule('/src/views/CustomerView.tsx');
+  const { travelRoute } = await server.ssrLoadModule('/src/lib/transit.ts');
+  const { toScene } = await server.ssrLoadModule('/src/lib/geo.ts');
+  const position = toScene(40.7172, -73.9566);
+  const walk = travelRoute(toScene(40.7357905, -74.0075879), position, 0.5, 'subway');
+  const html = renderToStaticMarkup(createElement(StorePanel, {
+    row: { id: 'demo:far-cafe', merchant: 'Far Cafe', headline: 'Tacos', category: 'Lunch', address: '1 Bedford Ave',
+      lat: 40.7172, lng: -73.9566, position, discount: 20, fromPrice: 1280, available: 10, quantity: 10,
+      expires: Date.now() + 600000, rating: 0, simulated: true, menu: [{ name: 'Tacos', price: 1600, sale: 1280, deal: true }] },
+    walk, travelMode: 'subway', onTravelMode() {},
+    ask: { maxPrice: null, maxWalk: null, categories: [], text: '' }, benefits: [], partner: null, pickup: null, onClose() {},
+  }));
+  assert.match(html, /subway/i);
+  assert.match(html, /aria-label="Directions"/);
+  assert.match(html, />L</);
+  assert.match(html, /Bedford Av/);
+  assert.match(html, /aria-checked="true"[^>]*>(<span aria-hidden[^>]*><\/span>)?<span class="relative">Subway/);
+});
+
+test('neighborhood ordering preserves the chosen item, confirms once and creates a tracked pickup', async () => {
+  const { reserveNeighborhoodOrder } = await server.ssrLoadModule('/src/lib/neighborhood-checkout.ts');
+  const orders = await server.ssrLoadModule('/src/lib/orders.ts');
+  const input = { merchantId: 'order-cafe', merchant: 'Neighborhood Cafe', item: 'Chicken Tacos', total: 1280, original: 1600,
+    walk: { points: [[0, 0], [100, 0]], times: [0, 100], metres: 100, seconds: 100, crowdSeconds: 0, busiest: null, kind: 'walk',
+      legs: [{ kind: 'walk', points: [[0, 0], [100, 0]], metres: 100, seconds: 100 }] } };
+  const id = reserveNeighborhoodOrder(input);
+  assert.equal(reserveNeighborhoodOrder(input), id);
+  const pickup = pickupFor({ id: 'demo:order-cafe' }, null, orders.getPickupOrders());
+  assert.equal(pickup.id, id);
+  assert.equal(pickup.item, 'Chicken Tacos');
+  assert.equal(pickup.price, 1280);
+  assert.equal(pickup.phase, 'local');
+  const html = renderToStaticMarkup(createElement(PickupPanel, { row: { merchant: input.merchant }, pickup, onClose() {} }));
+  assert.match(html, /Place order/);
+  assert.doesNotMatch(html, /Mastercard|staging|test card/);
+  assert.equal(await pickup.confirm(), true);
+  assert.equal(await pickup.confirm(), true);
+  const completed = orders.getPickupOrders().find((order) => order.id === id);
+  assert.equal(completed.status, 'paid');
+  assert.equal(completed.original - completed.total, 320);
+  assert.equal(completed.journey.durationSeconds, 100);
+  assert.equal(orders.getPickupOrders().filter((order) => order.id === id).length, 1);
+  assert.throws(() => reserveNeighborhoodOrder({ ...input, total: -1 }), /price is unavailable/);
+});
+
+test('merchant dashboard channel chart presents accurate counts and accessible shares', async () => {
+  const { SalesChannels } = await server.ssrLoadModule('/src/components/MerchantAnalytics.tsx');
+  const html = renderToStaticMarkup(createElement(SalesChannels, { channels: [
+    { channel: 'in_store', orders: 3, revenue: 3000 }, { channel: 'pickup', orders: 1, revenue: 1000 },
+    { channel: 'delivery', orders: 0, revenue: 0 },
+  ] }));
+  assert.match(html, /Sales channels/);
+  assert.match(html, /aria-label="Order mix. in store 75%, pickup 25%."/);
+  assert.match(html, /3 orders/);
+  assert.match(html, /\$30\.00/);
+  const empty = renderToStaticMarkup(createElement(SalesChannels, { channels: [] }));
+  assert.match(empty, /No channel orders/);
+  assert.doesNotMatch(empty, /NaN/);
+});
+
+test('Aceternity metric cards preserve accessible labels, values and comparison details', async () => {
+  const { default: MetricCard } = await server.ssrLoadModule('/src/components/3d-card-demo.tsx');
+  const html = renderToStaticMarkup(createElement(MetricCard, { label: 'Revenue', value: '$179,825.90',
+    detail: '-3% vs. previous 7 days', tone: 'revenue' }));
+  assert.match(html, /<dt[^>]*>Revenue<\/dt>/);
+  assert.match(html, /\$179,825\.90/);
+  assert.match(html, /-3% vs. previous 7 days/);
+  assert.match(html, /aceternity-3d-card/);
+  assert.doesNotMatch(html, /Sign up|Try now|<img/);
+});
+
+test('location header replaces the sidebar title without accessing device location on render', async () => {
+  const { LocationControl, headquartersLocation } = await server.ssrLoadModule('/src/components/LocationControl.tsx');
+  const html = renderToStaticMarkup(createElement(LocationControl, { value: headquartersLocation(), onChange: async () => {} }));
+  assert.match(html, /<h1[^>]*>Explore nearby<\/h1>/);
+  assert.match(html, /Change location, currently Bilt HQ/);
+  assert.match(html, /aria-haspopup="dialog"/);
+  assert.doesNotMatch(html, /Nearby offers|Your activity/);
+});
+
+test('NYC location search calls the same-origin API and returns its place results', async () => {
+  const { searchNycLocations } = await server.ssrLoadModule('/src/lib/location-search.ts');
+  const fetcher = async (path) => {
+    assert.equal(path, '/api/locations/search?q=120+Broadway');
+    return Response.json({ locations: [
+      { label: '120 Broadway', detail: '120 Broadway, New York, NY', lat: 40.708, lng: -74.009 },
+    ] });
+  };
+  assert.deepEqual(await searchNycLocations('120 Broadway', new AbortController().signal, fetcher), [
+    { label: '120 Broadway', detail: '120 Broadway, New York, NY', lat: 40.708, lng: -74.009 },
+  ]);
+});
+
 test('map labels merge directory and workspace pins without merging distinct branches', async () => {
   const { uniqueShopMarkers } = await server.ssrLoadModule('/src/lib/map-markers.ts');
   const place = { id: 'place:kobrick-coffee', position: [0, 0], title: 'Kobrick Coffee Co.', detail: 'Bilt', muted: true };
@@ -91,6 +203,35 @@ test('map labels merge directory and workspace pins without merging distinct bra
   const branch = { ...place, id: 'place:kobrick-second-branch' };
   assert.equal(uniqueShopMarkers([place, branch]).length, 2);
   assert.deepEqual(uniqueShopMarkers([place, { ...offer, hidden: true }]), [place]);
+});
+
+test('11th Street Cafe disappears outside the radius and reappears inside, including its selected shop pin', async () => {
+  const { customerMapMarkers } = await server.ssrLoadModule('/src/lib/map-markers.ts');
+  const { merchantLocations, biltHq } = await server.ssrLoadModule('/src/data/locations.ts');
+  const { toScene } = await server.ssrLoadModule('/src/lib/geo.ts');
+  const center = toScene(biltHq.lat, biltHq.lng);
+  const cafe = merchantLocations['11th-street-cafe'];
+  const position = toScene(cafe.lat, cafe.lng);
+  const metres = Math.hypot(position[0] - center[0], position[1] - center[1]);
+  const shop = { id: 'shop:11th-street-cafe', position, title: cafe.name, detail: 'View shop', active: true };
+  assert.deepEqual(customerMapMarkers([shop], center, metres - 1, true), []);
+  assert.deepEqual(customerMapMarkers([shop], center, metres, true), [shop]);
+  assert.deepEqual(customerMapMarkers([shop], center, metres + 1, true), [shop]);
+  assert.deepEqual(customerMapMarkers([shop], center, metres - 1, true), []);
+  const offer = { ...shop, id: 'server:11th-street-cafe', title: '$5.00', detail: cafe.name };
+  assert.deepEqual(customerMapMarkers([offer, shop], center, metres - 1, true), []);
+  assert.deepEqual(customerMapMarkers([offer, shop], center, metres + 1, true), [offer]);
+});
+
+test('customer map hides every store pin until Bilt is connected and hides them again on disconnect', async () => {
+  const { customerMapMarkers } = await server.ssrLoadModule('/src/lib/map-markers.ts');
+  const pins = [
+    { id: 'shop:cafe', title: 'Cafe', detail: 'View shop', position: [10, 0], active: true },
+    { id: 'demo:other', title: '$12', detail: 'Other place', position: [20, 0] },
+  ];
+  assert.deepEqual(customerMapMarkers(pins, [0, 0], 100, false), []);
+  assert.equal(customerMapMarkers(pins, [0, 0], 100, true).length, 2);
+  assert.deepEqual(customerMapMarkers(pins, [0, 0], 100, false), []);
 });
 
 test('merchant menus render native images and avoid a pancake photo for wraps', () => {
@@ -116,6 +257,18 @@ test('every category and the three missing dish thumbnails resolve to bundled ph
     const photo = offerPhoto({ id: 'unknown', headline, category: 'Lunch' });
     assert.equal(photo, key);
     assert.equal(hasPhoto(photo), true);
+  }
+});
+
+test('new directory shops receive named dishes and a food photograph for every cuisine', async () => {
+  const { neighborhoodMenu } = await server.ssrLoadModule('/src/data/neighborhood-menus.ts');
+  const { offerPhoto } = await server.ssrLoadModule('/src/lib/offer-photos.ts');
+  const { hasPhoto } = await server.ssrLoadModule('/src/components/ui/photo.tsx');
+  for (const name of ['Cookshop', 'MadDough Bagels', 'Ramen Ishida Chelsea', 'Mole Mexican Bar & Grill', 'AnnTremet Cake', 'Don Angie', 'Cafe Cluny']) {
+    const menu = neighborhoodMenu({ name });
+    assert.ok(menu.length >= 3);
+    assert.ok(menu.every((item) => item.name.length > 3 && item.price > 0 && !/menu item|menu selection/i.test(item.name)));
+    assert.ok(hasPhoto(offerPhoto({ id: name, headline: menu[0].name, menu, category: 'Lunch' })));
   }
 });
 
@@ -158,6 +311,7 @@ test('sidebar sync cannot restart the current account load or erase a points fai
     };
     member.syncMember(true, true, 'account-revision');
     member.syncMember(true, true);
+    void member.loadPoints();
     assert.equal(calls, 3);
     await new Promise(setImmediate);
     assert.equal(member.getMemberSnapshot().pointsError, 'Points temporarily unavailable');
@@ -305,4 +459,36 @@ test('overlapping workspace refreshes share a request and allow later refreshes'
     globalThis.fetch = previousFetch;
     globalThis.sessionStorage = previousSession;
   }
+});
+
+test('changing a neighborhood dish or price replaces the unpaid reservation instead of reusing another item', async () => {
+  const { reserveNeighborhoodOrder } = await server.ssrLoadModule('/src/lib/neighborhood-checkout.ts');
+  const orders = await server.ssrLoadModule('/src/lib/orders.ts');
+  const base = { merchantId: 'replacement-cafe', merchant: 'Replacement Cafe', item: 'Latte', total: 400, original: 500,
+    walk: { points: [[0, 0], [100, 0]], times: [0, 100], seconds: 100 } };
+  const first = reserveNeighborhoodOrder(base);
+  assert.equal(reserveNeighborhoodOrder(base), first);
+  const second = reserveNeighborhoodOrder({ ...base, item: 'Sandwich', total: 1200, original: 1500 });
+  assert.notEqual(second, first);
+  const snapshot = orders.getPickupOrders();
+  assert.equal(snapshot.find((order) => order.id === first).status, 'cancelled');
+  assert.equal(snapshot.find((order) => order.id === second).item, 'Sandwich');
+  assert.equal(snapshot.find((order) => order.id === second).total, 1200);
+  const third = reserveNeighborhoodOrder({ ...base, item: 'Sandwich', total: 1300, original: 1500 });
+  assert.notEqual(third, second);
+  assert.equal(orders.getPickupOrders().find((order) => order.id === second).status, 'cancelled');
+  assert.equal(orders.getPickupOrders().filter((order) => order.merchantId === base.merchantId && order.status === 'reserved').length, 1);
+});
+
+test('the Bilt benefit filter includes directory reward partners even without a matching account promotion', async () => {
+  const { hasBiltBenefit } = await server.ssrLoadModule('/src/data/benefits.ts');
+  assert.equal(hasBiltBenefit([], 'Partner Cafe', { diningPartner: true }), true);
+  assert.equal(hasBiltBenefit([], 'Unrelated Cafe', { diningPartner: false }), false);
+  assert.equal(hasBiltBenefit([{ title: 'Save at Partner Cafe', description: 'Eligible member offer' }], 'Partner Cafe', null), true);
+  assert.equal(hasBiltBenefit([], 'Unrelated Cafe', null), false);
+  const offer = [{ title: 'Save at Partner Cafe', description: 'Eligible member offer' }];
+  assert.equal(hasBiltBenefit(offer, 'Partner Cafe', { diningPartner: false }, new Set(['dining'])), false);
+  assert.equal(hasBiltBenefit(offer, 'Partner Cafe', { diningPartner: false }, new Set(['member_offer'])), true);
+  assert.equal(hasBiltBenefit([], 'Partner Cafe', { diningPartner: true }, new Set(['member_offer'])), false);
+  assert.equal(hasBiltBenefit([], 'Partner Cafe', { diningPartner: true }, new Set(['dining'])), true);
 });

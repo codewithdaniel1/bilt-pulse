@@ -138,6 +138,23 @@ test('model facts carry no competitor text', () => {
   assert.ok(facts.includes('"medianCents":450'));
 });
 
+test('model launch plans must use supplied stock, radius, duration and a candidate for the suggested window', () => {
+  const analytics = computeAnalytics(seeded(), menu, { now: NOW });
+  const windowId = analytics.slowWindows[0].id;
+  const facts = {
+    slowWindows: [{ windowId, durationChoices: [30, 60], topItems: [{ sku: 'latte' }] }],
+    items: [{ sku: 'latte', availableQuantity: 5 }, { sku: 'croissant', availableQuantity: 20 }],
+  };
+  const valid = { windowId, sku: 'latte', discount: 20, minutes: 60, radius: 0.5, quantity: 5 };
+  const picks = finalizeRecommendations([
+    { ...valid, radius: 2 }, { ...valid, quantity: 6 }, { ...valid, minutes: 120 },
+    { ...valid, sku: 'croissant' }, valid,
+  ], analytics, facts);
+  assert.equal(picks.length, 1);
+  assert.equal(picks[0].sku, 'latte');
+  assert.deepEqual([picks[0].minutes, picks[0].radius, picks[0].quantity], [60, 0.5, 5]);
+});
+
 test('price extraction handles lines, tables and split name lines', () => {
   const items = extractPrices([
     '# Coffee', '**Latte** ...... $5.25', '| Cappuccino | $4.75 |', 'Butter Croissant', '$4.00',

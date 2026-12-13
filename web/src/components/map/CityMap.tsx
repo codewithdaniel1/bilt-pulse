@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, MapControls } from '@react-three/drei';
 import { cubicBezier } from 'motion';
@@ -8,6 +8,8 @@ import {
 } from 'three';
 import type { MapControls as MapControlsImpl, Line2 as Line2Type } from 'three-stdlib';
 import { buildTile, tileOrder } from './buildCity';
+import { CityOverview } from './CityOverview';
+import { cityCameraFar } from '@/lib/city-overview';
 import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
 import { Photo } from '@/components/ui/photo';
@@ -28,6 +30,8 @@ type Props = {
   markers?: MapMarker[];
   onSelect?: (id: string) => void;
   route?: [number, number][] | null;
+  /** Legs of `route` (walk, bike, subway, bus) to style each part; without them the route draws as one walk. */
+  routeLegs?: RouteLeg[] | null;
   /** Walking minutes to every street point (from walkMinutesFrom); shades streets in 5-minute bands. */
   walkTimes?: Float32Array[] | null;
   /** Dot quiet stretches inside the circle. */
@@ -40,13 +44,15 @@ type Props = {
   customerOutside?: boolean[];
   /** How far the camera may pull back, in metres. */
   maxZoomOut?: number;
+  /** Initial camera framing radius; independent of the editable discovery ring. */
+  overviewRadius?: number;
   className?: string;
   paused?: boolean;
   children?: ReactNode;
 };
 
 const REACH = 2000;
-const uniformsShared = { uCenter: { value: [0, 0] as [number, number] }, uRadius: { value: 800 } };
+const uniformsShared = { uCenter: { value: [0, 0] as [number, number] }, uRadius: { value: 800 }, uViewScale: { value: 1 } };
 
 const buildingMaterial = new ShaderMaterial({
   uniforms: { ...uniformsShared, uReveal: { value: 0 } },
@@ -60,7 +66,7 @@ const buildingMaterial = new ShaderMaterial({
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: /* glsl */ `
-    uniform vec2 uCenter; uniform float uRadius;
+    uniform vec2 uCenter; uniform float uRadius; uniform float uViewScale;
     varying vec3 vWorld; varying vec3 vNormal; varying float vDepth;
     void main() {
       vec3 n = normalize(vNormal);
@@ -70,11 +76,11 @@ const buildingMaterial = new ShaderMaterial({
       float inside = smoothstep(uRadius + 6.0, uRadius - 6.0, length(vWorld.xz - uCenter));
       // Charcoal massing that dissolves into mist: with distance, toward street level, outside the radius.
       float shade = mix(0.6 + 0.05 * height, 0.74, roof) * (0.9 + 0.1 * side);
-      float distanceFog = smoothstep(900.0, 4200.0, vDepth);
+      float distanceFog = smoothstep(900.0 * uViewScale, 4200.0 * uViewScale, vDepth);
       float groundMist = (1.0 - clamp(vWorld.y / 16.0, 0.0, 1.0)) * 0.3;
-      float edge = smoothstep(1100.0, 2000.0, length(vWorld.xz));
-      float fog = clamp(distanceFog * 0.7 + groundMist + edge, 0.0, 1.0);
-      fog = mix(min(1.0, fog + 0.38), fog * 0.55, inside);
+      float edge = smoothstep(1800.0, 3000.0, length(vWorld.xz)) * 0.12;
+      float fog = clamp(distanceFog * 0.35 + groundMist * 0.5 + edge, 0.0, 0.7);
+      fog = mix(min(0.7, fog + 0.12), fog * 0.55, inside);
       gl_FragColor = vec4(vec3(mix(shade, 0.9, fog)), 1.0);
     }`,
 });
@@ -549,35 +555,58 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
 }
 
 
-/** A walking route: drawn on from start to end, with the camera easing to frame it. */
-function Route({ points }: { points: [number, number][] }) {
+export type RouteLeg = { kind: 'walk' | 'subway' | 'bus' | 'bike'; points: [number, number][]; color?: string };
+
+/**
+ * A route, drawn on from start to end, with the camera easing to frame it. Walking legs are
+ * dashed; bike, subway and bus legs are solid in their colour, with a ring where you board and alight a train or bus.
+ */
+function Route({ points, legs }: { points: [number, number][]; legs?: RouteLeg[] | null }) {
   const { controls, camera } = useThree() as unknown as { controls: MapControlsImpl | null; camera: import('three').PerspectiveCamera };
-  const line = useMemo(() => points.map(([x, z]) => [x, 3, z] as [number, number, number]), [points]);
+  const pieces = useMemo(() => {
+    const source: RouteLeg[] = legs?.some((leg) => leg.points.length > 1) ? legs.filter((leg) => leg.points.length > 1) : [{ kind: 'walk', points }];
+    let offset = 0;
+    return source.map((leg) => {
+      const line = leg.points.map(([x, z]) => [x, 3, z] as [number, number, number]);
+      const piece = { ...leg, line, offset };
+      offset += line.length - 1;
+      return piece;
+    });
+  }, [points, legs]);
+  const segments = pieces.reduce((sum, piece) => sum + piece.line.length - 1, 0);
   const target = useMemo(() => {
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const [x, z] of points) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
     return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, span: Math.max(maxX - minX, maxZ - minZ) };
   }, [points]);
   const started = useRef<number | null>(null);
-  const outline = useRef<Line2Type>(null);
-  const dashes = useRef<Line2Type>(null);
+  const outlines = useRef<(Line2Type | null)[]>([]);
+  const strokes = useRef<(Line2Type | null)[]>([]);
   const destination = useRef<Mesh>(null);
+  const draw = (count: number) => {
+    pieces.forEach((piece, i) => {
+      const n = Math.max(0, Math.min(piece.line.length - 1, count - piece.offset));
+      for (const line of [outlines.current[i], strokes.current[i]]) {
+        if (!line) continue;
+        line.visible = n > 0;
+        line.geometry.instanceCount = Math.max(1, n);
+      }
+    });
+    if (destination.current) destination.current.visible = count >= segments;
+  };
   useLayoutEffect(() => {
     started.current = null;
-    if (outline.current) outline.current.geometry.instanceCount = 1;
-    if (dashes.current) dashes.current.geometry.instanceCount = 1;
-    if (destination.current) destination.current.visible = false;
-  }, [line]);
+    draw(0);
+  }, [pieces]); // eslint-disable-line react-hooks/exhaustive-deps
   useFrame((state, delta) => {
     started.current ??= state.clock.elapsedTime;
-    const material = dashes.current?.material as { dashOffset: number } | undefined;
-    if (material) material.dashOffset -= delta * 22;
+    for (const line of strokes.current) {
+      const material = line?.material as { dashed?: boolean; dashOffset: number } | undefined;
+      if (material?.dashed) material.dashOffset -= delta * 22;
+    }
     const t = Math.min(1, (state.clock.elapsedTime - started.current) / 0.9);
     const eased = 1 - Math.pow(1 - t, 3);
-    const count = Math.max(2, Math.ceil(eased * line.length));
-    if (outline.current) outline.current.geometry.instanceCount = count - 1;
-    if (dashes.current) dashes.current.geometry.instanceCount = count - 1;
-    if (destination.current) destination.current.visible = count >= line.length;
+    draw(Math.ceil(eased * segments));
     const flying = state.clock.elapsedTime - started.current < 2.5;
     // Only this route's draw-on and camera move need frames; ask for the next one while they run.
     if (t < 1 || flying) state.invalidate();
@@ -594,31 +623,74 @@ function Route({ points }: { points: [number, number][] }) {
       controls.update();
     }
   });
-  const end = line[line.length - 1];
+  const end = pieces[pieces.length - 1].line.at(-1)!;
   return (
     <group>
-      <Line ref={outline} points={line} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
-      <Line ref={dashes} points={line} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
-        <mesh ref={destination} rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={15}>
-          <ringGeometry args={[9, 17, 32]} />
-          <meshBasicMaterial color="#000000" depthTest={false} />
-        </mesh>
+      {pieces.map((piece, i) => piece.kind === 'walk' ? (
+        <group key={i}>
+          <Line ref={(line) => { outlines.current[i] = line as Line2Type | null; }} points={piece.line} color="#ffffff" lineWidth={11} depthTest={false} renderOrder={13} />
+          <Line ref={(line) => { strokes.current[i] = line as Line2Type | null; }} points={piece.line} color="#000000" lineWidth={5} dashed dashSize={14} gapSize={9} depthTest={false} renderOrder={14} />
+        </group>
+      ) : (
+        <group key={i}>
+          <Line ref={(line) => { outlines.current[i] = line as Line2Type | null; }} points={piece.line} color="#ffffff" lineWidth={14} depthTest={false} renderOrder={13} />
+          <Line ref={(line) => { strokes.current[i] = line as Line2Type | null; }} points={piece.line} color={piece.color ?? '#000000'} lineWidth={8} depthTest={false} renderOrder={14} />
+          {piece.kind !== 'bike' && [piece.line[0], piece.line.at(-1)!].map((stop, k) => (
+            <mesh key={k} rotation-x={-Math.PI / 2} position={[stop[0], 3, stop[2]]} renderOrder={15}>
+              <ringGeometry args={[8, 15, 32]} />
+              <meshBasicMaterial color={piece.color ?? '#000000'} depthTest={false} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      <mesh ref={destination} rotation-x={-Math.PI / 2} position={[end[0], 3, end[2]]} renderOrder={16}>
+        <ringGeometry args={[9, 17, 32]} />
+        <meshBasicMaterial color="#000000" depthTest={false} />
+      </mesh>
     </group>
   );
 }
 
 const cameraEase = cubicBezier(0.77, 0, 0.175, 1);
-function Rig({ focus, radius, controls, maxDistance }: { focus: [number, number]; radius: number; controls: React.RefObject<MapControlsImpl | null>; maxDistance: number }) {
+function Rig({ focus, radius, overviewRadius = radius, controls, maxDistance }: { focus: [number, number]; radius: number; overviewRadius?: number; controls: React.RefObject<MapControlsImpl | null>; maxDistance: number }) {
   const { camera, invalidate, gl } = useThree();
   const transition = useRef<{
     from: Vector3; to: Vector3; fromTarget: Vector3; toTarget: Vector3;
     started: number | null; damping: boolean;
   } | null>(null);
-  const stopTransition = () => {
+  const stopTransition = useCallback(() => {
     if (transition.current && controls.current) controls.current.enableDamping = transition.current.damping;
     transition.current = null;
-  };
+  }, [controls]);
+  const previousFocus = useRef<[number, number]>([focus[0], focus[1]]);
+  const moveToOverview = useCallback(() => {
+    if (!controls.current) return;
+    stopTransition();
+    const control = controls.current;
+    const distance = Math.min(maxDistance, Math.max(2400, overviewRadius * 3.1 + 900));
+    const toTarget = new Vector3(focus[0], 0, focus[1]);
+    const to = new Vector3(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      control.target.copy(toTarget);
+      camera.position.copy(to);
+      control.update();
+    } else {
+      const from = camera.position.clone(), fromTarget = control.target.clone();
+      const damping = control.enableDamping;
+      // Drain old gesture momentum, then restore the exact starting view before drawing.
+      control.enableDamping = false;
+      control.update();
+      camera.position.copy(from);
+      control.target.copy(fromTarget);
+      control.update();
+      transition.current = { from, to, fromTarget, toTarget, started: null, damping };
+    }
+    invalidate();
+  }, [camera, controls, focus[0], focus[1], overviewRadius, maxDistance, invalidate, stopTransition]);
   useFrame(({ clock }) => {
+    uniformsShared.uViewScale.value = Math.max(1, camera.position.y / 1600);
+    const near = Math.min(700, Math.max(1, camera.position.y * 0.025));
+    if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
     const move = transition.current;
     const control = controls.current;
     if (!move || !control) return;
@@ -632,13 +704,19 @@ function Rig({ focus, radius, controls, maxDistance }: { focus: [number, number]
     else invalidate();
   });
   useEffect(() => {
-    const distance = radius * 3.1 + 900;
+    const distance = overviewRadius * 3.1 + 900;
     camera.position.set(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
     controls.current?.target.set(focus[0], 0, focus[1]);
     controls.current?.update();
     // Only on mount: re-centring on every radius change would fight the person dragging.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [overviewRadius]);
+  useEffect(() => {
+    if (previousFocus.current[0] !== focus[0] || previousFocus.current[1] !== focus[1]) {
+      previousFocus.current = [focus[0], focus[1]];
+      moveToOverview();
+    }
+  }, [focus[0], focus[1], moveToOverview]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -647,27 +725,7 @@ function Rig({ focus, radius, controls, maxDistance }: { focus: [number, number]
       // Let sheets, menus and the parent view consume Escape before resetting the map.
       queueMicrotask(() => {
         if (event.defaultPrevented || !controls.current) return;
-        stopTransition();
-        const control = controls.current;
-        const distance = Math.min(maxDistance, Math.max(2400, radius * 3.1 + 900));
-        const toTarget = new Vector3(focus[0], 0, focus[1]);
-        const to = new Vector3(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          control.target.copy(toTarget);
-          camera.position.copy(to);
-          control.update();
-        } else {
-          const from = camera.position.clone(), fromTarget = control.target.clone();
-          const damping = control.enableDamping;
-          // Drain old gesture momentum, then restore the exact starting view before drawing.
-          control.enableDamping = false;
-          control.update();
-          camera.position.copy(from);
-          control.target.copy(fromTarget);
-          control.update();
-          transition.current = { from, to, fromTarget, toTarget, started: null, damping };
-        }
-        invalidate();
+        moveToOverview();
       });
     };
     window.addEventListener('keydown', onKey);
@@ -679,7 +737,7 @@ function Rig({ focus, radius, controls, maxDistance }: { focus: [number, number]
       gl.domElement.removeEventListener('wheel', stopTransition);
       stopTransition();
     };
-  }, [camera, controls, focus[0], focus[1], radius, maxDistance, invalidate, gl]);
+  }, [controls, moveToOverview, stopTransition, gl]);
   return null;
 }
 
@@ -696,7 +754,7 @@ function MapAnimationClock({ running }: { running: boolean }) {
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, customerLabels, customerOutside, maxZoomOut = 3400, className, children, paused = false,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, routeLegs, walkTimes, deadSpots, customers, customerLabels, customerOutside, maxZoomOut = 3400, overviewRadius, className, children, paused = false,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
@@ -720,13 +778,14 @@ export function CityMap({
       <Canvas
         frameloop={hidden ? 'never' : 'demand'}
         dpr={[1, 1.25]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
-        camera={{ fov: 36, near: 5, far: 14000, position: [0, 1500, 1500] }}
+        camera={{ fov: 36, near: 5, far: cityCameraFar(maxZoomOut), position: [0, 1500, 1500] }}
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
         aria-label="Neighborhood map"
       >
         <MapAnimationClock running={!hidden && !paused && (Boolean(people) || Boolean(live))} />
         <Suspense fallback={null}>
-          <Rig focus={you ?? ringCenter} radius={radius} controls={controls} maxDistance={maxZoomOut} />
+          <Rig focus={you ?? ringCenter} radius={radius} overviewRadius={overviewRadius} controls={controls} maxDistance={maxZoomOut} />
+          <CityOverview />
           <Buildings />
           <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />
           {customers && customers.length > 0 && <Customers points={customers} outside={customerOutside} />}
@@ -740,7 +799,7 @@ export function CityMap({
           {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
           {shopLabel && <PointLabelTracker point={[ringCenter[0], 46, ringCenter[1]]} target={shopLabelRef} />}
           {you && <You position={you} />}
-          {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join()} points={route} />}
+          {route && route.length > 1 && <Route key={route.map((p) => p.join()).join('|').length + ':' + route[route.length - 1].join() + ':' + (routeLegs?.length ?? 0)} points={route} legs={routeLegs} />}
           {markers && <Markers markers={markers} onSelect={onSelect} />}
           <MapControls
             ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={1.18} minDistance={200} maxDistance={maxZoomOut}

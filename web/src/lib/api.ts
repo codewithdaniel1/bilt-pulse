@@ -6,7 +6,7 @@ import { clearPickupOrders, updatePickupOrder } from '@/lib/orders';
 export type ServerOffer = {
   id: string; merchant: string; name: string; sku: string; trigger: string; discount: number;
   price: number; original: number; quantity: number; available: number; held?: number; completed?: number;
-  radius: number; expires: number; status: 'live' | 'ended' | 'expired' | 'sold_out';
+  radius: number; expires: number; category?: string; status: 'live' | 'ended' | 'expired' | 'sold_out';
 };
 export type MenuEntry = { sku: string; name: string; category: string; price: number; cost: number; minimumContribution: number; inventory: number; maxDiscount: number };
 export type MerchantLocation = { id: string; name: string; address: string; neighborhood?: string; lat: number; lng: number; mapUrl?: string; logo?: string; gpsSource?: string };

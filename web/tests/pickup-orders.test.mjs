@@ -51,14 +51,14 @@ test('GPS coordinates round trip through the map projection', () => {
   assert.ok(Math.abs(actual.lng - point.lng) < 1e-9);
 });
 
-test('demo approach moves along the route and collection stops all updates', (context) => {
+test('approach uses the route duration and collection stops progress', (context) => {
   context.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
   add('walking-order');
-  orders.previewApproach('walking-order', [[0, 0], [500, 0], [500, 500]]);
-  const start = get('walking-order').location;
+  orders.previewApproach('walking-order', [[0, 0], [500, 0], [500, 500]], 1000);
+  const start = orders.approachLocation(get('walking-order'));
   assert.equal(start.source, 'demo');
-  context.mock.timers.tick(45_000);
-  const halfway = get('walking-order').location;
+  context.mock.timers.tick(500_000);
+  const halfway = orders.approachLocation(get('walking-order'));
   assert.notEqual(halfway.lng, start.lng);
   const position = toScene(halfway.lat, halfway.lng);
   assert.ok(Math.abs(position[0] - 500) < 0.01);
@@ -66,11 +66,58 @@ test('demo approach moves along the route and collection stops all updates', (co
   orders.updatePickupOrder('walking-order', { status: 'paid' });
   orders.updatePickupOrder('walking-order', { status: 'collected' });
   assert.equal(get('walking-order').location, null);
+  assert.equal(get('walking-order').journey, null);
   context.mock.timers.tick(90_000);
   assert.equal(get('walking-order').location, null);
   assert.equal(get('walking-order').status, 'collected');
   orders.updatePickupOrder('walking-order', { status: 'paid' });
   assert.equal(get('walking-order').status, 'collected');
+});
+
+test('persisted route progress survives another tab without per-second storage writes', (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  add('persisted-walk');
+  orders.previewApproach('persisted-walk', [[0, 0], [600, 0]], 600);
+  const saved = storage.get('bilt-pulse:pickup-order:v1:persisted-walk');
+  context.mock.timers.tick(300_000);
+  assert.equal(storage.get('bilt-pulse:pickup-order:v1:persisted-walk'), saved);
+  const restored = { ...JSON.parse(saved), id: 'restored-walk', clientId: 'other-tab' };
+  handlers.get('storage')({ key: 'bilt-pulse:pickup-order:v1:restored-walk', newValue: JSON.stringify(restored) });
+  const fix = orders.approachLocation(get('restored-walk'));
+  assert.ok(Math.abs(toScene(fix.lat, fix.lng)[0] - 300) < 0.01);
+  assert.equal(orders.hasFreshLocation(get('restored-walk')), true);
+});
+
+test('multiple customers approach independently and arrival does not collect or pay an order', (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  add('quick-walk'); add('long-walk');
+  orders.previewApproach('quick-walk', [[0, 0], [100, 0]], 100);
+  orders.previewApproach('long-walk', [[0, 0], [1000, 0]], 1000);
+  context.mock.timers.tick(100_000);
+  const quickFix = orders.approachLocation(get('quick-walk'));
+  const quick = toScene(quickFix.lat, quickFix.lng);
+  const slow = orders.approachLocation(get('long-walk'));
+  assert.ok(Math.abs(quick[0] - 100) < 0.01);
+  assert.ok(Math.abs(toScene(slow.lat, slow.lng)[0] - 100) < 0.01);
+  assert.equal(get('quick-walk').status, 'reserved');
+  assert.ok(get('long-walk').journey);
+  orders.stopApproach('quick-walk');
+  assert.ok(get('long-walk').journey);
+});
+
+test('route timing scales with distance and rejects malformed persisted routes', async () => {
+  const { createApproachPlan, approachAt } = await server.ssrLoadModule('/src/lib/approach.ts');
+  const near = createApproachPlan([[0, 0], [135, 0]], undefined, 1000);
+  const far = createApproachPlan([[0, 0], [1350, 0]], undefined, 1000);
+  assert.equal(near.durationSeconds, 100);
+  assert.ok(Math.abs(far.durationSeconds - 1000) < 1e-9);
+  assert.equal(approachAt(near, 101000).arrived, true);
+  assert.equal(approachAt(far, 101000).arrived, false);
+  assert.throws(() => createApproachPlan([[0, 0], [Infinity, 0]], 100), /valid approach/);
+  assert.throws(() => createApproachPlan([[0, 0]], 100), /valid approach/);
+  const external = { ...get('new-order'), id: 'invalid-journey', journey: { points: [[0, 0], [10, 0]], durationSeconds: -1, startedAt: Date.now() } };
+  handlers.get('storage')({ key: 'bilt-pulse:pickup-order:v1:invalid-journey', newValue: JSON.stringify(external) });
+  assert.equal(get('invalid-journey').journey, null);
 });
 
 test('expired reservations cannot start an approach preview', () => {

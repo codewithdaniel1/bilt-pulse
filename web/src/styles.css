@@ -125,3 +125,59 @@ textarea {
 [role="tab"] { border-radius: 0; }
 
 
+
+@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse) {
+  .aceternity-3d-card, .aceternity-3d-item {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* Customer map: indeterminate bar while nearby merchants refresh. A sweep plus a soft pulse. */
+.map-progress {
+  position: absolute; inset-inline: 0; top: 0; z-index: 120; height: 3px; overflow: hidden; pointer-events: none;
+  background: rgb(0 0 0 / 0.08);
+}
+.map-progress::before {
+  content: ''; position: absolute; inset-block: 0; left: 0; width: 38%; border-radius: 0 2px 2px 0;
+  background: var(--color-ink);
+  animation: map-progress-sweep 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite, map-progress-pulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes map-progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
+@keyframes map-progress-pulse { from { opacity: 0.45; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .map-progress::before { width: 100%; transform: none; animation: map-progress-pulse 1.2s ease-in-out infinite alternate; }
+}
+
+@keyframes pulse-perimeter { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+/* Offer list: the active row lifts off the page and its photo tilts toward the reader.
+   Lift comes from light: a tight contact shadow plus a long, soft drop. Nothing scales, so nothing clips. */
+.offer-row {
+  position: relative;
+  transform: translateY(0);
+  box-shadow: 0 0 0 0 rgb(0 0 0 / 0);
+  transition: transform 420ms var(--ease-out-expo), box-shadow 420ms var(--ease-out-expo), background-color 200ms ease-out;
+}
+.offer-row .offer-thumb {
+  transform: perspective(520px) rotateX(0) rotateY(0) translateZ(0);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  transition: transform 520ms var(--ease-out-expo), box-shadow 520ms var(--ease-out-expo);
+}
+@media (hover: hover) {
+  .offer-row:hover, .offer-row[data-on="true"] {
+    z-index: 1;
+    transform: translateY(-2px);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 1px rgb(0 0 0 / 0.04), 0 12px 28px -14px rgb(0 0 0 / 0.32);
+  }
+  .offer-row:hover .offer-thumb, .offer-row[data-on="true"] .offer-thumb {
+    transform: perspective(520px) rotateX(5deg) rotateY(-9deg) translateZ(14px);
+    box-shadow: 6px 10px 18px -8px rgb(0 0 0 / 0.38), 1px 2px 3px rgb(0 0 0 / 0.12);
+  }
+}
+.offer-row:active { transform: translateY(0); transition-duration: 120ms; }
+@media (prefers-reduced-motion: reduce) {
+  .offer-row, .offer-row .offer-thumb { transform: none !important; }
+}
+
+@keyframes label-in { from { opacity: 0; } to { opacity: 1; } }

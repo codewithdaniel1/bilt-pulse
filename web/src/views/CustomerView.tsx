@@ -1,41 +1,47 @@
 import { CustomerShops, type CustomerShop } from '@/components/CustomerShops';
 import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion, useMotionValue, useTransform } from 'motion/react';
 import {
-  Apple, Check, ChevronDown, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, LocateFixed, Phone, Search,
-  SlidersHorizontal, Star, UtensilsCrossed, Wine, X, type LucideIcon,
+  Apple, Bike, Bus, Check, ChevronDown, Clock, Coffee, Croissant, Footprints, Globe, IceCreamCone, Phone, Search,
+  SlidersHorizontal, Star, TrainFront, UtensilsCrossed, Wine, X, type LucideIcon,
 } from 'lucide-react';
 import { CityMap, type MapMarker } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
+import { BackgroundGradient } from '@/components/ui/background-gradient';
+import { StatefulButton } from '@/components/ui/stateful-button';
 import { DirectionsButton } from '@/components/DirectionsButton';
+import { Segmented } from '@/components/ui/segmented';
 import { Input } from '@/components/ui/input';
 import { DiscountFilter } from '@/components/ui/discount-filter';
 import { DistanceSlider } from '@/components/ui/distance-slider';
 import { PriceSlider } from '@/components/ui/price-slider';
 import { CustomerSettings } from '@/components/CustomerSettings';
+import { LocationControl, headquartersLocation, type BrowsingLocation } from '@/components/LocationControl';
 import { Onboarding, loadPrefs, savePrefs, type Prefs } from '@/components/Onboarding';
 import { CustomerApproaches } from '@/components/ApproachSharing';
 import { earnLine, termsOf, usePartners, type Partner } from '@/lib/partners';
 import { useShopResearch, type ResearchedShop } from '@/lib/shop-research';
-import { recordPickupOrder, updatePickupOrder } from '@/lib/orders';
+import { getPickupOrders, isOwnPickup, pickupStatus, recordPickupOrder, updatePickupOrder, usePickupOrders, type PickupOrder } from '@/lib/orders';
+import { reserveNeighborhoodOrder } from '@/lib/neighborhood-checkout';
 import { hasConstraints, parseAsk, type Ask } from '@/lib/ask';
-import { benefitFor, type MemberOffer } from '@/data/benefits';
+import { benefitFor, hasBiltBenefit, type BiltRewardType, type MemberOffer } from '@/data/benefits';
 import { Photo, hasPhoto } from '@/components/ui/photo';
 import { intensity, type DayType } from '@/lib/traffic';
 import type { Category } from '@/data/merchants';
 import { nearbyOffers } from '@/data/neighborhood-offers';
 import { neighborhoodReviews } from '@/data/neighborhood-reviews';
-import { photoCredits } from '@/data/photo-credits';
 import { publicShopMenus } from '@/data/public-shop-menus';
-import { uniqueShopMarkers } from '@/lib/map-markers';
+import { customerMapMarkers } from '@/lib/map-markers';
 import { offerPhoto } from '@/lib/offer-photos';
-import { biltHq, merchantLocations } from '@/data/locations';
-import { act, cardLabel, request, useServer, type ServerState, type ServerTransaction } from '@/lib/api';
+import { createApproachPlan } from '@/lib/approach';
+import { neighborhoodMenu, neighborhoodCategory } from '@/data/neighborhood-menus';
+import { merchantLocations } from '@/data/locations';
+import { act, cardLabel, refresh, request, useServer, type ServerState, type ServerTransaction } from '@/lib/api';
 import { connect, disconnect, loadOffers, loadPoints, syncMember, useMember } from '@/lib/member';
 import { MILE, distance, formatMiles, toScene } from '@/lib/geo';
 import { money, time } from '@/lib/format';
-import { walkingRoute, type Walk } from '@/lib/route';
+import { travelRoute, tripLabel, tripMode, type TravelMode, type Trip } from '@/lib/transit';
 const discounted = (price: number, discount: number) => price - Math.round((price * discount) / 100);
 import { notify } from '@/lib/toast';
 import { useNow } from '@/lib/useNow';
@@ -48,6 +54,14 @@ const loadedAt = Date.now();
 /** Category for each server shop, for the filters and icons. */
 const shopCategory: Record<string, Category> = { '11th-street-cafe': 'Coffee', 'catch-nyc': 'Lunch', 'kobrick-coffee': 'Coffee' };
 type Sort = 'nearest' | 'ending' | 'deal';
+const TRAVEL_MODE_KEY = 'pulse.travelMode';
+const TRAVEL_MODES: { value: TravelMode; label: string }[] = [
+  { value: 'best', label: 'Fastest' }, { value: 'walk', label: 'Walk' }, { value: 'subway', label: 'Subway' }, { value: 'bike', label: 'Bike' },
+];
+function loadTravelMode(): TravelMode {
+  try { const saved = localStorage.getItem(TRAVEL_MODE_KEY); if (TRAVEL_MODES.some((m) => m.value === saved)) return saved as TravelMode; } catch { /* Default below. */ }
+  return 'best';
+}
 type MenuLine = { name: string; price: number; deal: boolean; offerId?: string; sale?: number; photo?: string | null; source?: string };
 type Row = {
   id: string; merchant: string; headline: string; category: Category; address: string; lat: number; lng: number;
@@ -68,11 +82,15 @@ const serverRadius = (miles: number) => miles;
 export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   const server = useServer(activeView ? shopIds : [], 8000);
   const member = useMember();
+  const pickupOrders = usePickupOrders();
   const now = useNow(30_000, activeView);
-  const you = useMemo(() => toScene(biltHq.lat, biltHq.lng), []);
+  const [browsingLocation, setBrowsingLocation] = useState(headquartersLocation);
+  const changingLocation = useRef(false);
+  const you = useMemo(() => toScene(browsingLocation.lat, browsingLocation.lng), [browsingLocation.lat, browsingLocation.lng]);
   const [prefs, setPrefs] = useState<Prefs | null>(loadPrefs);
   const [editingPrefs, setEditingPrefs] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [recommend, setRecommend] = useState(false);
   const [catalogueScrolling, setCatalogueScrolling] = useState(false);
   const catalogueScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -102,10 +120,13 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     setChosenRadius(p.radius); setRadiusSet(true); setAutoRadius(null);
   };
   const [benefitOnly, setBenefitOnly] = useState(false);
+  const [rewardTypes, setRewardTypes] = useState<Set<BiltRewardType>>(new Set(['dining', 'member_offer']));
+  const [rewardTypesOpen, setRewardTypesOpen] = useState(true);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [showTraffic, setShowTraffic] = useState(true);
   const [sort, setSort] = useState<Sort>('nearest');
   const [selected, setSelected] = useState<string | null>(null);
+  const [travelMode, setTravelModeState] = useState<TravelMode>(loadTravelMode);
+  const setTravelMode = (mode: TravelMode) => { setTravelModeState(mode); try { localStorage.setItem(TRAVEL_MODE_KEY, mode); } catch { /* Session-only choice. */ } };
   const mapSection = useRef<HTMLElement>(null);
   const [mobileMap, setMobileMap] = useState(false);
   const openOffer = (id: string) => {
@@ -113,6 +134,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     if (window.innerWidth < 1024) setMobileMap(true);
   };
   const primary = server.get(shopIds[0]);
+  const showStorePins = Boolean(primary?.memberConnected && member.connected);
   const catalogueExpires = useRef(Date.now() + 60 * 60_000);
   const { partnerFor, partners, places, needsConnect, loading: shopsLoading, error: shopsError, retry: retryShops } = usePartners(primary?.memberRevision);
   const research = useShopResearch(primary?.memberRevision);
@@ -121,14 +143,13 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
 
   // Start discovery from Bilt HQ once, and follow the distance filter afterwards.
   useEffect(() => {
-    if (!primary || primary.mode !== 'demo') return;
-    if (!primary.discovery && !primary.demoDiscoveryOff) void act('discovery', { source: 'hq', radius: serverRadius(radius), initialize: true }, shopIds[0]).catch(() => {});
-  }, [primary?.mode, Boolean(primary?.discovery)]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!primary || primary.mode !== 'demo' || browsingLocation.source !== 'hq' || changingLocation.current) return;
+    if (primary.discovery?.source !== 'hq' && !primary.demoDiscoveryOff) void act('discovery', { source: 'hq', radius: serverRadius(radius) }, shopIds[0]).catch(() => {});
+  }, [primary?.mode, primary?.discovery?.source, browsingLocation.source]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const wanted = serverRadius(radius);
     if (!primary?.discovery || primary.discovery.radius === wanted) return;
-    const source = primary.discovery.source === 'gps' ? 'hq' : primary.discovery.source;
-    const timer = setTimeout(() => { void act('discovery', { source, radius: wanted }, shopIds[0]).catch(() => {}); }, 150);
+    const timer = setTimeout(() => { void act('discovery/radius', { radius: wanted }, shopIds[0]).catch(() => {}); }, 150);
     return () => clearTimeout(timer);
   }, [serverRadius(radius)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (activeView && primary) syncMember(primary.memberEnabled, primary.memberConnected, primary.memberRevision); }, [activeView, primary?.memberEnabled, primary?.memberConnected, primary?.memberRevision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,8 +159,11 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
       if (!state?.claim) continue;
       if (state.claim.status === 'completed') { updatePickupOrder(state.claim.id, { status: 'paid' }); continue; }
       if (!state.offer) continue;
+      const destination = state.merchantLocation ?? merchantLocations[merchantId];
+      const route = travelRoute(you, toScene(destination.lat, destination.lng), Math.round(intensity(dayType(), hourNow()) * 20) / 20, travelMode);
       recordPickupOrder({ id: state.claim.id, merchantId, merchant: state.merchantLocation?.name ?? state.offer.merchant,
-        item: cleanName(state.offer.name), total: state.offer.price, expires: state.claim.expires, mode: state.mode });
+        item: cleanName(state.offer.name), total: state.offer.price, expires: state.claim.expires, mode: state.mode,
+        journey: state.mode === 'demo' ? createApproachPlan(route.points, route.seconds, undefined, route.times) : null });
     }
   }, [server.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -177,10 +201,9 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
       for (const place of places) {
         if (controlled.has(place.name.toLowerCase().replace(/[^a-z0-9]/g, ''))) continue;
         const researched = researchById.get(place.id);
-        const publicMenu = researched?.menu.length ? researched.menu : publicShopMenus[place.id];
-        if (!publicMenu?.length) continue;
+        const publicMenu = researched?.menu.length ? researched.menu : publicShopMenus[place.id] ?? neighborhoodMenu(place);
         const menu: MenuLine[] = publicMenu.map((item) => ({ ...item, deal: true, sale: discounted(item.price, 20) }));
-        const category: Category = /coffee|cafe/i.test(`${place.name} ${place.cuisine}`) ? 'Coffee' : /bakery/i.test(`${place.name} ${place.cuisine}`) ? 'Bakery' : 'Lunch';
+        const category = neighborhoodCategory(place);
         list.push({ id: `demo:${place.id}`, merchant: place.name, headline: menu[0].name, category,
           address: place.address ?? '', lat: place.lat!, lng: place.lng!, position: toScene(place.lat!, place.lng!),
           discount: 20, fromPrice: Math.min(...menu.map((item) => item.sale!)), available: 10, quantity: 10,
@@ -192,18 +215,19 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
 
   const level = intensity(dayType(), hourNow());
   const levelKey = Math.round(level * 20);
+  // Each shop's trip in the chosen travel mode ('best' rides when that is faster than walking).
+  // List timings use estimated station walks; the open shop's trip is routed over streets.
   const walks = useMemo(() => {
-    const out = new Map<string, Walk>();
-    for (const row of rows) out.set(row.id, walkingRoute(you, row.position, levelKey / 20));
+    const out = new Map<string, Trip>();
+    for (const row of rows) out.set(row.id, travelRoute(you, row.position, levelKey / 20, travelMode, false));
     return out;
-  }, [rows.map((r) => r.id).join(), levelKey, you]); // eslint-disable-line react-hooks/exhaustive-deps
-  const approachRoutes = useMemo(() => {
-    const routes = new Map([...walks].map(([id, walk]) => [id.replace(/^server:/, ''), walk.points]));
-    for (const [id, location] of Object.entries(merchantLocations)) {
-      if (!routes.has(id)) routes.set(id, walkingRoute(you, toScene(location.lat, location.lng), levelKey / 20).points);
-    }
-    return routes;
-  }, [walks, levelKey, you]);
+  }, [rows.map((r) => r.id).join(), levelKey, you, travelMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const approachRoute = (merchantId: string) => {
+    const row = rows.find((r) => r.id === `server:${merchantId}` || r.id === `demo:${merchantId}` || r.id === merchantId);
+    const location = merchantLocations[merchantId as keyof typeof merchantLocations];
+    const position = row?.position ?? (location ? toScene(location.lat, location.lng) : null);
+    return position ? travelRoute(you, position, levelKey / 20, travelMode) : null;
+  };
 
   const metres = radius * MILE;
   const inRange = useMemo(() => rows.filter((row) => distance(row.position, you) <= metres && row.expires > now), [rows, you, metres, now]);
@@ -217,10 +241,10 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     .filter((row) => budget === null || ask.maxPrice !== null || row.fromPrice <= budget)
     .filter((row) => ask.maxWalk === null || mins(row.walk.seconds) <= ask.maxWalk)
     .filter((row) => row.discount >= minDiscount)
-    .filter((row) => !benefitOnly || Boolean(benefitFor(benefits, row.merchant)))
+    .filter((row) => !benefitOnly || hasBiltBenefit(benefits, row.merchant, partnerFor(row.merchant), rewardTypes))
     .filter((row) => !ask.text || `${row.merchant} ${row.headline} ${row.category} ${row.menu.map((m) => m.name).join(' ')}`.toLowerCase().includes(ask.text))
     .sort((a, b) => sort === 'nearest' ? a.walk.seconds - b.walk.seconds : sort === 'ending' ? a.expires - b.expires : b.discount - a.discount),
-  [rows, you, picked, minDiscount, ask, sort, now, walks, benefitOnly, benefits, budget]);
+  [rows, you, picked, minDiscount, ask, sort, now, walks, benefitOnly, rewardTypes, benefits, budget, partnerFor]);
 
   // A search with nothing in range widens the distance to the nearest match, unless the customer set it.
   const searching = Boolean(ask.text) || hasConstraints(ask);
@@ -243,7 +267,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   useEffect(() => { if (inside.some((r) => fresh(r.id))) { const t = setTimeout(() => bump((n) => n + 1), 6100); return () => clearTimeout(t); } }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = rows.find((row) => row.id === selected) ?? null;
-  const route = active ? walks.get(active.id) ?? null : null;
+  const route = useMemo(() => active ? travelRoute(you, active.position, levelKey / 20, travelMode) : null, [active?.id, you, levelKey, travelMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const [preview, setPreview] = useState<{ id: string; top: number } | null>(null);
   const [tab, setTab] = useState<'offers' | 'activity'>('offers');
   const previewRow = preview && !active ? visible.find((r) => r.id === preview.id) ?? null : null;
@@ -271,7 +295,7 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
 
   const offerNames = new Set(rows.map((r) => r.merchant.toLowerCase()));
   const placeMarkers: MapMarker[] = places
-    .filter((p) => !offerNames.has(p.name.toLowerCase()) && distance(toScene(p.lat!, p.lng!), you) <= metres)
+    .filter((p) => !offerNames.has(p.name.toLowerCase()))
     .map((p) => ({ id: `place:${p.id}`, position: toScene(p.lat!, p.lng!), title: p.name, detail: p.multiplier ? `${p.multiplier}x points` : p.cuisine ?? 'Bilt', muted: true, active: placeId === p.id }));
   const openPlace = places.find((p) => p.id === placeId) ?? null;
   const markers: MapMarker[] = rows.map((row) => ({
@@ -297,7 +321,22 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
     return next;
   });
   const filterCount = (budget !== null ? 1 : 0) + (minDiscount ? 1 : 0) + (benefitOnly ? 1 : 0) + (sort !== 'nearest' ? 1 : 0);
-  const held: { id: string; offerId: string; item: string; merchant: string; price: number; expires: number }[] = [];
+  const changeLocation = async (next: BrowsingLocation) => {
+    changingLocation.current = true;
+    try {
+      if (next.source !== 'search') {
+        await act('discovery', { source: next.source, radius: serverRadius(radius), lat: next.lat, lng: next.lng,
+          accuracy: next.accuracy, timestamp: next.timestamp }, shopIds[0]);
+      }
+      setBrowsingLocation(next);
+      setSelected(null); setPlaceId(null); setPreview(null);
+      if (window.innerWidth < 1024) setMobileMap(true);
+      if (next.source !== 'search') await Promise.all(shopIds.slice(1).map((id) => refresh(id)));
+    } finally { changingLocation.current = false; }
+  };
+  const held = pickupOrders.filter((order) => order.id.startsWith('local:') && isOwnPickup(order) && pickupStatus(order, now) === 'reserved')
+    .map((order) => ({ id: order.id, offerId: rows.find((row) => !row.server && row.id.replace(/^demo:/, '') === order.merchantId)?.id ?? `demo:${order.merchantId}`,
+      item: order.item, merchant: order.merchant, price: order.total, expires: order.expires }));
   const serverClaims = shopIds.map((id) => ({ id, state: server.get(id) })).filter(({ state }) => state?.claim && state.claim.status !== 'completed');
 
   return (
@@ -306,36 +345,32 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
       {activeView && (!prefs || editingPrefs) && <Onboarding icons={icons} initial={prefs} onDone={applyPrefs} onCancel={() => setEditingPrefs(false)} />}
       <aside className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-rule bg-paper lg:h-full lg:w-[600px] xl:w-[700px] 2xl:w-[760px] lg:overflow-hidden lg:border-r">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="shrink-0 space-y-3 border-b border-rule bg-paper px-5 pt-6 pb-4">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <h1 className="text-[28px] leading-none font-bold tracking-[-0.03em]">{tab === 'offers' ? 'Nearby offers' : 'Your activity'}</h1>
-              <p className="mt-2 flex items-center gap-1.5 text-[13.5px] text-slate"><LocateFixed className="size-3.5" />From Bilt HQ, West 14th St</p>
-            </div>
+        <div className="shrink-0 space-y-3 border-b border-rule bg-paper px-4 pt-4 pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <LocationControl value={browsingLocation} onChange={changeLocation} allowHeadquarters={primary?.mode !== 'staging'} />
             <div className="flex items-center gap-3">
               <Button variant="outline" className="lg:hidden" onClick={() => setMobileMap(true)}>Map</Button>
-              {tab === 'offers' && <Button type="button" variant="outline" className="h-11 gap-2 px-3" onClick={() => setFiltersOpen((open) => !open)} aria-label="Filters" aria-expanded={filtersOpen} aria-controls="customer-filters">
+              {tab === 'offers' && <Button type="button" variant="outline" className="h-9 gap-2 px-3 text-[12px]" onClick={() => setFiltersOpen((open) => !open)} aria-label="Filters" aria-expanded={filtersOpen} aria-controls="customer-filters">
                 <SlidersHorizontal className="size-4" />Filters{filterCount > 0 && <span className="rounded bg-ink px-1.5 py-0.5 text-[11px] text-paper">{filterCount}</span>}
               </Button>}
 
             </div>
           </div>
-          <SidebarTabs tab={tab} onTab={(t) => { setTab(t); setPreview(null); }} activeCount={held.length + serverClaims.length} />
-          <div role="status" className="flex items-center justify-between gap-3 text-[12.5px] text-slate">
-            <span>{!primary?.memberConnected ? 'Connect Bilt to import your points, benefits and nearby shops.' : shopsLoading ? 'Importing Bilt shops within five miles…' : shopsError ?? `${places.length} nearby Bilt shops loaded.`}</span>
-            {!primary?.memberConnected ? <Button size="sm" disabled={!primary?.memberEnabled || member.busy} onClick={() => void connect()}>Connect Bilt</Button>
-              : <Button size="sm" variant="outline" disabled={shopsLoading} onClick={retryShops}>Retry shops</Button>}
+          <div className="flex items-center justify-between gap-2 border-b border-rule">
+            <SidebarTabs tab={tab} onTab={(t) => { setTab(t); setPreview(null); }} activeCount={held.length + serverClaims.length} />
+            <button type="button" aria-pressed={recommend} aria-controls="recommended-promotions" onClick={() => { setRecommend((on) => !on); if (!recommend) { setSelected(null); setPlaceId(null); if (window.innerWidth < 1024) setMobileMap(true); } setTab('offers'); setPreview(null); }} className="flex h-10 items-center gap-2 rounded-md px-2 text-[12px] font-medium text-graphite hover:bg-mist focus-visible:outline-2 focus-visible:outline-ink">
+              Recommend<span aria-hidden className={cn('relative h-4 w-7 rounded-full', recommend ? 'bg-ink' : 'bg-rule')}><span className={cn('absolute top-0.5 size-3 rounded-full bg-paper', recommend ? 'right-0.5' : 'left-0.5')} /></span>
+            </button>
           </div>
-          {member.error && <p role="alert" className="text-[12.5px] text-slate">{member.error}</p>}
-          {primary?.memberConnected && <p role="status" className="text-[12px] text-slate">
-            {research.error ?? (research.status === 'running' ? `Researching public menus and photos: ${research.completed}/${research.total} shops.`
-              : !research.ready ? 'Public menu information is unavailable.'
-                : `Public menus researched for ${research.completed}/${research.total} shops.`)}
-          </p>}
+          {(!primary?.memberConnected || shopsError) && <div role="status" className="flex items-center justify-between gap-3 rounded-md bg-mist px-3 py-2 text-[12px] text-slate">
+            <span>{!primary?.memberConnected ? 'Connect Bilt to discover nearby rewards.' : shopsError}</span>
+            {!primary?.memberConnected ? <Button size="sm" disabled={!primary?.memberEnabled || member.busy} onClick={() => void connect()}>Connect Bilt</Button>
+              : <Button size="sm" variant="outline" disabled={shopsLoading} onClick={retryShops}>Retry</Button>}
+          </div>}
           {tab === 'offers' && (<>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate" />
-            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search within ${milesLabel(radius)}: lunch under $15, 10 min walk`} aria-label={`Search places within ${milesLabel(radius)}`}
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search merchants, food or rewards" aria-label={`Search places within ${milesLabel(radius)}`}
               className="h-10 rounded-md border-0 bg-mist pr-12 pl-9 text-[14px] shadow-none ring-1 ring-rule ring-inset placeholder:text-slate focus-visible:ring-2 focus-visible:ring-ink" />
             {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute top-1/2 right-0 grid size-11 -translate-y-1/2 place-items-center rounded-[4px] text-slate hover:text-ink"><X className="size-3.5" /></button>}
           </div>
@@ -346,14 +381,17 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
               {ask.categories.map((c) => <span key={c} className="rounded-[4px] bg-ink px-2 py-1 font-medium text-paper">{c}</span>)}
             </div>
           )}
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categories">
+          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:thin]" role="group" aria-label="Categories">
             <Chip on={!picked.size} onClick={() => setPicked(new Set())}>All</Chip>
             {categories.map((category) => {
               const Icon = icons[category];
               return <Chip key={category} on={picked.has(category)} onClick={() => toggle(category)}><Icon className="size-3.5" />{category}</Chip>;
             })}
           </div>
-          <DistanceSlider value={radius} onChange={setRadius} max={5} />
+          <div className="flex items-center justify-between gap-2 text-[12px]">
+            <button type="button" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-controls="customer-filters" className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-graphite ring-1 ring-inset ring-rule hover:bg-mist"><Footprints className="size-3.5" />Within {milesLabel(radius)}<ChevronDown className="size-3" /></button>
+            <label className="flex items-center gap-2 text-slate">Sort<select aria-label="Sort offers" value={sort} onChange={(event) => { const value = event.target.value; if (value === 'nearest' || value === 'ending' || value === 'deal') setSort(value); }} className="min-h-8 rounded-md border border-rule bg-paper px-2 text-[12px] text-ink focus-visible:outline-2 focus-visible:outline-ink"><option value="nearest">Nearest</option><option value="ending">Ending soon</option><option value="deal">Biggest discount</option></select></label>
+          </div>
           {autoRadius && !radiusSet && radius > chosenRadius && (
             <p className="-mt-1 text-[12.5px] text-graphite" aria-live="polite">Nothing matched within {milesLabel(chosenRadius)}, so the search widened to {milesLabel(radius)}. Move the slider to set it yourself.</p>
           )}
@@ -361,38 +399,51 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
             {filtersOpen && (
               <motion.div id="customer-filters" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', bounce: 0, duration: 0.3 }} className="overflow-hidden">
                 <div className="mt-1 divide-y divide-rule rounded-xl bg-paper ring-1 ring-rule">
+                  <FilterRow label="Walking distance"><DistanceSlider value={radius} onChange={setRadius} max={5} /></FilterRow>
                   <FilterRow label="Discount">
                     <DiscountFilter value={minDiscount} onChange={setMinDiscount} discounts={inRange.filter((r) => !picked.size || picked.has(r.category)).map((r) => r.discount)} />
                   </FilterRow>
                   <FilterRow label="Price">
                     <PriceSlider value={budget} onChange={setBudget} prices={inRange.filter((r) => !picked.size || picked.has(r.category)).map((r) => r.fromPrice)} />
                   </FilterRow>
-                  <FilterRow label="Sort by">
-                    <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Sort by">
-                      {([['nearest', 'Nearest'], ['ending', 'Ending soon'], ['deal', 'Biggest %']] as const).map(([v, l]) => (
-                        <PickButton key={v} on={sort === v} onClick={() => setSort(v)}>{l}</PickButton>
-                      ))}
+                  <div className="px-4 py-3.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <span className="block text-[14px] font-semibold text-ink">Bilt rewards only</span>
+                        <span className="block text-[12.5px] text-slate">Show places with the rewards you choose</span>
+                      </div>
+                      <button type="button" role="switch" aria-checked={benefitOnly} aria-label="Bilt rewards only" onClick={() => {
+                        setBenefitOnly((on) => !on);
+                        if (!benefitOnly) setRewardTypesOpen(true);
+                      }} className={cn('relative h-6 w-10 shrink-0 rounded-full transition-colors', benefitOnly ? 'bg-ink' : 'bg-rule')}>
+                        <span className={cn('absolute top-0.5 size-5 rounded-full bg-paper shadow-lift transition-[left] duration-150', benefitOnly ? 'left-[18px]' : 'left-0.5')} />
+                      </button>
                     </div>
-                    <p className="mt-2 text-[12.5px] text-slate">{{
-                      nearest: 'Shortest walk first, counting how busy the sidewalks are.',
-                      ending: 'Offers that end soonest first.',
-                      deal: 'Biggest discount first.',
-                    }[sort]}</p>
-                  </FilterRow>
-                  <label className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3.5">
-                    <span>
-                      <span className="block text-[14px] font-semibold text-ink">Bilt benefit only</span>
-                      <span className="block text-[12.5px] text-slate">Places where your Bilt Card earns extra</span>
-                    </span>
-                    <button type="button" role="switch" aria-checked={benefitOnly} aria-label="Bilt benefit only" onClick={() => setBenefitOnly((v) => !v)}
-                      className={cn('relative h-6 w-10 shrink-0 rounded-full transition-colors', benefitOnly ? 'bg-ink' : 'bg-rule')}>
-                      <span className={cn('absolute top-0.5 size-5 rounded-full bg-paper shadow-lift transition-[left] duration-150', benefitOnly ? 'left-[18px]' : 'left-0.5')} />
+                    <button type="button" aria-expanded={rewardTypesOpen} aria-controls="bilt-reward-types" onClick={() => setRewardTypesOpen((open) => !open)}
+                      className="mt-2 flex items-center gap-1 text-[12.5px] font-medium text-graphite hover:text-ink">
+                      {rewardTypesOpen ? 'Hide reward types' : 'Choose reward types'}
+                      <ChevronDown className={cn('size-3.5 transition-transform', rewardTypesOpen && 'rotate-180')} />
                     </button>
-                  </label>
+                    {rewardTypesOpen && <fieldset id="bilt-reward-types" className="mt-3 space-y-2 border-t border-rule pt-3">
+                      <legend className="sr-only">Bilt reward types</legend>
+                      {([['dining', 'Bilt Dining rewards', 'Extra points at participating restaurants'], ['member_offer', 'Member offers', 'Offers available through your Bilt account']] as const).map(([type, label, detail]) => (
+                        <label key={type} className="flex cursor-pointer items-start gap-3 rounded-lg p-2 hover:bg-mist">
+                          <input type="checkbox" checked={rewardTypes.has(type)} disabled={rewardTypes.has(type) && rewardTypes.size === 1}
+                            onChange={() => setRewardTypes((current) => {
+                              const next = new Set(current);
+                              if (next.has(type)) next.delete(type); else next.add(type);
+                              return next;
+                            })} className="mt-0.5 size-4 accent-ink" />
+                          <span><span className="block text-[13px] font-medium text-ink">{label}</span><span className="block text-[12px] text-slate">{detail}</span></span>
+                        </label>
+                      ))}
+                      {!member.connected && <p className="px-2 text-[12px] text-slate">Connect your Bilt account to see member offers.</p>}
+                    </fieldset>}
+                  </div>
                   {filterCount > 0 && (
                     <div className="px-4 py-3">
                       <button type="button" className="text-[13px] font-medium text-ink underline decoration-rule underline-offset-4 hover:decoration-ink"
-                        onClick={() => { setMinDiscount(0); setBudget(null); setSort('nearest'); setBenefitOnly(false); }}>Clear filters</button>
+                        onClick={() => { setMinDiscount(0); setBudget(null); setSort('nearest'); setBenefitOnly(false); setRewardTypes(new Set(['dining', 'member_offer'])); setRewardTypesOpen(false); }}>Clear filters</button>
                     </div>
                   )}
                 </div>
@@ -405,15 +456,21 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
         {tab === 'activity' ? (
           <ActivityView now={now} onBrowse={() => setTab('offers')}
             claims={serverClaims.map(({ id, state }) => <ClaimCard key={id} merchantId={id} state={state!} now={now} onCheckout={() => openOffer(`server:${id}`)} />)}
-            held={held} onOpenHeld={(offerId) => openOffer(offerId)} onRelease={() => {}}
-            approaches={activeView ? <CustomerApproaches routeFor={(merchantId) => approachRoutes.get(merchantId) ?? null} /> : null}
+            held={held} onOpenHeld={(offerId) => openOffer(offerId)} onRelease={(id) => updatePickupOrder(id, { status: 'cancelled' })}
+            approaches={activeView ? <CustomerApproaches routeFor={approachRoute} /> : null}
             shops={<CustomerShops shops={neighborhoodShops} selected={activeView ? shopProfile : null} onSelect={selectShop} onClose={() => setShopProfile(null)} />}
-            benefits={benefits} local={[]} points={member.connected ? member.points : null} revision={server.version}
+            benefits={benefits} local={pickupOrders.filter((order) => order.id.startsWith('local:') && isOwnPickup(order) && ['paid', 'collected'].includes(order.status)).slice(0, 10)
+              .map((order) => ({ id: order.id, merchant: order.merchant, item: order.item, amount: order.total,
+                saved: Math.max(0, (order.original ?? order.total) - order.total), at: order.created }))}
+            points={member.connected ? member.points : null} revision={server.version}
             connected={member.connected} pointsLoading={member.loadingPoints} pointsError={member.pointsError} onRefreshPoints={() => void loadPoints()}
             partners={partners} needsConnect={needsConnect || Boolean(primary?.memberEnabled && !primary.memberConnected)} canConnect={Boolean(primary?.memberEnabled)} onConnect={() => void connect()}
             offerAt={(name) => rows.find((r) => r.merchant.toLowerCase() === name.toLowerCase() || name.toLowerCase().includes(r.merchant.toLowerCase()))?.id ?? null}
             onOpenOffer={(id) => { setTab('offers'); openOffer(id); }} />
         ) : (<>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule bg-mist/40 px-4 py-2 text-[11px] text-slate" role="status">
+          <span>{shopsLoading ? 'Updating nearby merchants…' : `${visible.length} offers in this area`}</span><span>{places.length} Bilt shops nearby</span>
+        </div>
         <OfferCatalogue partnerFor={partnerFor} onScroll={scrollCatalogue} rows={visible} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
           onOpen={(id) => { setPreview(null); if (id === selected) setSelected(null); else openOffer(id); }}
           onPreview={(id, rect) => {
@@ -437,23 +494,21 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
 
       <section ref={mapSection} className={cn("absolute inset-0 z-40 min-h-0 bg-paper lg:relative lg:inset-auto lg:z-auto lg:block lg:h-full lg:flex-1", !mobileMap && "hidden")} aria-label="Map of nearby offers">
         <Button variant="outline" className="absolute right-3 top-3 z-[110] bg-paper lg:hidden" onClick={() => { setMobileMap(false); setSelected(null); }}>Back to offers</Button>
-        {activeView && <CityMap className="absolute inset-0" ringCenter={you} radius={metres} radiusLabel={milesLabel(radius)} you={you} maxZoomOut={28000}
+        {activeView && <CityMap className="absolute inset-0" ringCenter={you} radius={metres} overviewRadius={showStorePins ? 5 * MILE : undefined} radiusLabel={milesLabel(radius)} you={showStorePins ? you : null} maxZoomOut={28000}
           paused={!prefs || editingPrefs || settingsOpen || catalogueScrolling || (window.innerWidth < 1024 && !mobileMap)}
           onRadiusChange={(m) => setRadius(Math.min(5, Math.max(0.1, m / MILE)))} onRadiusCommit={(m) => setRadius(Math.round(Math.min(5, Math.max(0.1, m / MILE)) * 20) / 20)}
-          traffic={showTraffic ? { day: dayType(), hour: hourNow() } : null}
-          markers={uniqueShopMarkers([...placeMarkers, ...markers])} onSelect={(id) => { if (id.startsWith('place:')) { setSelected(null); setPlaceId((cur) => (cur === id.slice(6) ? null : id.slice(6))); } else if (id.startsWith('shop:')) selectShop(id.slice(5)); else { setPlaceId(null); setSelected((cur) => (cur === id ? null : id)); } }} route={route?.points ?? null}>
-          <div className="pointer-events-none absolute top-4 left-4">
-            <button type="button" aria-pressed={showTraffic} onClick={() => setShowTraffic((v) => !v)}
-              className={cn('pointer-events-auto flex h-9 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium shadow-lift transition-colors', showTraffic ? 'bg-ink text-paper' : 'bg-paper text-graphite hover:text-ink')}>
-              <Footprints className="size-4" />Busy sidewalks
-            </button>
-          </div>
-          <AnimatePresence>{openPlace && !active && <PlacePanel key={openPlace.id} place={openPlace} research={researchById.get(openPlace.id)} onClose={() => setPlaceId(null)} />}</AnimatePresence>
-          <AnimatePresence>{previewRow && <OfferPreview key="preview" row={previewRow} top={preview!.top} now={now} benefits={benefits} partner={partnerFor(previewRow.merchant)} />}</AnimatePresence>
+          traffic={{ day: dayType(), hour: hourNow() }}
+          markers={customerMapMarkers([...placeMarkers, ...markers], you, metres, showStorePins, 5 * MILE)} onSelect={(id) => { if (id.startsWith('place:')) { setSelected(null); setPlaceId((cur) => (cur === id.slice(6) ? null : id.slice(6))); } else if (id.startsWith('shop:')) selectShop(id.slice(5)); else { setPlaceId(null); setSelected((cur) => (cur === id ? null : id)); } }} route={showStorePins ? route?.points ?? null : null} routeLegs={showStorePins ? route?.legs ?? null : null}>
+          <AnimatePresence>{shopsLoading && <MapProgress key="map-progress" label="Updating nearby merchants" />}</AnimatePresence>
+          <AnimatePresence>{showStorePins && openPlace && !active && <PlacePanel key={openPlace.id} place={openPlace} research={researchById.get(openPlace.id)} onClose={() => setPlaceId(null)} />}</AnimatePresence>
           <AnimatePresence>
-            {active && route && (
-              <StorePanel key={active.id} row={active} walk={route} ask={ask} benefits={benefits} partner={partnerFor(active.merchant)} research={researchById.get(active.server?.merchantId ?? active.id.replace(/^demo:/, ''))} onClose={() => setSelected(null)}
-                pickup={pickupFor(active, server.get(active.server?.merchantId ?? '__none'))} />
+            {recommend && activeView && !active && !openPlace && !previewRow && visible.length > 0 && <OfferCarousel key="recommendations" rows={visible} paused={!prefs || editingPrefs || settingsOpen || (window.innerWidth < 1024 && !mobileMap)} onOpen={openOffer} />}
+          </AnimatePresence>
+          <AnimatePresence>{showStorePins && previewRow && <OfferPreview key="preview" row={previewRow} top={preview!.top} now={now} benefits={benefits} partner={partnerFor(previewRow.merchant)} />}</AnimatePresence>
+          <AnimatePresence>
+            {showStorePins && active && route && (
+              <StorePanel key={active.id} row={active} walk={route} travelMode={travelMode} onTravelMode={setTravelMode} ask={ask} benefits={benefits} partner={partnerFor(active.merchant)} research={researchById.get(active.server?.merchantId ?? active.id.replace(/^demo:/, ''))} onClose={() => setSelected(null)}
+                pickup={pickupFor(active, server.get(active.server?.merchantId ?? '__none'), pickupOrders)} onOrdered={() => setTab('activity')} />
             )}
           </AnimatePresence>
         </CityMap>}
@@ -469,11 +524,11 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
  */
 function SidebarTabs({ tab, onTab, activeCount }: { tab: 'offers' | 'activity'; onTab: (t: 'offers' | 'activity') => void; activeCount: number }) {
   return (
-    <div className="grid grid-cols-2 rounded-xl bg-mist p-1" role="tablist" aria-label="Sidebar">
+    <div className="flex items-center gap-5" role="tablist" aria-label="Sidebar">
       {([['offers', 'Offers'], ['activity', 'Activity']] as const).map(([id, label]) => (
         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => onTab(id)}
-          className={cn('flex h-9 items-center justify-center gap-2 rounded-lg! text-[13.5px] font-semibold transition-[background-color,color,box-shadow] duration-150',
-            tab === id ? 'bg-paper text-ink shadow-lift' : 'text-slate hover:text-ink')}>
+          className={cn('relative flex h-10 items-center justify-center gap-2 border-b-2 px-1 text-[13px] font-medium transition-colors',
+            tab === id ? 'border-ink text-ink' : 'border-transparent text-slate hover:text-ink')}>
           {label}
           {id === 'activity' && activeCount > 0 && <span className="grid size-5 place-items-center rounded-full bg-ink text-[11px] text-paper tnum" aria-label={`${activeCount} active`}>{activeCount}</span>}
         </button>
@@ -482,7 +537,7 @@ function SidebarTabs({ tab, onTab, activeCount }: { tab: 'offers' | 'activity'; 
   );
 }
 
-type LocalOrder = { id: string; merchant: string; item: string; amount: number; saved: number; points: number; at: number };
+type LocalOrder = { id: string; merchant: string; item: string; amount: number; saved: number; at: number };
 
 /** Everything about the customer rather than the neighborhood's offers, as one connected page. */
 function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, approaches, shops, benefits, local, points, revision, partners, needsConnect, canConnect, onConnect, offerAt, onOpenOffer, connected, pointsLoading, pointsError, onRefreshPoints }: {
@@ -611,9 +666,129 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
 }
 
 
+type CarouselRow = Row & { walk: Trip };
+
+function carouselIndex(ids: string[], current: string) {
+  return Math.max(0, ids.indexOf(current));
+}
+
+function OfferCarousel({ rows, onOpen, paused }: { rows: CarouselRow[]; onOpen: (id: string) => void; paused: boolean }) {
+  const reducedMotion = useReducedMotion();
+  const present = useIsPresent();
+  const [focused, setFocused] = useState(false);
+  const [selection, setSelection] = useState({ id: rows[0]?.id ?? '', turn: 0 });
+  const [direction, setDirection] = useState(-1);
+  const ids = rows.map((row) => row.id);
+  const n = rows.length;
+  const index = carouselIndex(ids, selection.id);
+  const top = rows[index];
+  const next = rows[(index + 1) % n];
+  useEffect(() => {
+    if (top && top.id !== selection.id) setSelection((current) => ({ ...current, id: top.id }));
+  }, [top?.id, selection.id]);
+  const deal = (dir: number) => {
+    if (n < 2) return;
+    setDirection(dir);
+    setSelection((current) => {
+      const at = carouselIndex(ids, current.id);
+      return { id: rows[(at + (dir < 0 ? 1 : -1) + n) % n].id, turn: current.turn + 1 };
+    });
+  };
+  if (!top) return null;
+  return (
+    <motion.section id="recommended-promotions" aria-label="Recommended promotions" aria-hidden={!present} inert={!present}
+      initial={reducedMotion ? false : { opacity: 0, x: 24, y: -8, scale: 0.96 }}
+      animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+      exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, x: 16, y: -6, scale: 0.98, transition: { duration: 0.16, ease: [0.16, 1, 0.3, 1] } }}
+      transition={reducedMotion ? { duration: 0 } : { type: 'spring', bounce: 0, duration: 0.3 }}
+      style={{ transformOrigin: 'top right', pointerEvents: present ? 'auto' : 'none' }}
+      className="absolute top-16 right-4 left-4 z-30 sm:left-auto sm:top-4 sm:w-[500px] sm:max-w-[calc(100%-2rem)]"
+      onFocusCapture={() => setFocused(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
+      <div className="relative h-[540px] max-h-[calc(100dvh-10rem)] min-h-[280px]">
+        {n > 1 && (
+          <div className="absolute inset-0 translate-y-3 scale-[0.95] overflow-hidden rounded-2xl bg-paper opacity-80 shadow-lift ring-1 ring-rule" aria-hidden>
+            <CardFace row={next} />
+          </div>
+        )}
+        <AnimatePresence initial={false} custom={top.id === selection.id ? direction : 0}>
+          <SwipeCard key={`${top.id}-${selection.turn}`} skipEntrance={top.id !== selection.id} row={top} total={n} paused={paused || focused || !present} onTimeout={() => deal(-1)}
+            onFling={deal} onOpen={() => onOpen(top.id)} />
+        </AnimatePresence>
+      </div>
+    </motion.section>
+  );
+}
+
+function SwipeCard({ row, total, paused, onTimeout, onFling, onOpen, skipEntrance = false }: {
+  skipEntrance?: boolean;
+  row: CarouselRow; total: number; paused: boolean; onTimeout: () => void; onFling: (dir: number) => void; onOpen: () => void;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const present = useIsPresent();
+  const reducedMotion = useReducedMotion();
+  const x = useMotionValue(0);
+  const rotate = useTransform(x, [-320, 0, 320], [-14, 0, 14]);
+  const moved = useRef(false);
+  return (
+    <motion.div
+      className="absolute inset-0 cursor-grab touch-pan-y rounded-3xl select-none active:cursor-grabbing"
+      style={{ x, rotate }}
+      initial={skipEntrance || reducedMotion ? false : { scale: 0.95, y: 12, opacity: 0.8 }}
+      animate={{ scale: 1, y: 0, opacity: 1, transition: { type: 'spring', stiffness: 420, damping: 30 } }}
+      variants={{ exit: (dir: number) => ({ x: dir * 560, rotate: dir * 24, opacity: 0, transition: { duration: dir === 0 || reducedMotion ? 0 : 0.25 } }) }}
+      exit="exit"
+      drag={present && total > 1 ? 'x' : false}
+      dragSnapToOrigin
+      dragElastic={0.9}
+      onPointerCancel={() => { setDragging(false); moved.current = false; x.set(0); }}
+      onDragStart={() => { setDragging(true); moved.current = true; }}
+      onDragEnd={(_, info) => {
+        setDragging(false);
+        const flung = Math.abs(info.offset.x) > 110 || Math.abs(info.velocity.x) > 650;
+        if (present && flung) onFling((Math.abs(info.offset.x) > 110 ? info.offset.x : info.velocity.x) < 0 ? -1 : 1);
+        setTimeout(() => { moved.current = false; }, 0);
+      }}
+      onTap={() => { if (present && !moved.current) onOpen(); }}
+      role="button" tabIndex={0} aria-label={`${row.merchant}, ${row.discount}% off. Swipe for more offers, or press Enter to open.`}
+      onKeyDown={(e) => {
+        if (!present) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); onFling(-1); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); onFling(1); }
+      }}
+    >
+      <BackgroundGradient containerClassName="h-full" className="h-full overflow-hidden rounded-[22px] bg-white" animate={present}>
+      <CardFace row={row} />
+      </BackgroundGradient>
+      <svg className="pointer-events-none absolute inset-0 z-20 size-full overflow-visible" aria-hidden="true" fill="none">
+        <rect x="2" y="2" rx="22" pathLength="100" stroke="black" strokeWidth="3" strokeLinecap="round" strokeDasharray="100" strokeDashoffset={100}
+          style={{ width: 'calc(100% - 4px)', height: 'calc(100% - 4px)', animation: reducedMotion || total < 2 ? undefined : 'pulse-perimeter 10000ms linear forwards', animationPlayState: paused || dragging ? 'paused' : 'running' }}
+          onAnimationEnd={() => { if (present && total > 1 && !reducedMotion) onTimeout(); }} />
+      </svg>
+    </motion.div>
+  );
+}
+
+function CardFace({ row }: { row: CarouselRow }) {
+  return (
+    <div className="pointer-events-none flex h-full flex-col">
+      <div className="h-[45%] min-h-0 w-full shrink-0 overflow-hidden"><OfferThumbnail row={row} /></div>
+      <div className="flex flex-1 flex-col p-4">
+        <p className="truncate text-[24px] leading-tight font-bold tracking-[-0.03em] text-ink">{row.merchant}</p>
+        <p className="mt-0.5 truncate text-[16px] text-graphite">{row.headline}</p>
+        <div className="mt-auto flex items-baseline gap-3 text-[13px] tnum">
+          <span className="text-[30px] leading-none font-bold tracking-[-0.035em] text-ink">{row.discount}% off</span>
+          <span className="text-[14px] text-slate">from {money(row.fromPrice)}</span>
+          <span className="ml-auto text-[14px] text-slate">{tripLabel(row.walk, mins(row.walk.seconds))}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onScroll, onPreview, partnerFor }: {
   partnerFor: (name: string) => Partner | null;
-  rows: (Row & { walk: Walk })[]; selected: string | null; preview: string | null; benefits: MemberOffer[];
+  rows: (Row & { walk: Trip })[]; selected: string | null; preview: string | null; benefits: MemberOffer[];
   fresh: (id: string) => boolean; onOpen: (id: string) => void; onScroll: () => void;
   onPreview: (id: string | null, rect?: DOMRect) => void;
 }) {
@@ -626,28 +801,30 @@ function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onSc
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <ul onScroll={() => { onScroll(); show(null, undefined, 0); }} onPointerLeave={() => show(null, undefined, 140)}
-      className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-mist/60 p-3 [overflow-anchor:none]" aria-label="Nearby offers">
+      className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-paper px-2 py-2 [overflow-anchor:none]" aria-label="Nearby offers">
       {rows.map((row) => {
         const on = row.id === preview || row.id === selected;
         const benefit = benefitFor(benefits, row.merchant);
+        const partner = partnerFor(row.merchant);
         return (
           <li key={row.id} data-offer-id={row.id}>
             <button type="button" onClick={() => onOpen(row.id)} aria-pressed={row.id === selected}
               onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(row.id, e.currentTarget); }}
               onFocus={(e) => show(row.id, e.currentTarget, 0)} onBlur={() => show(null, undefined, 120)}
-              className={cn('flex w-full items-center gap-4 rounded-2xl border p-3 text-left transition-[background-color,border-color,box-shadow] duration-150',
-                on ? 'border-ink/15 bg-paper shadow-lift' : 'border-transparent bg-paper/80 hover:bg-paper')}>
-              <span className="size-20 shrink-0 overflow-hidden rounded-xl outline-1 -outline-offset-1 outline-black/10"><OfferThumbnail row={row} /></span>
+              data-on={on}
+              className={cn('offer-row group flex w-full items-center gap-4 rounded-xl! bg-paper px-3 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink',
+                row.id === selected && 'ring-1 ring-ink ring-inset')}>
+              <span className="offer-thumb size-20 shrink-0 overflow-hidden rounded-lg outline-1 -outline-offset-1 outline-black/10"><OfferThumbnail row={row} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-[16.5px] leading-tight font-semibold text-ink">{row.merchant}</span>
-                  <span className="shrink-0 text-[16px] font-semibold text-ink tnum">{money(row.fromPrice)}</span>
+                  <span className="truncate text-[17px] leading-tight font-semibold text-ink">{row.merchant}</span>
+                  <span className="shrink-0 text-[17px] font-semibold text-ink tnum">{money(row.fromPrice)}</span>
                 </span>
-                <span className="mt-0.5 block truncate text-[13.5px] text-graphite">{row.headline}</span>
-                <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-slate tnum">
+                <span className="mt-1.5 block truncate text-[14px] text-slate">{row.headline}</span>
+                <span className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-slate tnum">
                   <span className="font-semibold text-ink">{row.discount}% off</span>
-                  <span>{mins(row.walk.seconds)} min walk</span>
-                  {partnerFor(row.merchant)?.diningPartner ? <span className="font-medium text-ink">Bilt partner</span> : benefit && <span>Bilt benefit</span>}
+                  <span>{tripLabel(row.walk, mins(row.walk.seconds))}</span>
+                  {partner?.diningPartner ? <span className="rounded bg-mist px-1.5 py-0.5 font-medium text-ink">{partner.multiplier ? `${partner.multiplier}× Bilt points` : 'Bilt rewards'}</span> : benefit && <span>Bilt benefit</span>}
                   {fresh(row.id) && <span className="font-semibold text-ink">New nearby</span>}
                 </span>
               </span>
@@ -708,7 +885,7 @@ function PlacePanel({ place, research, onClose }: { place: Partner; research?: R
   );
 }
 
-function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk: Walk }; top: number; now: number; benefits: MemberOffer[]; partner: Partner | null }) {
+function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk: Trip }; top: number; now: number; benefits: MemberOffer[]; partner: Partner | null }) {
   const left = Math.max(0, Math.ceil((row.expires - now) / 60000));
   const benefit = benefitFor(benefits, row.merchant);
   const items = row.menu.filter((m) => m.deal).slice(0, 3);
@@ -736,7 +913,7 @@ function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk:
           ))}
         </ul>
         <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-rule pt-3 text-[11.5px] text-slate">
-          <div><dt>Walk</dt><dd className="text-[15px] font-semibold text-ink tnum">{mins(row.walk.seconds)} min</dd></div>
+          <div><dt>{row.walk.kind === 'walk' ? 'Walk' : row.walk.kind === 'bike' ? 'Bike' : 'Trip'}</dt><dd className="text-[15px] font-semibold text-ink tnum">{mins(row.walk.seconds)} min</dd></div>
           <div><dt>Ends in</dt><dd className="text-[15px] font-semibold text-ink tnum">{left} min</dd></div>
           <div><dt>Left</dt><dd className="text-[15px] font-semibold text-ink tnum">{row.available}</dd></div>
         </dl>
@@ -751,7 +928,7 @@ function OfferPreview({ row, top, now, benefits, partner }: { row: Row & { walk:
 function OfferThumbnail({ row }: { row: Pick<Row, 'id' | 'merchant' | 'headline' | 'category' | 'server' | 'photo'> & { menu?: MenuLine[] } }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (row.photo && failed !== row.photo && /^\/menu-images\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(row.photo)) return <img src={row.photo} alt={row.headline} loading="lazy" onError={() => setFailed(row.photo!)} className="size-full object-cover" />;
-  return <Photo id={offerPhoto(row)} alt={`${row.headline} at ${row.merchant}`} className="size-full transition-transform duration-300 ease-out group-hover:scale-110" />;
+  return <Photo id={offerPhoto(row)} alt={`${row.headline} at ${row.merchant}`} className="size-full" />;
 }
 
 
@@ -774,10 +951,10 @@ function ClaimCard({ merchantId, state, now, onCheckout }: { merchantId: string;
 
 type PanelTab = 'offer' | 'reviews' | 'info';
 
-type Pickup = { id: string; item: string; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'demo' | 'payment' | 'checkout' } | null;
+type Pickup = { id: string; item: string; price: number; expires: number; confirm: () => Promise<boolean>; phase: 'local' | 'demo' | 'payment' | 'checkout' } | null;
 
 /** What the customer is on their way to collect at this place, if anything. */
-function pickupFor(row: Row, state: ServerState | null): Pickup {
+function pickupFor(row: Row, state: ServerState | null, localOrders: PickupOrder[] = []): Pickup {
   if (row.server && state?.claim && state.claim.status !== 'completed') {
     const claim = state.claim;
     const offer = state.offer;
@@ -795,10 +972,23 @@ function pickupFor(row: Row, state: ServerState | null): Pickup {
       },
     };
   }
+  if (!row.server) {
+    const order = localOrders.find((order) => order.id.startsWith('local:') && order.merchantId === row.id.replace(/^demo:/, '')
+      && isOwnPickup(order) && pickupStatus(order) === 'reserved');
+    if (order) return { id: order.id, item: order.item, price: order.total, expires: order.expires, phase: 'local',
+      confirm: async () => {
+        const current = getPickupOrders().find((item) => item.id === order.id);
+        if (!current || !isOwnPickup(current)) throw new Error('This order is no longer available.');
+        if (current.status === 'paid' || current.status === 'collected') return true;
+        if (pickupStatus(current) !== 'reserved') throw new Error('This order is no longer available.');
+        updatePickupOrder(order.id, { status: 'paid' });
+        return true;
+      } };
+  }
   return null;
 }
 
-function StorePanel({ row, walk, ask, benefits, partner, research, onClose, pickup }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[]; partner: Partner | null; research?: ResearchedShop; onClose: () => void; pickup: Pickup }) {
+function StorePanel({ row, walk, travelMode, onTravelMode, ask, benefits, partner, research, onClose, pickup, onOrdered }: { row: Row; walk: Trip; travelMode: TravelMode; onTravelMode: (mode: TravelMode) => void; ask: Ask; benefits: MemberOffer[]; partner: Partner | null; research?: ResearchedShop; onClose: () => void; pickup: Pickup; onOrdered?: () => void }) {
   const reserved = Boolean(pickup);
   const deals = row.menu.filter((m) => m.deal);
   const [tab, setTab] = useState<PanelTab>('offer');
@@ -817,7 +1007,6 @@ function StorePanel({ row, walk, ask, benefits, partner, research, onClose, pick
       role="dialog" aria-label={row.merchant} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
     >
       <div className="h-56 w-full shrink-0 overflow-hidden"><OfferThumbnail row={row} /></div>
-      {photoCredits[offerPhoto(row)] && <a href={photoCredits[offerPhoto(row)].page} target="_blank" rel="noopener noreferrer" className="px-5 pt-1 text-[10px] text-slate underline">Photo: {photoCredits[offerPhoto(row)].author} · {photoCredits[offerPhoto(row)].license} · cropped and resized</a>}
 
       <header className="shrink-0 px-5 pt-5">
         <div className="flex items-start justify-between gap-3">
@@ -840,9 +1029,12 @@ function StorePanel({ row, walk, ask, benefits, partner, research, onClose, pick
 
         <dl className="mt-4 grid grid-cols-2 border-y border-rule">
           <div className="py-3 pr-3">
-            <dt className="text-[12px] text-slate">Walk</dt>
+            <dt className="text-[12px] text-slate">{walk.kind === 'walk' ? 'Estimated walk' : `Estimated ${tripMode(walk)}`}</dt>
             <dd className="mt-0.5 text-[26px] leading-tight font-bold tracking-[-0.02em] text-ink tnum">{mins(walk.seconds)} min</dd>
-            <dd className="text-[12px] text-slate tnum">{formatMiles(walk.metres)}{slower ? `, busy on ${walk.busiest ?? 'the way'}` : ', clear sidewalks'}</dd>
+            <dd className="text-[12px] text-slate tnum">{walk.kind === 'walk'
+              ? `${formatMiles(walk.metres)}${slower ? `, busy on ${walk.busiest ?? 'the way'}` : ', clear sidewalks'}`
+              : walk.kind === 'bike' ? `${formatMiles(walk.metres)} on streets, including locking up`
+              : `${walk.legs.filter((leg) => leg.line).map((leg) => leg.line).join(' → ')}, ${mins(walk.legs.reduce((sum, leg) => sum + (leg.kind === 'walk' ? leg.seconds : 0), 0))} min on foot`}</dd>
           </div>
           <div className="border-l border-rule py-3 pl-4">
             <dt className="text-[12px] text-slate">Offer</dt>
@@ -850,6 +1042,11 @@ function StorePanel({ row, walk, ask, benefits, partner, research, onClose, pick
             <dd className="text-[12px] text-slate tnum">{soldOut ? 'All claimed' : `${row.available} left`}</dd>
           </div>
         </dl>
+
+        <Segmented className="mt-3" label="Estimated map preview" value={travelMode} options={TRAVEL_MODES} onChange={onTravelMode} />
+        {travelMode === 'subway' && walk.kind === 'walk' && (
+          <p className="mt-2 text-[12px] text-slate">No {travelMode} serves this trip within a short walk, so this is the walking route.</p>
+        )}
 
         <div className="mt-3 flex gap-5 border-b border-rule text-[13.5px]" role="tablist">
           {(['offer', 'reviews', 'info'] as const).map((t) => (
@@ -862,6 +1059,7 @@ function StorePanel({ row, walk, ask, benefits, partner, research, onClose, pick
       </header>
 
       <div className="flex-1 overflow-y-auto px-5 py-3">
+        {tab === 'offer' && walk.kind === 'transit' && <details className="mb-3 text-[12px] text-slate"><summary>Estimated map route</summary><TripSteps trip={walk} /></details>}
         {tab === 'offer' && <WhyThis row={row} walk={walk} ask={ask} benefits={benefits} />}
         {tab === 'offer' && benefit && <BenefitNote offer={benefit} />}
         {tab === 'offer' && (
@@ -907,9 +1105,8 @@ function StorePanel({ row, walk, ask, benefits, partner, research, onClose, pick
       </div>
 
       <footer className="grid shrink-0 grid-cols-[auto_1fr] gap-2 border-t border-rule bg-paper p-3">
-        <DirectionsButton lat={row.lat} lng={row.lng} className="h-11" />
-        <>{row.simulated ? <Button asChild className="h-11"><a href={chosen?.source ?? partner?.website ?? `https://www.google.com/search?q=${encodeURIComponent(`${row.merchant} ${row.address} menu`)}`} target="_blank" rel="noopener noreferrer">{chosen?.source || partner?.website ? 'View menu' : 'Find menu'}</a></Button>
-          : pickup ? <PickupPanel row={row} pickup={pickup} onClose={onClose} /> : <Button className="h-11 text-[14px]" disabled={soldOut || reserved || !chosen || reserving}
+        <DirectionsButton lat={row.lat} lng={row.lng} mode={walk.kind} className="h-11" />
+        <>{pickup ? <PickupPanel row={row} pickup={pickup} onClose={onClose} onComplete={onOrdered} /> : <StatefulButton className="h-11 text-[14px]" loading={reserving} success={reserved} disabled={soldOut || reserved || !chosen}
           onClick={() => {
             if (!chosen || reservePending.current) return;
             if (row.server && chosen.offerId) {
@@ -918,26 +1115,35 @@ function StorePanel({ row, walk, ask, benefits, partner, research, onClose, pick
               act('claims', { id: chosen.offerId }, row.server.merchantId)
                 .then((data) => {
                   if (data.claim) recordPickupOrder({ id: data.claim.id, merchantId: row.server!.merchantId, merchant: row.merchant,
-                    item: chosen.name, total: chosen.sale ?? discounted(chosen.price, row.discount), expires: data.claim.expires, mode: data.mode });
+                    item: chosen.name, total: chosen.sale ?? discounted(chosen.price, row.discount), expires: data.claim.expires, mode: data.mode,
+                    journey: data.mode === 'demo' ? createApproachPlan(walk.points, walk.seconds, undefined, walk.times) : null });
                   notify(`${chosen.name} reserved at ${row.merchant}. Finish the order from your reservations.`);
                 })
                 .catch((error: Error) => notify(error.message, true))
                 .finally(() => { reservePending.current = false; setReserving(false); });
               return;
             }
-            // Every offer comes from a Pulse shop; there is no local reservation path.
-            notify('This offer is no longer available.', true);
+            if (!row.server) {
+              reservePending.current = true;
+              try {
+                reserveNeighborhoodOrder({ merchantId: row.id.replace(/^demo:/, ''), merchant: row.merchant, item: chosen.name,
+                  total: chosen.sale ?? discounted(chosen.price, row.discount), original: chosen.price, walk });
+                notify(`${chosen.name} selected. Confirm your order below.`);
+              } catch (error) { notify(error instanceof Error ? error.message : 'Could not prepare your order.', true); }
+              finally { reservePending.current = false; }
+            }
           }}>
-          {reserving ? 'Reserving…' : reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Reserve for ${money(chosen.sale ?? discounted(chosen.price, row.discount))}` : 'Reserve'}
-        </Button>}</>
+          {reserving ? 'Preparing order…' : reserved ? <><Check className="size-4" />Reserved</> : soldOut ? 'All claimed' : chosen ? `Order for ${money(chosen.sale ?? discounted(chosen.price, row.discount))}` : 'Order'}
+        </StatefulButton>}</>
       </footer>
     </motion.aside>
   );
 }
 
 /** Confirm a held order directly in the offer's action bar. */
-function PickupPanel({ row, pickup, onClose }: { row: Row; pickup: NonNullable<Pickup>; onClose: () => void }) {
+function PickupPanel({ row, pickup, onClose, onComplete }: { row: Row; pickup: NonNullable<Pickup>; onClose: () => void; onComplete?: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [complete, setComplete] = useState(false);
   const pending = useRef(false);
   const expired = pickup.expires <= Date.now();
   const submit = async () => {
@@ -946,21 +1152,60 @@ function PickupPanel({ row, pickup, onClose }: { row: Row; pickup: NonNullable<P
     setBusy(true);
     try {
       const completed = await pickup.confirm();
-      if (completed) { notify(`Order complete at ${row.merchant}.`); onClose(); }
+      if (completed) {
+        setComplete(true);
+        notify(`Order complete at ${row.merchant}.`);
+        window.setTimeout(() => { onComplete?.(); onClose(); }, 450);
+      }
       else if (pickup.phase === 'checkout') notify('Payment is still pending.');
     } catch (error) { notify((error as Error).message, true); }
     finally { pending.current = false; setBusy(false); }
   };
   return <span className="flex flex-col gap-1.5">
-    <Button className="h-11 text-[14px]" disabled={busy || expired} onClick={() => void submit()}>
-      {busy ? 'Confirming…' : expired ? 'Reservation expired' : pickup.phase === 'demo' ? `Place order · ${money(pickup.price)}` : pickup.phase === 'checkout' ? 'Check payment status' : 'Continue to Bilt'}
-    </Button>
+    <StatefulButton className="h-11 text-[14px]" loading={busy} success={complete} disabled={expired || complete} onClick={() => void submit()}>
+      {busy ? 'Confirming…' : expired ? 'Reservation expired' : pickup.phase === 'demo' || pickup.phase === 'local' ? `Place order · ${money(pickup.price)}` : pickup.phase === 'checkout' ? 'Check payment status' : 'Continue to Bilt'}
+    </StatefulButton>
     {pickup.phase === 'demo' && !expired && <span className="text-center text-[12px] text-slate">Pays with Bilt’s test Mastercard ending 1111. No real charge.</span>}
-    {pickup.phase !== 'demo' && !expired && <span className="text-center text-[12px] text-slate">On Bilt’s staging checkout, use the test card 5555 4444 3333 1111, 03/30, CVC 737.</span>}
+    {(pickup.phase === 'payment' || pickup.phase === 'checkout') && !expired && <span className="text-center text-[12px] text-slate">On Bilt’s staging checkout, use the test card 5555 4444 3333 1111, 03/30, CVC 737.</span>}
   </span>;
 }
 
-function WhyThis({ row, walk, ask, benefits }: { row: Row; walk: Walk; ask: Ask; benefits: MemberOffer[] }) {
+/** A thin pulsing bar across the top of the map while its merchants are refreshing. */
+function MapProgress({ label }: { label: string }) {
+  return (
+    <motion.div role="progressbar" aria-label={label} aria-busy="true" className="map-progress"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.3 } }} transition={{ duration: 0.15 }} />
+  );
+}
+
+/** Step-by-step transit directions: walk to the stop, ride, change, walk to the shop. */
+function TripSteps({ trip }: { trip: Trip }) {
+  const steps = trip.legs.filter((leg) => leg.kind !== 'walk' || leg.metres >= 40);
+  return (
+    <ol className="mb-3 space-y-2 rounded-md border border-rule p-3 text-[13px]" aria-label="Directions">
+      {steps.map((leg, i) => {
+        const next = steps[i + 1];
+        const Icon = leg.kind === 'walk' ? Footprints : leg.kind === 'bike' ? Bike : leg.kind === 'subway' ? TrainFront : Bus;
+        return (
+          <li key={i} className="flex items-start gap-2.5">
+            <Icon className="mt-0.5 size-4 shrink-0 text-slate" aria-hidden />
+            {leg.kind === 'walk' ? (
+              <span className="text-graphite tnum">Walk {mins(leg.seconds)} min {next?.from ? `to ${next.from}` : i === steps.length - 1 ? 'to the shop' : ''}</span>
+            ) : (
+              <span className="min-w-0 text-graphite tnum">
+                <span className="mr-1.5 inline-grid min-w-6 place-items-center rounded-[4px] px-1.5 py-0.5 text-[12px] font-bold text-white" style={{ backgroundColor: leg.color }}>{leg.line}</span>
+                {leg.from} → {leg.to}
+                <span className="block text-[12px] text-slate">{leg.stops} {leg.stops === 1 ? 'stop' : 'stops'}, {mins(leg.seconds)} min, about {mins(leg.wait ?? 0)} min wait</span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function WhyThis({ row, walk, ask, benefits }: { row: Row; walk: Trip; ask: Ask; benefits: MemberOffer[] }) {
   const benefit = benefitFor(benefits, row.merchant);
   const fits = [
     ask.maxPrice !== null && `under your ${money(ask.maxPrice)} budget`,
@@ -972,7 +1217,7 @@ function WhyThis({ row, walk, ask, benefits }: { row: Row; walk: Walk; ask: Ask;
       <p className="font-semibold text-ink">Why this deal</p>
       <ul className="mt-1.5 space-y-1 text-graphite tnum">
         <li>{money(row.fromPrice)} and up after {row.discount}% off</li>
-        <li>{mins(walk.seconds)} minute walk</li>
+        <li>{walk.kind === 'walk' ? `${mins(walk.seconds)} minute walk` : walk.kind === 'bike' ? `${mins(walk.seconds)} minute bike ride` : `${mins(walk.seconds)} minutes by ${tripMode(walk)}, faster than walking`}</li>
         {benefit && <li>Your Bilt benefit: {benefit.title}</li>}
         {fits.length > 0 && <li>Fits your request: {fits.join(', ')}</li>}
       </ul>
