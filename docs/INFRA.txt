@@ -1,0 +1,248 @@
+BILT PULSE: MERCHANT ANALYTICS BACKEND
+Infrastructure, files and data flow
+Repo: github.com/Tomatotech90/bilt-pulse (main), PR #2 into codewithdaniel1/bilt-pulse
+
+==========================================================================
+1. WHAT IT DOES
+==========================================================================
+
+The backend analyzes the business data of 11th Street Cafe (327 W 11th St, West Village)
+against competitor prices from nearby shops, and asks Claude to suggest discounts for the
+hours when the cafe is slow.
+
+Two data sets, kept separate at every step:
+
+  BUSINESS DATA     A two-month transaction record of the cafe (Oct 14 to Dec 12, 2026).
+                    Simulated, built from the cafe's real menu. Fixed: the same on every run.
+
+  COMPETITOR DATA   Prices of the same items at nearby shops, from JSON files that were
+                    scraped earlier (DoorDash, Grubhub). Imported once into the database.
+                    No live scraping: the backend works only from these files.
+
+All numbers are computed in code. Claude only chooses among computed options and writes the
+explanation. Every Claude suggestion is checked against the item's margin before it is shown.
+
+
+==========================================================================
+2. DIRECTORY
+==========================================================================
+
+bilt-pulse/
+|
+|-- server.mjs                      HTTP server (Node 24, port 45454, localhost only).
+|                                   Existing Pulse routes, plus the analytics routes in section 5.
+|                                   On start in demo mode it creates the business record.
+|
+|-- lib/
+|   |-- insights.mjs                BUSINESS SIDE
+|   |                               - creates the two-month transaction record
+|   |                               - staff schedule, fixed costs, closed days
+|   |                               - analytics: sales, profit, slow windows, per-item sales
+|   |                               - builds the facts sent to Claude
+|   |                               - checks Claude's suggestions (safe discount, margin)
+|   |
+|   |-- competitors.mjs             COMPETITOR SIDE
+|   |                               - imports scraped JSON rows (DoorDash or Grubhub shape)
+|   |                               - finds each store's GPS from its address (NYC GeoSearch)
+|   |                                 and its distance from the cafe
+|   |                               - matches their items to our menu
+|   |                               - competitor price comparison
+|   |                               - (live String fetch/search code is still in the file,
+|   |                                  not used anymore)
+|   |
+|   |-- llm.mjs                     AI CONNECTION: one HTTPS call to the Claude API,
+|   |                               the instructions, reading the JSON reply
+|   |
+|   |-- scrape-list.mjs             Which menu items are comparable, with a search term each
+|   |
+|   |-- 11th-street-menu.json       The cafe's real menu (268 items, sizes as variants).
+|   |                               The business record is built from it.
+|   |
+|   `-- pulse.mjs, bilt.mjs, ...    Existing Pulse code (offers, Bilt sign-in), unchanged
+|
+|-- scripts/
+|   |-- export-orders.mjs           Export the transaction record as CSV or JSON
+|   `-- scrape-list.mjs             Print the list of comparable items
+|
+|-- test/
+|   |-- insights.test.mjs           23 tests: data, analytics, import, matching, AI checks
+|   `-- fixtures/
+|       |-- doordash-chelsea-cafe-prices.json   Competitor data: DoorDash, Chelsea
+|       `-- grubhub-tribeca-muffins.json        Competitor data: Grubhub, Tribeca
+|
+|-- docs/
+|   |-- INFRA.txt                   This file
+|   |-- merchant-analytics-api.md   Every route and field, for the screen
+|   |-- scrape-list.json            The 30 comparable items
+|   `-- sample-data/
+|       |-- 11th-street-cafe-transactions.json  Sample of the business record
+|       `-- 11th-street-cafe-transactions.csv   Same, one row per item sold
+|
+|-- data/                           Created when the server runs. NOT committed.
+|   |-- 11th-street-cafe.sqlite                  Existing Pulse offers and reservations
+|   `-- 11th-street-cafe.sqlite.insights.sqlite  Business record + competitor prices
+|
+|-- .env.example                    Template for the keys
+`-- .env                            Your keys. Local only. NEVER committed.
+
+Frontend folders (public/, web/) are not changed.
+
+
+==========================================================================
+3. DATABASE (data/11th-street-cafe.sqlite.insights.sqlite)
+==========================================================================
+
+BUSINESS TABLES (written only by the business record)
+  orders          one row per transaction: receipt number, time, channel (in_store, pickup,
+                  delivery), payment method, Bilt member flag, tax, tip, delivery commission
+  order_items     items in each transaction: item, quantity, unit price, unit cost
+  staffing        staff on shift for each weekday and hour, and the hourly wage
+  fixed_costs     rent, utilities, insurance, software, cleaning (per month)
+  closed_days     days the cafe was closed (Thanksgiving)
+
+COMPETITOR TABLES (written only by the import)
+  competitors       store name, address, GPS, distance from the cafe, source, Bilt partner
+  competitor_items  item name, size, price, date scraped
+  item_matches      which competitor item equals which of our items
+                    confirmed = used in comparisons, suggested = waits for the owner
+
+Importing competitor data never touches the business tables. A test checks this.
+
+
+==========================================================================
+4. THE BUSINESS RECORD (simulated, fixed)
+==========================================================================
+
+  Period          Oct 14 to Dec 12, 2026 (60 days), New York time
+  Hours           weekdays 7am to 3pm, weekends 7:30am to 5pm, closed Thanksgiving
+  Volume          about 14,000 transactions, about $3,000 a day, average order about $12
+  Each record     receipt number (20261014-0001), date, time, weekday, channel, payment,
+                  Bilt member flag, items with size, price and cost, subtotal,
+                  NYC sales tax 8.875%, tip, total
+  Costs           3 to 4 staff at $25 an hour, about $16,000 a month fixed costs,
+                  item cost 40% of price
+  Built-in slow   Mondays 7am to 9am, Thursdays 1pm to 3pm, Saturdays 3pm to 5pm.
+  stretches       In all three, the sales do not cover the staff cost.
+
+Revenue = subtotal. Tax goes to the state and tips go to staff, so they are reported
+separately and not counted as revenue.
+
+To rebuild the record (after changing the menu or the generator), delete
+data/*.insights.sqlite* and start the server.
+
+
+==========================================================================
+5. ROUTES (all need a merchant session; money in cents unless noted)
+==========================================================================
+
+  GET  /api/merchant/analytics             Everything computed: totals, profit, daily,
+                                           heatmap, slow windows, items, competitor prices
+  GET  /api/merchant/transactions          The business record (dollars). ?date=YYYY-MM-DD
+  GET  /api/merchant/orders.csv            The business record as CSV
+  POST /api/merchant/competitors/import    Load scraped competitor JSON: { "records": [...] }
+  POST /api/merchant/competitors/match     Owner confirms or rejects a suggested match
+  POST /api/merchant/insights              Claude's discount suggestions
+  GET  /api/merchant/scrape-list           The comparable items
+
+Full fields: docs/merchant-analytics-api.md
+
+
+==========================================================================
+6. HOW IT WORKS, STEP BY STEP
+==========================================================================
+
+  [1] Server starts (demo mode)
+        menu file --> business record --> business tables
+
+  [2] Competitor JSON is imported once
+        DoorDash / Grubhub JSON --> clean rows --> address to GPS (NYC GeoSearch)
+        --> distance from cafe --> match to our menu --> competitor tables
+        Matching rules:
+          skipped    same word, different product (scallion pancake, English muffin,
+                     "Side of Pancakes", catering boxes)
+          confirmed  name has every word of our item, no added protein,
+                     price between 0.5 and 1.6 times ours
+          suggested  anything else that shares the main word; the owner decides
+
+  [3] Analytics (code, no AI)
+        transactions --> sales, cost of goods, staff, rent, net profit
+                     --> orders per weekday and hour
+                     --> slow windows: hours far below the same hours on comparable days
+                     --> for each slow window: sales earned vs staff cost
+                     --> what each item sells at those hours
+        competitor prices within the chosen radius (default 1.5 miles)
+                     --> median, lowest, highest per item, our price vs the median
+
+  [4] AI analysis (POST /api/merchant/insights), see section 7
+
+  [5] Owner launches an offer
+        a suggestion opens /?view=merchant&sku=...&discount=...
+        the existing offer form is filled in; the owner still approves it
+
+
+==========================================================================
+7. HOW IT CONNECTS TO THE AI (lib/llm.mjs)
+==========================================================================
+
+  Settings in .env:
+    LLM_BASE_URL=https://api.anthropic.com/v1
+    LLM_MODEL=claude-sonnet-5-5
+    LLM_API_KEY=<key>
+    LLM_WORKSPACE_ID=<only if the key needs it>
+
+  The call:
+    POST https://api.anthropic.com/v1/chat/completions
+    Header   Authorization: Bearer <LLM_API_KEY>
+    Body     model, temperature 0.2, max 1,200 tokens back,
+             a system message (the instructions) and a user message (the facts as JSON)
+    Timeout  45 seconds. Plain fetch, no SDK, no extra package.
+
+  What Claude receives, in two separate sections:
+    business      period, average order, net margin,
+                  slow windows (orders vs normal, staff cost vs profit, items that still
+                  sell there), items (price, sales, trend, largest safe discount)
+    competitors   per item of ours: number of shops, median, lowest, highest,
+                  our price vs the median, Bilt partner shops
+    Competitor names and any scraped text are never sent, so a scraped page cannot
+    slip instructions to the model.
+
+  What Claude must return (JSON only):
+    up to 3 offers, each = one slow window + one item + a discount (5% up to the
+    item's safe limit) + a short headline and reason, with no numbers in the text
+
+  What the server does with the reply:
+    - drops any offer with an unknown window or item, a discount over the safe limit,
+      or an item that sells less than once a week in that window
+    - adds the numbers itself: new price, margin per item, usual units per week,
+      weekly cost of the discount, extra sales needed to break even
+    - caches the result for 10 minutes while the data is unchanged
+
+  When Claude is not available:
+    no key      source "none", no discounts
+    call fails  source "error", no discounts
+    Both still return "facts", so the screen can show the analysis.
+    The backend never invents discounts on its own.
+
+
+==========================================================================
+8. RUN IT (npm only inside Docker)
+==========================================================================
+
+  cd /Users/ketchup5040__tomato/Desktop/hackthon/bilt-pulse
+
+  Tests:
+    docker run --rm -v "$PWD":/app -w /app node:24 sh -c 'node --test test/insights.test.mjs'
+
+  Start, load the DoorDash data, ask for suggestions (all inside one container,
+  because the server only listens on localhost inside it):
+    docker run --rm -v "$PWD":/app -w /app node:24 sh -c '
+    npm install --no-audit --no-fund >/dev/null 2>&1
+    npm start >/tmp/server.log 2>&1 & sleep 4
+    B=http://localhost:45454; J=/tmp/c
+    curl -s -c $J $B/api/state >/dev/null
+    curl -s -b $J -c $J -H "Origin: $B" -H "Content-Type: application/json" -d "{}" $B/api/merchant/access >/dev/null
+    printf "{\"records\":%s}" "$(cat test/fixtures/doordash-chelsea-cafe-prices.json)" \
+      | curl -s -b $J -H "Origin: $B" -H "Content-Type: application/json" --data-binary @- $B/api/merchant/competitors/import
+    curl -s -b $J -H "Origin: $B" -H "Content-Type: application/json" -d "{\"radius\":1.5}" $B/api/merchant/insights'
+
+  Keys: copy .env.example to .env and fill LLM_API_KEY. Never commit .env.
