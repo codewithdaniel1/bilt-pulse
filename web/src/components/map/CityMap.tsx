@@ -452,7 +452,7 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
               tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
-              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.34,1.56,0.64,1)] ' : ''}origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
+              className={`${marker.fresh ? 'animate-[marker-pop_520ms_cubic-bezier(0.16,1,0.3,1)] ' : ''}origin-bottom -translate-y-[calc(100%+8px)] rounded-md px-2.5 py-1.5 text-[13px] leading-none font-semibold whitespace-nowrap shadow-lift transition-[transform,background-color,color,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] tnum ${marker.active ? 'scale-[1.3] bg-paper text-ink ring-2 ring-ink' : marker.muted ? 'bg-paper/70 text-slate' : 'bg-ink text-paper hover:scale-110 hover:bg-paper hover:text-ink'}`}
             >
               {marker.logo && <span className="mr-1.5 inline-block size-4 rounded-[3px] bg-paper bg-cover bg-center align-[-3px]" style={{ backgroundImage: `url(${marker.logo})` }} aria-hidden />}
               {marker.photo && <Photo id={marker.photo} alt="" className={`mr-1.5 inline-block align-[-7px] rounded-[3px] ${marker.active ? 'size-7' : 'size-5'}`} />}

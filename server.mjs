@@ -5,6 +5,10 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildStagingCheckoutRequest, checkBiltCardLimit, checkBiltOffers, checkBiltPoints, createCheckoutClient, finishMemberConnect, lookupBiltRestaurant, startMemberConnect } from './lib/bilt.mjs';
 import { matchBiltRestaurant } from './lib/bilt-merchant.mjs';
+import {
+  biltHq, biltHqDirectory, biltHqLocalDirectory, checkBiltHqMerchants, checkBiltHqLocalMerchants,
+  checkChelseaMerchants, chelseaDirectory,
+} from './lib/merchant-directory.mjs';
 import { distanceMeters, HttpError, locationLifetime, mile, openStore } from './lib/pulse.mjs';
 import { createDemoCustomers } from './lib/demo-customers.mjs';
 import cafeItems from './lib/11th-street-menu.json' with { type: 'json' };
@@ -25,17 +29,30 @@ const catchMenu = priceDemoMenu(catchLocation, [
   { sku: 'catch-roll', name: 'Catch Roll', category: 'Rolls', price: 2600 },
   { sku: 'catch-truffle-sashimi', name: 'Truffle Sashimi', category: 'Signature Cold', price: 3800 },
 ]);
+const kobrickLocation = merchantLocations['kobrick-coffee'];
+const kobrickMenu = priceDemoMenu(kobrickLocation, [
+  { sku: 'kobrick-drip-coffee', name: 'Drip Coffee', category: 'Hot Beverages', price: 580 },
+  { sku: 'kobrick-espresso', name: 'Double Espresso', category: 'Hot Beverages', price: 525 },
+  { sku: 'kobrick-latte', name: 'Latte', category: 'Hot Beverages', price: 800 },
+  { sku: 'kobrick-iced-latte', name: 'Iced Latte', category: 'Cold Beverages', price: 800 },
+  { sku: 'kobrick-cold-brew', name: 'Draft Cold Brew', category: 'Cold Beverages', price: 750 },
+  { sku: 'kobrick-croissant', name: 'Croissant', category: 'Pastries', price: 625 },
+]);
 const sessionAge = 8 * 60 * 60_000;
-const radiusOptions = [0.25, 0.5, 1];
-const biltHq = { lat: 40.7405942, lng: -74.0075211 };
+const directoryCacheMs = 5 * 60_000;
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/neighborhood.js', ['neighborhood.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/cafe-logo.png', ['cafe-logo.png', 'image/png']],
   ['/catch-nyc-logo.png', ['catch-nyc-logo.png', 'image/png']],
+  ['/kobrick-logo.png', ['kobrick-logo.png', 'image/png']],
   ['/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
+  ['/fonts/schibsted-grotesk.woff2', ['fonts/schibsted-grotesk.woff2', 'font/woff2']],
   ['/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
+  ['/maps/fonts/geist.woff2', ['fonts/geist.woff2', 'font/woff2']],
+  ['/maps/fonts/instrument-serif.woff2', ['fonts/instrument-serif.woff2', 'font/woff2']],
 ]);
 
 function numberEnv(env, key, min, max, integer = false) {
@@ -143,20 +160,31 @@ function safeClaim(claim) {
   return { id: claim.id, status: claim.status, expires: claim.expires, ready: Boolean(claim.external_id) };
 }
 
+function resetDemoWorkspaces(workspaces, index = 0) {
+  const workspace = workspaces[index];
+  if (workspace) workspace.store.resetDemo(() => resetDemoWorkspaces(workspaces, index + 1));
+}
+
 export function createPulseServer(config, services = {}) {
   const { origin, mode, product, memberEnabled = mode === 'staging' } = config;
   const sessions = new Map();
   const checkoutOperations = new Set();
+  let demoResetVersion = randomBytes(12).toString('base64url');
+  const directoryReads = new WeakMap();
   const checkout = mode === 'staging' ? (services.checkout ?? createCheckoutClient(config.credentials)) : null;
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
   const memberCardLimitCheck = services.checkBiltCardLimit ?? checkBiltCardLimit;
+  const merchantDirectories = new Map([
+    ['/api/merchants/chelsea-market', { fallback: chelseaDirectory, check: services.checkChelseaMerchants ?? checkChelseaMerchants }],
+    ['/api/merchants/bilt-hq-local', { fallback: biltHqLocalDirectory, check: services.checkBiltHqLocalMerchants ?? checkBiltHqLocalMerchants }],
+    ['/api/merchants/bilt-hq', { fallback: biltHqDirectory, check: services.checkBiltHqMerchants ?? checkBiltHqMerchants }],
+  ]);
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
   function openWorkspace(location, product, menu, database) {
     return {
       id: location?.id ?? 'staging', product, menu, baseline: location,
       location: location ? { gpsSource: 'Café website', ...location } : null,
-      resetVersion: randomBytes(12).toString('base64url'),
       demoCustomers: mode === 'demo' ? createDemoCustomers(location ?? product) : [],
       store: openStore(database, product, mode, Date.now, menu),
     };
@@ -165,10 +193,14 @@ export function createPulseServer(config, services = {}) {
   const store = primary.store;
   const workspaces = new Map([[primary.id, primary]]);
   if (mode === 'demo' && primary.id === cafeLocation.id) {
-    const database = config.database === ':memory:' ? ':memory:' : `${config.database}.catch-nyc.sqlite`;
-    workspaces.set(catchLocation.id, openWorkspace(catchLocation, catchMenu[0], catchMenu, database));
+    for (const [location, menu] of [[kobrickLocation, kobrickMenu], [catchLocation, catchMenu]]) {
+      const database = config.database === ':memory:' ? ':memory:' : `${config.database}.${location.id}.sqlite`;
+      workspaces.set(location.id, openWorkspace(location, menu[0], menu, database));
+    }
   }
-  const merchants = [...workspaces.values()].map(({ id, product }) => ({ id, name: product.merchant }));
+  const merchants = [...workspaces.values()].map(({ id, product, location }) => ({
+    id, name: product.merchant, logo: location?.logo ?? null,
+  }));
 
   function sessionFor(request, response, create = true) {
     const key = /(?:^|;\s*)pulse_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
@@ -208,6 +240,67 @@ export function createPulseServer(config, services = {}) {
     return location?.merchantId && location.merchantId !== workspace.id ? null : location;
   }
 
+  async function getMerchantDirectory(directory, session, fetchSite) {
+    if (!memberEnabled) return directory.fallback('disabled');
+    if (!session?.member) return directory.fallback('connect_bilt');
+    if (fetchSite && fetchSite !== 'none' && fetchSite !== 'same-origin') {
+      throw new HttpError(403, 'Merchant discovery must be requested by Pulse.');
+    }
+    const connection = session.memberConnection;
+    let reads = directoryReads.get(session);
+    if (!reads) directoryReads.set(session, reads = new Map());
+    const cached = reads.get(directory);
+    if (cached && cached.connection === connection && (cached.pending || cached.until > Date.now())) {
+      return cached.pending ?? cached.value;
+    }
+    const read = { connection };
+    reads.set(directory, read);
+    read.pending = Promise.resolve().then(() => directory.check(session))
+      .catch((error) => {
+        if (error instanceof HttpError && error.status === 401) throw error;
+        return directory.fallback('unavailable', [], new Date().toISOString());
+      })
+      .then((directory) => {
+        if (!session.member || session.memberConnection !== connection) {
+          throw new HttpError(401, 'The Bilt account connection changed. Check again.');
+        }
+        return directory;
+      });
+    try {
+      read.value = await read.pending;
+    } catch (error) {
+      if (reads.get(directory) === read) reads.delete(directory);
+      throw error;
+    } finally {
+      read.pending = null;
+    }
+    read.until = Date.now() + (read.value.biltStatus === 'unavailable' ? 30_000 : directoryCacheMs);
+    return read.value;
+  }
+
+  function getMemberBenefits(session) {
+    if (!session.member) throw new HttpError(401, 'Connect your Bilt account to load dining benefits.');
+    const connection = session.memberConnection;
+    const cached = session.benefitRead;
+    if (cached && cached.connection === connection && cached.until > Date.now()) return cached.result;
+    const read = { connection, until: Infinity };
+    read.result = Promise.resolve().then(() => memberOfferCheck(session))
+      .then((offers) => {
+        if (!session.member || connection !== session.memberConnection) {
+          throw new HttpError(401, 'The Bilt account connection changed. Check offers again.');
+        }
+        session.checkedOffers = true;
+        read.until = Date.now() + directoryCacheMs;
+        return offers;
+      })
+      .catch((error) => {
+        read.until = Date.now() + 3000;
+        throw error;
+      });
+    session.benefitRead = read;
+    return read.result;
+  }
+
   function state(session, workspace, selectedOfferId) {
     const { product, menu, store, location: merchantLocation } = workspace;
     const location = customerLocation(session, workspace);
@@ -215,7 +308,7 @@ export function createPulseServer(config, services = {}) {
     const merchantOffers = session.merchant ? store.merchantOffers() : [];
     return {
       mode, memberEnabled, merchantAccess: session.merchant, merchantNeedsCode: Boolean(config.merchantCode),
-      demoResetVersion: mode === 'demo' ? workspace.resetVersion : null,
+      demoResetVersion: mode === 'demo' ? demoResetVersion : null,
       merchantId: workspace.id, merchants,
       sessionExpiresAt: session.expires,
       merchantLocation,
@@ -239,10 +332,13 @@ export function createPulseServer(config, services = {}) {
         })),
       } : {}),
       pendingCheckouts: session.merchant && checkout ? store.pendingCheckouts().length : 0,
+      discoveryRadius: session.discoveryRadius ?? 0.5,
       discovery: location ? { source: location.source, radius: location.radius } : null,
+      ...(location?.source === 'hq' ? { demoLocation: biltHq } : {}),
       demoDiscoveryOff: mode === 'demo' && Boolean(session.demoDiscoveryOff),
       offer: safeOffer(customer.offer),
       customerOffers: customer.offers.map((offer) => safeOffer(offer)),
+      customerLaunches: customer.launches.map(({ offer, availability }) => ({ ...safeOffer(offer), availability })),
       claim: safeClaim(customer.claim),
       distance: customer.distance,
       memberConnected: Boolean(session.member),
@@ -251,15 +347,22 @@ export function createPulseServer(config, services = {}) {
     };
   }
 
+  function setDiscoveryRadius(session, radius) {
+    if (!Number.isFinite(radius) || radius < 0.1 || radius > 5) throw new HttpError(422, 'Pick a discovery distance from 0.1 to 5 miles.');
+    session.discoveryRadius = radius;
+    if (session.location) session.location.radius = radius;
+  }
+
   function setLocation(session, workspace, input) {
-    if (!radiusOptions.includes(input.radius)) throw new HttpError(422, 'Pick a discovery distance.');
     if (mode === 'demo' && input.source === 'hq') {
       if (input.initialize === true && (session.demoDiscoveryOff || customerLocation(session, workspace))) return;
+      setDiscoveryRadius(session, input.radius);
       session.demoDiscoveryOff = false;
       session.location = { ...biltHq, radius: input.radius, source: 'hq', accuracy: 0, updated: Date.now() };
       return;
     }
     if (mode === 'demo' && ['nearby', 'far'].includes(input.source)) {
+      setDiscoveryRadius(session, input.radius);
       const location = workspace.location ?? workspace.product;
       session.location = { lat: location.lat + (input.source === 'nearby' ? 0.0028 : 0.045), lng: location.lng,
         radius: input.radius, source: input.source, accuracy: 0, updated: Date.now(), merchantId: workspace.id };
@@ -271,6 +374,7 @@ export function createPulseServer(config, services = {}) {
         Math.abs(Date.now() - input.timestamp) > locationLifetime) {
       throw new HttpError(422, 'An accurate, fresh browser location is required. Refresh your location and try again.');
     }
+    setDiscoveryRadius(session, input.radius);
     session.location = { lat: input.lat, lng: input.lng, accuracy: input.accuracy, updated: Math.min(input.timestamp, Date.now()),
       radius: input.radius, source: 'gps' };
   }
@@ -344,6 +448,11 @@ export function createPulseServer(config, services = {}) {
     }
     const url = new URL(request.url, origin);
     const path = url.pathname;
+    const merchantDirectory = merchantDirectories.get(path);
+    if (request.method === 'GET' && merchantDirectory) {
+      const session = sessionFor(request, response, false);
+      return json(response, 200, await getMerchantDirectory(merchantDirectory, session, request.headers['sec-fetch-site']));
+    }
     const merchantId = url.searchParams.get('merchant');
     const workspace = merchantId === null ? primary : workspaces.get(merchantId);
     if (!workspace && path.startsWith('/api/')) throw new HttpError(404, 'This merchant workspace is unavailable.');
@@ -352,6 +461,22 @@ export function createPulseServer(config, services = {}) {
       return response.end();
     }
     const { store, baseline } = workspace ?? primary;
+    if (request.method === 'GET' && path === '/maps/neighborhood/') {
+      let data;
+      try { data = readFileSync(new URL('./web/dist/neighborhood/index.html', import.meta.url)); }
+      catch { throw new HttpError(503, 'The neighborhood map build is unavailable.'); }
+      response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'");
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return response.end(data);
+    }
+    const mapAsset = /^\/maps\/assets\/([\w-]+\.(js|css))$/.exec(path);
+    if (request.method === 'GET' && mapAsset) {
+      let data;
+      try { data = readFileSync(new URL(`./web/dist/assets/${mapAsset[1]}`, import.meta.url)); }
+      catch { throw new HttpError(404, 'Map asset not found.'); }
+      response.writeHead(200, { 'Content-Type': mapAsset[2] === 'js' ? 'text/javascript' : 'text/css' });
+      return response.end(data);
+    }
     if (request.method === 'GET' && files.has(path)) {
       const [file, type] = files.get(path);
       let data;
@@ -402,12 +527,19 @@ export function createPulseServer(config, services = {}) {
       else if (path.endsWith('/end')) store.end(input.id);
       else store.deleteOffer(input.id);
     } else if (path === '/api/merchant/reset-demo' && mode === 'demo') {
-      if (!session.merchant) throw new HttpError(403, 'Merchant access is required.');
-      if (input.resetVersion !== workspace.resetVersion) throw new HttpError(409, 'The demo workspace has changed. Try again.');
-      store.resetDemo();
-      workspace.resetVersion = randomBytes(12).toString('base64url');
+      if (config.merchantCode && !session.merchant) throw new HttpError(403, 'Merchant access is required.');
+      if (input.resetVersion !== demoResetVersion) throw new HttpError(409, 'The demo has changed. Try again.');
+      resetDemoWorkspaces([...workspaces.values()]);
+      for (const visitor of sessions.values()) {
+        delete visitor.location;
+        delete visitor.discoveryRadius;
+        delete visitor.demoDiscoveryOff;
+      }
+      demoResetVersion = randomBytes(12).toString('base64url');
     } else if (path === '/api/discovery') {
       setLocation(session, workspace, input);
+    } else if (path === '/api/discovery/radius') {
+      setDiscoveryRadius(session, input.radius);
     } else if (path === '/api/discovery/stop') {
       delete session.location;
       session.demoDiscoveryOff = true;
@@ -419,7 +551,9 @@ export function createPulseServer(config, services = {}) {
       extra = { redirect: startMemberConnect(session, origin) };
       session.oauthMerchant = workspace.id;
     } else if (path === '/api/member/disconnect' && memberEnabled) {
+      directoryReads.delete(session);
       delete session.checkedOffers;
+      delete session.benefitRead;
       delete session.member;
       delete session.memberConnection;
       delete session.oauth;
@@ -449,22 +583,7 @@ export function createPulseServer(config, services = {}) {
         delete session.restaurantLookupRunning;
       }
     } else if (path === '/api/member/offers' && memberEnabled) {
-      if (session.memberCheckRunning || (session.lastMemberCheck ?? 0) > Date.now() - 3000) {
-        throw new HttpError(429, 'Wait a moment before checking Bilt offers again.');
-      }
-      session.memberCheckRunning = true;
-      session.lastMemberCheck = Date.now();
-      try {
-        const connection = session.memberConnection;
-        const memberOffers = await memberOfferCheck(session);
-        if (!session.member || connection !== session.memberConnection) {
-          throw new HttpError(401, 'The Bilt account connection changed. Check offers again.');
-        }
-        extra = { memberOffers };
-        session.checkedOffers = true;
-      } finally {
-        delete session.memberCheckRunning;
-      }
+      extra = { memberOffers: await getMemberBenefits(session) };
     } else if (memberEnabled && ['/api/member/points', '/api/member/card-limit'].includes(path)) {
       if (!session.member) throw new HttpError(401, 'Connect your Bilt account to view this information.');
       const isPoints = path === '/api/member/points';

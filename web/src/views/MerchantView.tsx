@@ -1,23 +1,32 @@
+import { navigate } from '@/lib/navigation';
+import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, Footprints, MapPin, Plus, Search, Timer, UserRound } from 'lucide-react';
+import { Select } from 'radix-ui';
+import { ArrowLeft, Check, ChevronDown, Footprints, MapPin, Plus, Search, Timer, UserRound } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { IncomingOrders } from '@/components/IncomingOrders';
+import { MerchantTransactions } from '@/components/MerchantTransactions';
+import { MerchantBiltPanel } from '@/components/MerchantBiltPanel';
 import { hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
 import { merchantLocations } from '@/data/locations';
 import { act, refresh, request, useServer, type MenuEntry, type ServerOffer, type ServerState } from '@/lib/api';
 import { MILE, toScene } from '@/lib/geo';
 import { money } from '@/lib/format';
-import { connect, syncMember, useMember } from '@/lib/member';
 import { walkingRoute, walkMinutesFrom } from '@/lib/route';
 import { notify } from '@/lib/toast';
 import { formatHour, hourly, intensity, streets, type DayType } from '@/lib/traffic';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
+
+type DirectoryListing = {
+  id: string; name: string; address: string | null;
+  location: { lat: number; lng: number }; logo?: string | null; mapUrl?: string | null;
+};
 
 export const milesLabel = (miles: number) => (Math.abs(miles - 0.25) < 0.005 ? '¼ mi' : Math.abs(miles - 0.5) < 0.005 ? '½ mi' : `${Number(miles.toFixed(2))} mi`);
 const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
@@ -62,11 +71,29 @@ const daysLabel = (days: number[]) => {
 const scheduleKey = (merchant: string) => `bilt-pulse:schedules:${merchant}`;
 const loadSchedules = (merchant: string): Schedule[] => { try { return JSON.parse(localStorage.getItem(scheduleKey(merchant)) ?? '[]'); } catch { return []; } };
 
-export function MerchantView() {
+export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const merchantId = new URLSearchParams(location.search).get('merchant') ?? '';
-  const server = useServer([merchantId]);
-  const state = server.get(merchantId);
-  const member = useMember();
+  const server = useServer(activeView ? [merchantId] : []);
+  const backendState = server.get(merchantId);
+  const [directory, setDirectory] = useState<DirectoryListing[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/merchants/bilt-hq', { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data: { merchants?: DirectoryListing[] } | null) => {
+        if (Array.isArray(data?.merchants)) setDirectory(data.merchants);
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [backendState?.memberConnected]);
+  const listing = directory.find((entry) => entry.id === backendState?.merchantId);
+  const state = backendState && listing && backendState.merchantLocation ? {
+    ...backendState,
+    merchantLocation: { ...backendState.merchantLocation, name: listing.name,
+      address: listing.address ?? backendState.merchantLocation.address,
+      lat: listing.location.lat, lng: listing.location.lng,
+      logo: listing.logo ?? backendState.merchantLocation.logo,
+      mapUrl: listing.mapUrl ?? backendState.merchantLocation.mapUrl },
+  } : backendState;
   const now = useNow(15_000);
   const pickupOrders = usePickupOrders();
   const [focusedPickup, setFocusedPickup] = useState<string | null>(null);
@@ -81,13 +108,12 @@ export function MerchantView() {
   const hour = previewHour ?? nowHour();
 
   useEffect(() => { localStorage.setItem(scheduleKey(merchantId), JSON.stringify(schedules)); }, [schedules, merchantId]);
-  useEffect(() => { if (state) syncMember(state.memberEnabled, state.memberConnected); }, [state?.memberEnabled, state?.memberConnected]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (state && !state.merchantAccess && !state.merchantNeedsCode) void act('merchant/access', {}, merchantId).catch(() => {});
   }, [state?.merchantAccess, state?.merchantNeedsCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const menu = state?.menu ?? [];
-  const location_ = state?.merchantLocation ?? merchantLocations[state?.merchantId ?? ''] ?? null;
+  const location_ = state?.merchantLocation ?? null;
   const center = useMemo<[number, number]>(() => (location_ ? toScene(location_.lat, location_.lng) : [0, 0]), [location_?.lat, location_?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
   const liveOffers = (state?.merchantOffers ?? []).filter((o) => o.status === 'live');
   const groups = useMemo(() => groupOffers(liveOffers), [liveOffers.map((o) => `${o.id}${o.available}${o.held}${o.completed}`).join()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -96,7 +122,7 @@ export function MerchantView() {
 
   // Start any schedule whose window is open now, once per day.
   useEffect(() => {
-    if (!state?.merchantAccess || !menu.length) return;
+    if (!activeView || !state?.merchantAccess || !menu.length) return;
     const date = new Date(now), h = date.getHours() + date.getMinutes() / 60, stamp = date.toDateString();
     for (const s of schedules) {
       if (!s.on || s.when.kind !== 'schedule' || s.lastRun === stamp) continue;
@@ -105,7 +131,7 @@ export function MerchantView() {
       setSchedules((all) => all.map((x) => (x.id === s.id ? { ...x, lastRun: stamp } : x)));
       void publish(state, merchantId, menu, { ...s, when: { kind: 'now', minutes } }).then((n) => n && notify(`Your scheduled discount started: ${s.discount}% off ${scopeLabel(menu, s.scope)}.`));
     }
-  }, [now, state?.merchantAccess, menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeView, now, state?.merchantAccess, menu.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Walk times from the shop at the chosen hour; quiet stretches inside the circle.
   const level = intensity(day, hour);
@@ -144,9 +170,17 @@ export function MerchantView() {
   }, [pickupOrders, focusedPickup, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickupMarkers = arrivals.map(({ order, position, minutes }) => ({
     id: order.id, position, title: `Pickup #${order.id.slice(-6).toUpperCase()}`,
-    detail: `${order.location?.source === 'demo' ? 'Demo · ' : ''}${minutes === 0 ? 'Arriving' : `${minutes} min`}`,
+    detail: `${minutes === 0 ? 'Arriving' : `${minutes} min`}`,
     active: focusedPickup === order.id,
   }));
+  const shopMarkers = Object.values(merchantLocations).map((merchant) => {
+    const entry = directory.find((item) => item.id === merchant.id);
+    const listing = entry ? { ...merchant, name: entry.name, lat: entry.location.lat, lng: entry.location.lng,
+      logo: entry.logo ?? merchant.logo } : merchant;
+    return { id: `shop:${merchant.id}`, position: toScene(listing.lat, listing.lng), title: listing.name,
+      detail: merchant.id === state?.merchantId ? 'Your shop' : merchant.neighborhood ?? 'Open shop', logo: listing.logo,
+      active: merchant.id === state?.merchantId };
+  });
 
   if (!state) {
     return <div className="grid h-full place-items-center p-8 text-[14px] text-slate">{server.offline ? 'Bilt Pulse is not responding. Start the server with npm start.' : 'Opening your shop'}</div>;
@@ -170,16 +204,17 @@ export function MerchantView() {
 
   return (
     <div className="flex flex-col-reverse lg:h-full lg:flex-row">
-      <aside className="w-full shrink-0 border-rule bg-paper lg:h-full lg:w-[440px] lg:overflow-y-auto lg:border-r">
+      <aside className="flex w-full shrink-0 flex-col border-rule bg-paper lg:h-full lg:w-[600px] xl:w-[700px] 2xl:w-[760px] lg:overflow-hidden lg:border-r">
+        <div className="min-h-0 flex-1 lg:overflow-y-auto">
         <AnimatePresence mode="wait" initial={false}>
           {draft ? (
-            <motion.div key="wizard" className="h-full" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18 }}>
+            <motion.div key="wizard" className="h-full" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
               <Wizard menu={menu} draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submit} inside={(d) => customers.filter((c) => c.distanceMiles <= d).length} />
             </motion.div>
           ) : (
-            <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18 }}>
+            <motion.div key="home" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}>
               <section className="px-6 pt-6 pb-6">
-                <ShopHeader state={state} merchantId={merchantId} memberEnabled={member.enabled} memberConnected={member.connected} />
+                <ShopHeader state={state} />
                 <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-[-0.03em]">{busyness > 0.8 ? 'Busy right now' : busyness > 0.5 ? 'Steady right now' : 'Quiet right now'}</h1>
                 <p className="mt-1.5 text-[14.5px] text-graphite">
                   {inside} Pulse customers (the person icons on the map) are within {milesLabel(radius)} of your shop. Walking from the edge of that circle takes about {reach.edge} minutes at {formatHour(hour)}.
@@ -188,6 +223,7 @@ export function MerchantView() {
               </section>
 
               <IncomingOrders orders={shopOrders} selected={focusedPickup} onSelect={focusPickup} eta={eta} now={Date.now()} />
+              <MerchantBiltPanel key={state.merchantId} state={state} />
               {groups.map((g) => <LiveCard key={g.key} group={g} now={now} merchantId={merchantId} menu={menu} />)}
               {groups.length > 0 && <div className="px-6 pb-6"><Button variant="outline" className="h-11 w-full" onClick={startNew}><Plus className="size-4" />Start another discount</Button></div>}
 
@@ -208,6 +244,8 @@ export function MerchantView() {
                   )}
                 </section>
               )}
+
+              <MerchantTransactions merchant={state.merchantLocation?.name ?? ''} mode={state.mode} completed={state.merchantAnalytics?.completed ?? 0} />
 
               {schedules.length > 0 && (
                 <section className="border-t border-rule px-6 py-5" aria-labelledby="saved-title">
@@ -232,34 +270,41 @@ export function MerchantView() {
               {state.mode === 'demo' && state.demoResetVersion && (
                 <div className="border-t border-rule px-6 py-4">
                   <button type="button" className="text-[13px] text-slate underline decoration-rule underline-offset-4 hover:text-ink"
-                    onClick={() => act('merchant/reset-demo', { resetVersion: state.demoResetVersion }, merchantId).then(() => notify('Demo reset. Offers and orders are cleared.')).catch((e: Error) => notify(e.message, true))}>
-                    Reset the demo
+                    onClick={() => act('merchant/reset-demo', { resetVersion: state.demoResetVersion }, merchantId).then(() => notify('Workspace reset. Offers and orders are cleared.')).catch((e: Error) => notify(e.message, true))}>
+                    Reset workspace
                   </button>
                 </div>
               )}
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
+        {activeView && <SidebarAccounts view="merchant" enabled={state?.memberEnabled ?? false} connected={state?.memberConnected ?? false} />}
       </aside>
 
       <section ref={merchantMap} className="relative h-[58dvh] min-h-[400px] lg:h-full lg:flex-1" aria-label="Map around your shop">
-        <CityMap
+        {activeView && <CityMap
           className="absolute inset-0" ringCenter={center} radius={radius * MILE}
           onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
           onRadiusCommit={(m) => setRadius(snap(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
           traffic={layer === 'traffic' ? { day, hour } : null}
           walkTimes={walkTimes} deadSpots customers={showCustomers ? customerPoints : []}
-          markers={pickupMarkers} onSelect={focusPickup} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
-          shopLabel={location_?.name ?? 'Your shop'} live={groups.length > 0}
+          markers={[...shopMarkers, ...pickupMarkers]} onSelect={(id) => {
+            if (id.startsWith('shop:')) {
+              const merchant = id.slice(5);
+              if (merchant !== state.merchantId) navigate(`/?view=merchant&merchant=${encodeURIComponent(merchant)}`);
+            } else focusPickup(id);
+          }} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
+          live={groups.length > 0}
         >
           <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3">
             <button type="button" aria-pressed={showCustomers} onClick={() => setShowCustomers((v) => !v)}
               className="pointer-events-auto flex items-center gap-2 rounded-md bg-paper px-3 py-2 text-[13px] text-graphite shadow-lift tnum hover:text-ink">
               <span className={cn('grid size-6 shrink-0 place-items-center rounded-full ring-2', showCustomers ? 'bg-paper text-ink ring-ink' : 'bg-mist text-fog ring-rule')} aria-hidden><UserRound className="size-3.5" strokeWidth={2.5} /></span>
               <span className="text-left leading-tight">
-                <span className="block"><span className="font-semibold text-ink">{inside}</span> demo customers inside the circle</span>
-                <span className="block text-[11.5px] text-slate">Background demo population. Incoming orders have labeled pickup pins. {showCustomers ? 'Tap to hide.' : 'Hidden, tap to show.'}</span>
+                <span className="block"><span className="font-semibold text-ink">{inside}</span> customers inside the circle</span>
+                <span className="block text-[11.5px] text-slate">Neighborhood activity. Incoming orders have labeled pickup pins. {showCustomers ? 'Tap to hide.' : 'Hidden, tap to show.'}</span>
               </span>
             </button>
             <div className="pointer-events-auto flex gap-1 rounded-md bg-paper p-1 shadow-lift">
@@ -271,7 +316,7 @@ export function MerchantView() {
               ))}
             </div>
           </div>
-        </CityMap>
+        </CityMap>}
       </section>
     </div>
   );
@@ -347,26 +392,34 @@ function edgeAndQuiet(center: [number, number], radius: number, level: number, t
   };
 }
 
-function ShopHeader({ state, merchantId, memberEnabled, memberConnected }: { state: ServerState; merchantId: string; memberEnabled: boolean; memberConnected: boolean }) {
+function ShopHeader({ state }: { state: ServerState }) {
   const loc = state.merchantLocation;
-  const checked = loc?.gpsSource === 'Bilt Member MCP';
   return (
     <div className="flex items-start gap-3">
-      {loc?.logo && <span className="size-12 shrink-0 rounded-md bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${loc.logo})` }} aria-hidden />}
+      {loc?.logo && <span className="size-16 shrink-0 rounded-lg bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${loc.logo})` }} aria-hidden />}
       <div className="min-w-0 flex-1">
         {state.merchants.length > 1 ? (
-          <NativeSelect aria-label="Switch shop" value={state.merchantId} className="h-8 bg-transparent pl-0 text-[18px] font-bold tracking-[-0.02em] ring-0 hover:ring-0 focus-visible:ring-0 focus-visible:outline-2"
-            onChange={(e) => { const url = new URL(location.href); url.searchParams.set('merchant', e.target.value); location.assign(url); }}>
-            {state.merchants.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </NativeSelect>
-        ) : <p className="text-[18px] font-bold tracking-[-0.02em] text-ink">{loc?.name}</p>}
-        <p className="mt-1 flex items-center gap-1 text-[12.5px] text-slate"><MapPin className="size-3.5" />{loc?.address}</p>
-        <p className="mt-0.5 text-[12.5px] text-slate">
-          {checked ? 'Location checked with Bilt' : loc?.gpsSource ? `Location from ${loc.gpsSource.toLowerCase()}` : 'Location from your listing'}
-          {memberEnabled && !checked && (memberConnected
-            ? <button type="button" className="ml-2 font-medium text-ink underline underline-offset-4" onClick={() => act('member/restaurant', {}, merchantId).then(() => notify('Location checked with Bilt.')).catch((e: Error) => notify(e.message, true))}>Check with Bilt</button>
-            : <button type="button" className="ml-2 font-medium text-ink underline underline-offset-4" onClick={() => void connect(merchantId)}>Connect Bilt to check</button>)}
-        </p>
+          <Select.Root value={state.merchantId} onValueChange={(id) => {
+            const url = new URL(location.href); url.searchParams.set('merchant', id); navigate(url);
+          }}>
+            <Select.Trigger aria-label="Switch shop" className="flex min-h-10 w-full items-center justify-between gap-3 border border-rule bg-paper px-3 py-2 text-left text-[18px] font-bold tracking-[-0.02em] text-ink hover:bg-mist">
+              <span className="truncate"><Select.Value /></span>
+              <Select.Icon><ChevronDown className="size-4 shrink-0 text-slate" /></Select.Icon>
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Content data-ui-motion="surface" position="popper" sideOffset={6} collisionPadding={12} className="z-[250] max-h-[var(--radix-select-content-available-height)] w-[var(--radix-select-trigger-width)] overflow-y-auto rounded-[2px] border border-rule bg-paper p-1 shadow-sheet">
+                <Select.Viewport>
+                  {state.merchants.map((m) => <Select.Item key={m.id} value={m.id} className="relative flex min-h-11 cursor-pointer items-center rounded-[2px] py-2 pr-9 pl-3 text-[14px] font-medium text-ink outline-none data-[highlighted]:bg-mist data-[state=checked]:bg-mist">
+                    <Select.ItemText>{m.name}</Select.ItemText>
+                    <Select.ItemIndicator className="absolute right-3"><Check className="size-4" /></Select.ItemIndicator>
+                  </Select.Item>)}
+                </Select.Viewport>
+              </Select.Content>
+            </Select.Portal>
+          </Select.Root>
+        ) : <p className="text-[22px] font-bold tracking-[-0.02em] text-ink">{loc?.name}</p>}
+        <p className="mt-1 flex items-start gap-1.5 text-[14px] text-slate"><MapPin className="mt-0.5 size-4 shrink-0" />{loc?.address}</p>
+        <p className="mt-1 text-[12.5px] text-slate">Merchant workspace</p>
       </div>
     </div>
   );

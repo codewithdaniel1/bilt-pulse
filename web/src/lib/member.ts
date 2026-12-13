@@ -14,7 +14,7 @@ let state: Member = { enabled: false, connected: false, busy: false, points: nul
 let connection = 0;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<Member>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
-export const useMember = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state);
+export const useMember = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state, () => state);
 
 /** Called with each /api/state result; loads member data once per connection. */
 export function syncMember(enabled: boolean, connected: boolean) {

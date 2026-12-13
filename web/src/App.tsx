@@ -1,10 +1,11 @@
+import { handleAppNavigation, useAppLocation } from '@/lib/navigation';
+import { MotionConfig, motion } from 'motion/react';
 import { Toast } from '@/components/ui/toast';
 import { dismiss, useToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { MerchantView } from '@/views/MerchantView';
 import { CustomerView } from '@/views/CustomerView';
 
-const view = new URLSearchParams(location.search).get('view') === 'customer' ? 'customer' : 'merchant';
 const nav = [
   { id: 'merchant', label: 'My shop', href: '/?view=merchant' },
   { id: 'customer', label: 'Nearby offers', href: '/?view=customer' },
@@ -20,9 +21,13 @@ function Mark() {
 }
 
 export function App() {
+  const search = useAppLocation();
+  const params = new URLSearchParams(search);
+  const view = params.get('view') === 'customer' ? 'customer' : 'merchant';
   const toast = useToast();
   return (
-    <div className="flex min-h-dvh flex-col lg:h-dvh">
+    <MotionConfig reducedMotion="user">
+    <div onClickCapture={handleAppNavigation} className={cn("flex min-h-dvh flex-col lg:h-dvh", view === "customer" && "h-dvh overflow-hidden")}>
       <header className="flex h-12 shrink-0 items-center gap-4 border-b border-rule bg-paper px-4 sm:px-5">
         <a href="/" className="flex items-center gap-2 text-ink" aria-label="Bilt Pulse home">
           <Mark />
@@ -42,10 +47,16 @@ export function App() {
           ))}
         </nav>
       </header>
-      <main className="min-h-0 min-w-0 flex-1 lg:overflow-hidden">
-        {view === 'merchant' ? <MerchantView /> : <CustomerView />}
+      <main className={cn("min-h-0 min-w-0 flex-1 lg:overflow-hidden", view === "customer" && "overflow-hidden")}>
+        <motion.div hidden={view !== 'merchant'} initial={false} animate={{ opacity: view === 'merchant' ? 1 : 0, x: view === 'merchant' ? 0 : 12 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }} className="h-full">
+          <MerchantView key={params.get('merchant') ?? ''} activeView={view === 'merchant'} />
+        </motion.div>
+        <motion.div hidden={view !== 'customer'} initial={false} animate={{ opacity: view === 'customer' ? 1 : 0, x: view === 'customer' ? 0 : 12 }} transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }} className="h-full">
+          <CustomerView activeView={view === 'customer'} />
+        </motion.div>
       </main>
       <Toast message={toast} onDismiss={dismiss} />
     </div>
+    </MotionConfig>
   );
 }

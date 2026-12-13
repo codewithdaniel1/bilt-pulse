@@ -46,6 +46,10 @@ let version = 0;
 const listeners = new Set<() => void>();
 const emit = () => { version++; listeners.forEach((l) => l()); };
 
+const navigation = performance.getEntriesByType('navigation')[0];
+const refreshedPage = typeof PerformanceNavigationTiming !== 'undefined' && navigation instanceof PerformanceNavigationTiming && navigation.type === 'reload';
+const loadedOrderWorkspaces = new Set<string>();
+
 export async function refresh(merchant = '') {
   const wasOffline = offline;
   try {
@@ -57,6 +61,12 @@ export async function refresh(merchant = '') {
     if (text === lastText.get(merchant) && !wasOffline) return;
     lastText.set(merchant, text);
     const data = JSON.parse(text) as ServerState;
+    const clearedClaimKey = `bilt-pulse:cleared-claim:${data.merchantId}`;
+    if (refreshedPage && !loadedOrderWorkspaces.has(data.merchantId)) {
+      if (data.claim) sessionStorage.setItem(clearedClaimKey, data.claim.id);
+      loadedOrderWorkspaces.add(data.merchantId);
+    }
+    if (data.claim?.id === sessionStorage.getItem(clearedClaimKey)) data.claim = null;
     states.set(merchant, data);
     if (!merchant) states.set(data.merchantId, data);
   } catch {
