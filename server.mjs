@@ -181,17 +181,13 @@ export function createPulseServer(config, services = {}) {
   const memberOfferCheck = services.checkBiltOffers ?? checkBiltOffers;
   const memberPointsCheck = services.checkBiltPoints ?? checkBiltPoints;
   const memberCardLimitCheck = services.checkBiltCardLimit ?? checkBiltCardLimit;
-<<<<<<< HEAD
   const merchantDirectories = new Map([
     ['/api/merchants/chelsea-market', { fallback: chelseaDirectory, check: services.checkChelseaMerchants ?? checkChelseaMerchants }],
     ['/api/merchants/bilt-hq-local', { fallback: biltHqLocalDirectory, check: services.checkBiltHqLocalMerchants ?? checkBiltHqLocalMerchants }],
     ['/api/merchants/bilt-hq', { fallback: biltHqDirectory, check: services.checkBiltHqMerchants ?? checkBiltHqMerchants }],
   ]);
-=======
-  const memberDirectoryCheck = services.checkChelseaMerchants ?? checkChelseaMerchants;
   const outbound = services.fetch ?? fetch;
   const insightsCacheMs = 10 * 60_000;
->>>>>>> 5e02796 (Merchant analytics backend: 2-month transaction record, competitor import, model-only offers)
   if (config.database !== ':memory:') mkdirSync(dirname(resolve(config.database)), { recursive: true, mode: 0o700 });
   function openWorkspace(location, product, menu, database) {
     return {
