@@ -21,7 +21,7 @@ export function CustomerCircle({ inside, radiusLabel, walks, shown, onToggle }: 
             <span className="text-[28px] leading-none font-semibold tracking-[-0.04em] tnum">{inside}</span>
             <span className="text-[13px] font-medium">customers nearby</span>
           </p>
-          <p className="mt-1 text-[12px] text-slate">Inside your {radiusLabel} circle</p>
+          <p className="mt-1 text-[12px] text-slate">Inside your {radiusLabel} circle, by minutes of walking</p>
         </div>
         <button type="button" aria-pressed={shown} aria-label={shown ? 'Hide customers on the map' : 'Show customers on the map'} onClick={onToggle}
           title={shown ? 'Hide customers' : 'Show customers'}
@@ -36,11 +36,11 @@ export function CustomerCircle({ inside, radiusLabel, walks, shown, onToggle }: 
           {counts.map((c, i) => <motion.span key={BUCKETS[i]} className={cn('flex-1 rounded-t-[3px]', c === peak ? 'bg-ink' : 'bg-fog/70')}
             initial={{ height: 0 }} animate={{ height: `${Math.max(c ? 12 : 4, (c / peak) * 100)}%` }} transition={{ duration: 0.5, delay: i * 0.04, ease: [0.16, 1, 0.3, 1] }} />)}
         </div>
-        <div className="mt-1 flex gap-1 text-[10px] text-slate tnum" aria-hidden>
+        <div className="mt-1 flex gap-1 text-[10px] text-slate tnum" aria-hidden title="Minutes walking to your shop">
           {BUCKETS.map((b, i) => <span key={b} className="flex-1 text-center">{BUCKETS[i + 1] === undefined ? `${b}+` : b}</span>)}
         </div>
         <p className="mt-2 border-t border-rule pt-2 text-[12px] text-slate tnum">
-          Most walk about <span className="font-medium text-ink">{median} min</span>; the farthest is <span className="font-medium text-ink">{farthest} min</span> away.
+          Most walk about <span className="font-medium whitespace-nowrap text-ink">{median} min</span>; the farthest is <span className="font-medium whitespace-nowrap text-ink">{farthest} min</span> away.
         </p>
       </>}
     </div>
