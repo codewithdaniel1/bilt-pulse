@@ -13,7 +13,7 @@ import { DiscountFilter } from '@/components/ui/discount-filter';
 import { DistanceSlider } from '@/components/ui/distance-slider';
 import { PriceSlider } from '@/components/ui/price-slider';
 import { CustomerSettings } from '@/components/CustomerSettings';
-import { Onboarding, loadPrefs, type Prefs } from '@/components/Onboarding';
+import { Onboarding, loadPrefs, savePrefs, type Prefs } from '@/components/Onboarding';
 import { CustomerApproaches } from '@/components/ApproachSharing';
 import { earnLine, termsOf, usePartners, type Partner } from '@/lib/partners';
 import { recordPickupOrder, updatePickupOrder } from '@/lib/orders';
@@ -230,6 +230,27 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
   const [preview, setPreview] = useState<{ id: string; top: number } | null>(null);
   const [tab, setTab] = useState<'offers' | 'activity'>('offers');
   const previewRow = preview && !active ? visible.find((r) => r.id === preview.id) ?? null : null;
+  // Escape backs out of whatever is on top, one layer per press. Settings is a dialog and handles its own.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || settingsOpen) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (!prefs) { const skip = { categories: [], radius: 0.5, minDiscount: 0, budget: null }; savePrefs(skip); applyPrefs(skip); }
+      else if (editingPrefs) setEditingPrefs(false);
+      else if (selected) setSelected(null);
+      else if (shopProfile) setShopProfile(null);
+      else if (filtersOpen) setFiltersOpen(false);
+      else if (preview) setPreview(null);
+      else if (mobileMap) setMobileMap(false);
+      else if (tab === 'activity') setTab('offers');
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const markers: MapMarker[] = rows.map((row) => ({
     id: row.id, position: row.position, title: money(row.fromPrice), detail: row.merchant, logo: row.server?.logo, photo: hasPhoto(row.id) ? row.id : undefined,
     active: row.id === selected || row.id === previewRow?.id, hidden: !visible.some((v) => v.id === row.id), fresh: fresh(row.id),
@@ -715,7 +736,7 @@ function StorePanel({ row, walk, ask, benefits, partner, onClose, pickup }: { ro
     <motion.aside
       initial={{ opacity: 0, transform: 'translateX(24px)' }} animate={{ opacity: 1, transform: 'translateX(0)' }} exit={{ opacity: 0, transform: 'translateX(16px)', transition: { duration: 0.14 } }} transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
       className="absolute inset-x-3 top-3 bottom-3 z-[100] flex origin-right flex-col overflow-hidden rounded-2xl bg-paper shadow-sheet ring-1 ring-rule sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[500px] sm:max-w-[calc(100%-2rem)]"
-      role="dialog" aria-label={row.merchant} onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}
+      role="dialog" aria-label={row.merchant} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
     >
       {hasPhoto(row.id) && <Photo id={row.id} alt={row.headline} className="h-64 w-full shrink-0" />}
 
