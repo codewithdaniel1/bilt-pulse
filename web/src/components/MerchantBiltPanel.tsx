@@ -1,4 +1,5 @@
-import { ArrowUpRight, MapPin } from 'lucide-react';
+import { ArrowUpRight, Check, MapPin } from 'lucide-react';
+import { merchantLocations } from '@/data/locations';
 import type { ServerState } from '@/lib/api';
 
 export function MerchantBiltPanel({ state }: { state: ServerState }) {
@@ -13,6 +14,23 @@ export function MerchantBiltPanel({ state }: { state: ServerState }) {
           <p className="mt-1 text-[13px] text-slate">Merchant details and workspace access.</p>
         </div>
         <span className="rounded-md bg-mist px-2.5 py-1.5 text-[12px] font-semibold text-ink">Workspace</span>
+      </div>
+
+      <div>
+        <h3 className="text-[15px] font-semibold">Your merchants</h3>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {Object.values(merchantLocations).map((merchant) => (
+            <a key={merchant.id} href={`/?view=merchant&merchant=${encodeURIComponent(merchant.id)}`}
+              aria-current={state.merchantId === merchant.id ? 'page' : undefined}
+              className={`rounded-xl border p-4 transition-colors ${state.merchantId === merchant.id ? 'border-ink bg-mist' : 'border-rule hover:bg-mist/60'}`}>
+              <span className="mb-3 block size-12 rounded-lg bg-paper bg-contain bg-center bg-no-repeat ring-1 ring-rule" style={{ backgroundImage: `url(${merchant.logo})` }} aria-hidden />
+              <span className="block text-[16px] font-semibold text-ink">{merchant.name}</span>
+              <span className="mt-1 block text-[12.5px] text-slate">{merchant.neighborhood}</span>
+              <span className="mt-1 block text-[12px] leading-relaxed text-slate">{merchant.address}</span>
+              <span className={`mt-3 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-[12px] font-semibold ${state.merchantId === merchant.id ? 'border-rule bg-paper text-ink' : 'border-ink bg-ink text-paper'}`}>{state.merchantId === merchant.id ? <><Check className="size-3.5" />Current shop</> : 'Open workspace'}</span>
+            </a>
+          ))}
+        </div>
       </div>
 
       <section className="rounded-xl border border-rule p-5 sm:p-6" aria-labelledby="merchant-profile-title">

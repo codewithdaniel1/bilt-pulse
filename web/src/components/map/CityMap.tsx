@@ -11,7 +11,7 @@ import { streets, intensity, type DayType } from '@/lib/traffic';
 import { MILE } from '@/lib/geo';
 import { Photo } from '@/components/ui/photo';
 
-export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; photo?: string; active?: boolean; muted?: boolean; hidden?: boolean; fresh?: boolean; compact?: boolean };
+export type MapMarker = { id: string; position: [number, number]; title: string; detail: string; logo?: string; photo?: string; active?: boolean; muted?: boolean; hidden?: boolean; fresh?: boolean };
 
 type Props = {
   ringCenter: [number, number];
@@ -529,12 +529,7 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
             <circleGeometry args={[marker.active ? 6 : 4.5, 24]} />
             <meshBasicMaterial color="#ffffff" depthTest={false} />
           </mesh>
-          {marker.compact && !marker.active ? <Html position={[0, 4, 0]} center zIndexRange={[14, 0]}>
-            <button type="button" title={marker.title} aria-label={marker.title} onClick={() => onSelect?.(marker.id)}
-              className="grid size-5 place-items-center rounded-full hover:bg-ink/20 focus-visible:ring-2 focus-visible:ring-ink">
-              <span className="size-2 rounded-full bg-ink ring-1 ring-paper" />
-            </button>
-          </Html> : <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
+          <Html position={[0, 4, 0]} center zIndexRange={[marker.active ? 40 : 25, 0]} style={{ visibility: marker.hidden ? 'hidden' : 'visible' }}>
             <button
               type="button" onClick={() => onSelect?.(marker.id)} aria-pressed={marker.active}
               tabIndex={marker.hidden ? -1 : 0} aria-hidden={marker.hidden || undefined}
@@ -544,7 +539,7 @@ function Markers({ markers, onSelect }: { markers: MapMarker[]; onSelect?: (id: 
               {marker.photo && <Photo id={marker.photo} alt="" className={`mr-1.5 inline-block align-[-7px] rounded-[3px] ${marker.active ? 'size-7' : 'size-5'}`} />}
               {marker.title}<span className={marker.active ? 'ml-1.5 font-medium text-slate' : 'ml-1.5 font-medium opacity-60'}>{marker.detail}</span>
             </button>
-          </Html>}
+          </Html>
         </group>
       ))}
     </>
