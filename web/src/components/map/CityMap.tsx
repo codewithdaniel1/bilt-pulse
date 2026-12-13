@@ -46,6 +46,8 @@ type Props = {
   maxZoomOut?: number;
   /** Initial camera framing radius; independent of the editable discovery ring. */
   overviewRadius?: number;
+  /** Remembers the camera under this key, so leaving and returning to a view keeps where the person was looking. */
+  viewKey?: string;
   className?: string;
   paused?: boolean;
   children?: ReactNode;
@@ -652,7 +654,9 @@ function Route({ points, legs }: { points: [number, number][]; legs?: RouteLeg[]
 }
 
 const cameraEase = cubicBezier(0.77, 0, 0.175, 1);
-function Rig({ focus, radius, overviewRadius = radius, controls, maxDistance }: { focus: [number, number]; radius: number; overviewRadius?: number; controls: React.RefObject<MapControlsImpl | null>; maxDistance: number }) {
+/** Last camera per view (see `viewKey`), kept for the page's lifetime. */
+const savedViews = new Map<string, { position: Vector3; target: Vector3; focus: [number, number] }>();
+function Rig({ focus, radius, overviewRadius = radius, controls, maxDistance, viewKey }: { focus: [number, number]; radius: number; overviewRadius?: number; controls: React.RefObject<MapControlsImpl | null>; maxDistance: number; viewKey?: string }) {
   const { camera, invalidate, gl } = useThree();
   const transition = useRef<{
     from: Vector3; to: Vector3; fromTarget: Vector3; toTarget: Vector3;
@@ -663,6 +667,8 @@ function Rig({ focus, radius, overviewRadius = radius, controls, maxDistance }: 
     transition.current = null;
   }, [controls]);
   const previousFocus = useRef<[number, number]>([focus[0], focus[1]]);
+  /** Set once the mount framing (or saved view) is applied, so frames before it don't overwrite the saved view. */
+  const placed = useRef(false);
   const moveToOverview = useCallback(() => {
     if (!controls.current) return;
     stopTransition();
@@ -693,6 +699,11 @@ function Rig({ focus, radius, overviewRadius = radius, controls, maxDistance }: 
     if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
     const move = transition.current;
     const control = controls.current;
+    if (viewKey && control && placed.current) {
+      const saved = savedViews.get(viewKey);
+      if (saved) { saved.position.copy(camera.position); saved.target.copy(control.target); saved.focus = [focus[0], focus[1]]; }
+      else savedViews.set(viewKey, { position: camera.position.clone(), target: control.target.clone(), focus: [focus[0], focus[1]] });
+    }
     if (!move || !control) return;
     move.started ??= clock.elapsedTime;
     const progress = Math.min(1, (clock.elapsedTime - move.started) / 0.25);
@@ -704,13 +715,20 @@ function Rig({ focus, radius, overviewRadius = radius, controls, maxDistance }: 
     else invalidate();
   });
   useEffect(() => {
-    const distance = overviewRadius * 3.1 + 900;
-    camera.position.set(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
-    controls.current?.target.set(focus[0], 0, focus[1]);
+    // Only on mount: re-framing when the radius or account state changes would fight the person.
+    placed.current = true;
+    const saved = viewKey ? savedViews.get(viewKey) : undefined;
+    if (saved && saved.focus[0] === focus[0] && saved.focus[1] === focus[1]) {
+      camera.position.copy(saved.position);
+      controls.current?.target.copy(saved.target);
+    } else {
+      const distance = Math.min(maxDistance, overviewRadius * 3.1 + 900);
+      camera.position.set(focus[0] - distance * 0.34, distance * 0.78, focus[1] + distance * 0.62);
+      controls.current?.target.set(focus[0], 0, focus[1]);
+    }
     controls.current?.update();
-    // Only on mount: re-centring on every radius change would fight the person dragging.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overviewRadius]);
+  }, []);
   useEffect(() => {
     if (previousFocus.current[0] !== focus[0] || previousFocus.current[1] !== focus[1]) {
       previousFocus.current = [focus[0], focus[1]];
@@ -754,7 +772,7 @@ function MapAnimationClock({ running }: { running: boolean }) {
 }
 
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, routeLegs, walkTimes, deadSpots, customers, customerLabels, customerOutside, maxZoomOut = 3400, overviewRadius, className, children, paused = false,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, routeLegs, walkTimes, deadSpots, customers, customerLabels, customerOutside, maxZoomOut = 3400, overviewRadius, viewKey, className, children, paused = false,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
@@ -784,7 +802,7 @@ export function CityMap({
       >
         <MapAnimationClock running={!hidden && !paused && (Boolean(people) || Boolean(live))} />
         <Suspense fallback={null}>
-          <Rig focus={you ?? ringCenter} radius={radius} overviewRadius={overviewRadius} controls={controls} maxDistance={maxZoomOut} />
+          <Rig focus={you ?? ringCenter} radius={radius} overviewRadius={overviewRadius} controls={controls} maxDistance={maxZoomOut} viewKey={viewKey} />
           <CityOverview />
           <Buildings />
           <Streets level={level} heat={Boolean(traffic)} walkTimes={walkTimes} deadSpots={deadSpots} />

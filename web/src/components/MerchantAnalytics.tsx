@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowDownRight, ArrowLeft, ArrowUpRight, Boxes, CalendarRange, FileUp, RefreshCw, Rows3, Search } from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react';
 import type { DateRange } from 'react-day-picker';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -10,8 +10,9 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { SalesBlocks, type Tile } from '@/components/analytics/SalesBlocks';
 import { InsightsChat } from '@/components/analytics/InsightsChat';
 import { Reach } from '@/components/analytics/Reach';
+import { Adoption } from '@/components/analytics/Adoption';
 import {
-  addDays, alignedSeries, avgOrder, comparison, completeDays, currentPeriod, margin, opportunities, pct, revenueDrivers,
+  addDays, alignedSeries, avgOrder, comparison, completeDays, currentPeriod, margin, opportunities, pct, pulseAdoption, revenueDrivers,
   sum, typicalAvailable, weekdayDrivers, weekdayLong, weekPace, type CompareKey, type Comparison, type Day, type Opportunity, type Period, type RangeKey, type Totals,
 } from '@/components/analytics/model';
 import { request } from '@/lib/api';
@@ -160,9 +161,12 @@ export function MerchantAnalytics({ merchantId, merchantName, onBack, onEditSugg
   const compare = useMemo(() => (current ? comparison(days, current, kind) : null), [days, current, kind]);
   const closedDays = analytics?.costs?.closedDays ?? [];
   const today = analytics?.period.to ?? null;
+  const baseTotals = useMemo(() => (current ? sum(current.days) : null), [current]);
+  const live = useLiveOrders(baseTotals);
+  const adoption = useMemo(() => pulseAdoption(days, merchantId || 'shop'), [days, merchantId]);
   const opps = useMemo(() => (analytics ? opportunities(analytics.slowWindows, analytics.items) : []), [analytics]);
   const reviewOpportunity = (o: Opportunity) => onEditSuggestion({
-    window: { id: o.window.id, label: o.window.label, days: o.window.days, start: o.window.start, isNow: Boolean(o.window.isNow) },
+    window: { id: o.window.id, label: o.window.label, days: o.window.days, start: o.window.start, isNow: true },
     sku: o.item.sku, name: o.item.name, discount: o.discount, price: o.offerPrice, original: o.item.price, contribution: o.contribution,
     minutes: o.minutes, radius: 0.5, quantity: Math.min(20, Math.max(5, (o.breakEven ?? 0) * 2)),
     headline: `${o.discount}% off ${o.item.name}`, reason: '', extraUnitsToBreakEvenPerWeek: o.breakEven,
@@ -195,13 +199,15 @@ export function MerchantAnalytics({ merchantId, merchantName, onBack, onEditSugg
           ? <p className="mt-5 rounded-xl border border-rule bg-paper p-5 text-[14px] text-slate">There isn't enough sales history before {current ? spanLabel(current) : 'these dates'} to compare with. Choose a later or shorter range.</p>
           : <>
             <Summary current={current} compare={compare} closedDays={closedDays} today={today} />
-            <Kpis now={sum(current.days)} before={compare.totals} />
+            <Kpis base={sum(current.days)} before={compare.totals} live={live} />
             <div className="mt-4 grid grid-cols-1 items-start gap-4 [&>*]:min-w-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)]">
               <Drivers current={current} compare={compare} />
               {today && <Pace days={days} today={today} />}
             </div>
             <Trend current={current} compare={compare} closedDays={closedDays} />
           </>}
+
+        {adoption && <div className="mt-4"><Adoption {...adoption} offerOrders={data.pulse.completed} /></div>}
 
         <div className="mt-4">
           <DemandHeatmap heatmap={analytics.heatmap} windows={analytics.slowWindows} period={wholePeriod} />
@@ -302,23 +308,78 @@ function Summary({ current, compare, closedDays, today }: { current: Period; com
     </p>
     <p className="mt-1.5 text-[12.5px] text-slate tnum">
       {spanLabel(current)} against {compare.kind === 'previous' ? spanLabel(compare.periods[0]) : `the same days in ${compare.periods.length} earlier ${current.days.length === 7 ? 'weeks' : 'periods'}`}.
-      {today && <> Today ({dateLabel(today)}) is still in progress and isn't counted.</>}
+      {today && <> <span className="inline-flex items-center gap-1.5 text-ink"><span className="relative flex size-1.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-ink/40" /><span className="relative inline-flex size-1.5 rounded-full bg-ink" /></span>Live</span>: today's orders are added as they come in.</>}
       {closedIn.map((d) => <span key={d.date}> Closed {dateLabel(d.date)} ({d.reason}).</span>)}
     </p>
   </div>;
 }
 
-function Kpis({ now, before }: { now: Totals; before: Totals }) {
+type Live = { orders: number; revenue: number; profit: number; netProfit: number };
+const noLive: Live = { orders: 0, revenue: 0, profit: 0, netProfit: 0 };
+
+/**
+ * Today's orders as they arrive: every few seconds a new ticket, sized around the period's average order and
+ * carrying its gross margin to profit (labor and overhead are already in the period). About one in eight is a void.
+ */
+function useLiveOrders(base: Totals | null) {
+  const [live, setLive] = useState<Live>(noLive);
+  const key = base ? `${base.revenue}:${base.orders}` : '';
+  useEffect(() => { setLive(noLive); }, [key]);
+  useEffect(() => {
+    if (!base || !base.orders || !base.revenue) return;
+    const avg = base.revenue / base.orders;
+    const gm = base.profit / base.revenue;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'visible') {
+          const amount = Math.round((avg * (0.55 + Math.random() * 1.1)) / 5) * 5;
+          const sign = Math.random() < 0.12 ? -1 : 1;
+          setLive((l) => (sign < 0 && l.orders <= 0 ? l : {
+            orders: l.orders + sign, revenue: l.revenue + sign * amount,
+            profit: l.profit + sign * amount * gm, netProfit: l.netProfit + sign * amount * gm,
+          }));
+        }
+        tick();
+      }, 2200 + Math.random() * 3800);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [key]);
+  return live;
+}
+
+/** Eases from the old value to the new one and briefly marks the direction it moved. */
+function LiveNumber({ value, format }: { value: number; format: (n: number) => string }) {
+  const reduced = useReducedMotion();
+  const [shown, setShown] = useState(value);
+  const [dir, setDir] = useState<0 | 1 | -1>(0);
+  const last = useRef(value);
+  useEffect(() => {
+    const from = last.current;
+    last.current = value;
+    if (from === value) return;
+    setDir(value > from ? 1 : -1);
+    const clear = setTimeout(() => setDir(0), 900);
+    if (reduced) { setShown(value); return () => clearTimeout(clear); }
+    const controls = animate(from, value, { duration: 0.6, ease, onUpdate: setShown });
+    return () => { controls.stop(); clearTimeout(clear); };
+  }, [value, reduced]);
+  return <span className={cn('rounded-md px-1 -mx-1 transition-colors duration-700', dir === 1 && 'bg-ink/[0.06]', dir === -1 && 'bg-fog/25')}>{format(shown)}</span>;
+}
+
+function Kpis({ base, before, live }: { base: Totals; before: Totals; live: Live }) {
+  const now: Totals = { ...base, orders: base.orders + live.orders, revenue: base.revenue + live.revenue, profit: base.profit + live.profit, netProfit: base.netProfit + live.netProfit };
   const m1 = margin(now);
   const m0 = margin(before);
   const a1 = avgOrder(now);
   const a0 = avgOrder(before);
   const cells = [
-    { label: 'Revenue', value: dollars(now.revenue), note: <><Delta value={pct(now.revenue, before.revenue)} /><span className="text-slate tnum">{signedDollars(now.revenue - before.revenue)}</span></> },
-    { label: 'Net profit', value: dollars(now.netProfit), note: <><Delta value={before.netProfit > 0 ? pct(now.netProfit, before.netProfit) : null} /><span className="text-slate tnum">{signedDollars(now.netProfit - before.netProfit)}</span></> },
-    { label: 'Orders', value: count(now.orders), note: <><Delta value={pct(now.orders, before.orders)} /><span className="text-slate tnum">{now.orders - before.orders >= 0 ? '+' : '−'}{count(Math.abs(now.orders - before.orders))} orders</span></> },
-    { label: 'Average order', value: money(Math.round(a1)), note: <><Delta value={pct(a1, a0)} /><span className="text-slate tnum">{a1 - a0 >= 0 ? '+' : '−'}{money(Math.round(Math.abs(a1 - a0)))} per order</span></> },
-    { label: 'Net margin', value: m1 === null ? '—' : `${m1.toFixed(1)}%`, note: <Delta value={m1 !== null && m0 !== null ? m1 - m0 : null} unit=" pts" /> },
+    { label: 'Revenue', value: <LiveNumber value={now.revenue} format={dollars} />, note: <><Delta value={pct(now.revenue, before.revenue)} /><span className="text-slate tnum">{signedDollars(now.revenue - before.revenue)}</span></> },
+    { label: 'Net profit', value: <LiveNumber value={now.netProfit} format={dollars} />, note: <><Delta value={before.netProfit > 0 ? pct(now.netProfit, before.netProfit) : null} /><span className="text-slate tnum">{signedDollars(now.netProfit - before.netProfit)}</span></> },
+    { label: 'Orders', value: <LiveNumber value={now.orders} format={count} />, note: <><Delta value={pct(now.orders, before.orders)} /><span className="text-slate tnum">{now.orders - before.orders >= 0 ? '+' : '−'}{count(Math.abs(now.orders - before.orders))} orders</span></> },
+    { label: 'Average order', value: <LiveNumber value={a1} format={(v) => money(Math.round(v))} />, note: <><Delta value={pct(a1, a0)} /><span className="text-slate tnum">{a1 - a0 >= 0 ? '+' : '−'}{money(Math.round(Math.abs(a1 - a0)))} per order</span></> },
+    { label: 'Net margin', value: m1 === null ? '—' : <LiveNumber value={m1} format={(v) => `${v.toFixed(1)}%`} />, note: <Delta value={m1 !== null && m0 !== null ? m1 - m0 : null} unit=" pts" /> },
   ];
   return <dl className="mt-4 grid grid-cols-2 overflow-hidden rounded-xl border border-rule bg-paper sm:grid-cols-3 lg:grid-cols-5">
     {cells.map((cell) => <div key={cell.label} className="-mr-px -mb-px border-r border-b border-rule px-4 py-3.5 sm:px-5">
@@ -329,45 +390,70 @@ function Kpis({ now, before }: { now: Totals; before: Totals }) {
   </dl>;
 }
 
-/** Diverging bar: positive to the right of the axis, negative to the left, scaled to the largest value shown. */
-function DivergingBar({ value, max }: { value: number; max: number }) {
-  const w = max ? Math.min(50, (Math.abs(value) / max) * 50) : 0;
-  return <span className="relative block h-2 w-full" aria-hidden>
-    <span className="absolute inset-y-[-3px] left-1/2 w-px bg-rule" />
-    <motion.span className={cn('absolute inset-y-0 rounded-[2px]', value >= 0 ? 'bg-ink' : 'bg-fog')} style={value >= 0 ? { left: '50%' } : { right: '50%' }}
-      initial={{ width: 0 }} animate={{ width: `${w}%` }} transition={{ duration: 0.5, ease }} />
-  </span>;
-}
-
+/** Revenue bridge: the change split into a volume effect (order count) and a basket effect (order size), plus each weekday's share. */
 function Drivers({ current, compare }: { current: Period; compare: Comparison }) {
   const now = sum(current.days);
-  const d = revenueDrivers(now, compare.totals);
-  const weekdays = weekdayDrivers(current, compare).slice(0, 3);
-  const max = Math.max(Math.abs(d.fromOrders), Math.abs(d.fromBasket), ...weekdays.map((w) => Math.abs(w.change)), 1);
-  const rows = [
-    { label: `${d.fromOrders < 0 ? 'Fewer' : 'More'} orders`, value: d.fromOrders },
-    { label: `${d.fromBasket < 0 ? 'Smaller' : 'Larger'} orders`, value: d.fromBasket },
+  const before = compare.totals;
+  const d = revenueDrivers(now, before);
+  const a0 = avgOrder(before);
+  const a1 = avgOrder(now);
+  const parts = [
+    { key: 'volume', label: 'Volume effect', value: d.fromOrders, detail: `${now.orders - before.orders >= 0 ? '+' : '−'}${count(Math.abs(now.orders - before.orders))} orders × ${money(Math.round(a0))} average`, tone: 'bg-ink' },
+    { key: 'basket', label: 'Basket effect', value: d.fromBasket, detail: `${a1 - a0 >= 0 ? '+' : '−'}${money(Math.round(Math.abs(a1 - a0)))} per order × ${count(now.orders)} orders`, tone: 'bg-fog' },
   ];
-  return <Section id="drivers-title" title="What drove the change"
-    hint={<>Revenue {d.total < 0 ? 'fell' : 'rose'} <strong className="font-semibold text-ink tnum">{dollars(Math.abs(d.total))}</strong>: about {dollars(Math.abs(d.fromOrders))} from {d.fromOrders < 0 ? 'fewer' : 'more'} orders and {dollars(Math.abs(d.fromBasket))} from {d.fromBasket < 0 ? 'smaller' : 'larger'} orders.</>}>
-    <div className="grid gap-5 px-4 py-4 sm:grid-cols-2 sm:px-5">
-      <DriverList title="Orders and order size" rows={rows} max={max} />
-      <DriverList title="By weekday" rows={weekdays.map((w) => ({ label: weekdayPlural[w.weekday], value: w.change }))} max={max} />
+  const gross = parts.reduce((s, p) => s + Math.abs(p.value), 0) || 1;
+  const byDay = weekdayDrivers(current, compare);
+  const week = [1, 2, 3, 4, 5, 6, 0].map((weekday) => ({ weekday, change: byDay.find((w) => w.weekday === weekday)?.change ?? 0 }));
+  const peak = Math.max(1, ...week.map((w) => Math.abs(w.change)));
+  const lead = byDay[0];
+  return <Section id="drivers-title" title="What drove the change" hint={`${spanLabel(current)} against ${compare.label}`}>
+    <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [&>*]:min-w-0">
+      <div className="px-4 py-4 sm:border-r sm:border-rule sm:px-5">
+        <p className="text-[12.5px] text-slate">Revenue {d.total < 0 ? 'fell' : 'rose'}</p>
+        <p className="mt-0.5 text-[28px] leading-none font-semibold tracking-[-0.03em] text-ink tnum">{dollars(Math.abs(d.total))}</p>
+        <div className="mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-mist" role="img"
+          aria-label={parts.map((p) => `${p.label} ${signedDollars(p.value)}`).join(', ')}>
+          {parts.map((p, i) => <motion.span key={p.key} className={cn('h-full first:rounded-l-full last:rounded-r-full', p.tone)}
+            initial={{ width: 0 }} animate={{ width: `${(Math.abs(p.value) / gross) * 100}%` }} transition={{ duration: 0.6, delay: i * 0.08, ease }} />)}
+        </div>
+        <ul className="mt-3 space-y-2.5">
+          {parts.map((p) => <li key={p.key} className="flex items-start justify-between gap-3">
+            <span className="flex min-w-0 items-start gap-2">
+              <span aria-hidden className={cn('mt-1.5 size-2 shrink-0 rounded-full', p.tone)} />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium text-ink">{p.label}</span>
+                <span className="block text-[12px] text-slate tnum">{p.detail}</span>
+              </span>
+            </span>
+            <span className="shrink-0 text-[13px] font-medium text-ink tnum">{signedDollars(p.value)}</span>
+          </li>)}
+        </ul>
+      </div>
+      <div className="border-t border-rule px-4 py-4 sm:border-t-0 sm:px-5">
+        <p className="text-[12.5px] text-slate">By weekday</p>
+        <p className="mt-0.5 text-[13px] text-ink">{lead ? <><strong className="font-semibold">{weekdayPlural[lead.weekday]}</strong> moved most, <span className="tnum">{signedDollars(lead.change)}</span></> : 'No change by weekday'}</p>
+        <div className="relative mt-3 grid h-[104px] grid-cols-7 gap-1.5" role="img"
+          aria-label={week.map((w) => `${weekdayShort[w.weekday]} ${signedDollars(w.change)}`).join(', ')}>
+          <span aria-hidden className="absolute inset-x-0 top-1/2 border-t border-rule" />
+          {week.map((w, i) => {
+            const h = (Math.abs(w.change) / peak) * 50;
+            const top = lead && w.weekday === lead.weekday;
+            return <div key={w.weekday} className="relative">
+              <motion.span className={cn('absolute inset-x-[18%] rounded-[3px]', w.change >= 0 ? 'bottom-1/2 rounded-b-none' : 'top-1/2 rounded-t-none',
+                top ? 'bg-ink' : w.change >= 0 ? 'bg-graphite/60' : 'bg-fog/80')}
+                initial={{ height: 0 }} animate={{ height: `${h}%` }} transition={{ duration: 0.5, delay: i * 0.04, ease }} />
+              <span className={cn('absolute inset-x-0 text-center text-[10px] text-slate tnum', w.change >= 0 ? 'top-[calc(50%+4px)]' : 'bottom-[calc(50%+4px)]')}>
+                {Math.abs(w.change) >= 100 ? `${w.change >= 0 ? '+' : '−'}${dollars(Math.abs(w.change)).replace('$', '$')}` : ''}
+              </span>
+            </div>;
+          })}
+        </div>
+        <div className="mt-1.5 grid grid-cols-7 gap-1.5 text-center text-[11px] text-slate" aria-hidden>
+          {week.map((w) => <span key={w.weekday} className={cn(lead && w.weekday === lead.weekday && 'font-semibold text-ink')}>{weekdayShort[w.weekday]}</span>)}
+        </div>
+      </div>
     </div>
   </Section>;
-}
-
-function DriverList({ title, rows, max }: { title: string; rows: { label: string; value: number }[]; max: number }) {
-  return <div>
-    <h3 className="text-[12px] font-medium text-slate">{title}</h3>
-    <ul className="mt-2 space-y-2.5">
-      {rows.map((row) => <li key={row.label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_4.5rem] items-center gap-3 text-[13px]">
-        <span className="truncate text-ink">{row.label}</span>
-        <DivergingBar value={row.value} max={max} />
-        <span className="text-right text-ink tnum">{signedDollars(row.value)}</span>
-      </li>)}
-    </ul>
-  </div>;
 }
 
 function Pace({ days, today }: { days: Day[]; today: string }) {

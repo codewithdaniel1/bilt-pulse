@@ -16,6 +16,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { IncomingOrders } from '@/components/IncomingOrders';
 import { MerchantTransactions } from '@/components/MerchantTransactions';
+import { CustomerCircle } from '@/components/CustomerCircle';
 import { MerchantAnalytics } from '@/components/MerchantAnalytics';
 import { syncMember } from '@/lib/member';
 import { approachLocation, hasFreshLocation, pickupStatus, usePickupOrders } from '@/lib/orders';
@@ -360,17 +361,8 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           }} route={arrivals.find(({ order }) => order.id === focusedPickup)?.walk.points ?? null}
           live={groups.length > 0}
         >
-          <div className="pointer-events-none absolute top-4 left-4 flex items-center gap-3 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-lift">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-mist text-ink" aria-hidden><UserRound className="size-4" strokeWidth={2.25} /></span>
-            <span className="leading-tight">
-              <span className="block text-[14px] text-ink tnum"><span className="font-bold">{inside}</span> customers in your circle</span>
-              <span className="block text-[12px] text-slate">{showCustomers ? 'Minutes show each one’s walk to you' : 'Hidden from the map'}</span>
-            </span>
-            <button type="button" aria-pressed={!showCustomers} onClick={() => setShowCustomers((v) => !v)}
-              className="pointer-events-auto ml-1 h-8 rounded-lg px-3 text-[12.5px] font-semibold text-ink ring-1 ring-rule ring-inset transition-colors hover:bg-mist">
-              {showCustomers ? 'Hide' : 'Show'}
-            </button>
-          </div>
+          <CustomerCircle inside={inside} radiusLabel={milesLabel(radius)} shown={showCustomers} onToggle={() => setShowCustomers((v) => !v)}
+            walks={customerWalks.filter((_, i) => customers[i]?.distanceMiles <= radius)} />
         </CityMap>}
       </section>
     </div>

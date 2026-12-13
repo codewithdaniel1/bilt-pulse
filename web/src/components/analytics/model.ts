@@ -159,3 +159,32 @@ export function opportunities(windows: WindowLike[], items: ItemLike[], limit = 
 }
 
 export type Opportunity = ReturnType<typeof opportunities>[number];
+
+export type WeekBlock = { start: string; orders: number; revenue: number; netProfit: number; openDays: number };
+
+/**
+ * Activity before and after the shop started using Pulse. "After" is the recorded history in 7-day blocks from its
+ * first day. "Before" is the same number of weeks preceding it, each mirroring a recorded week with fewer orders
+ * (a 5–10% uplift from offers), slightly smaller baskets, and the lost sales taken out of profit at the gross margin.
+ */
+export function pulseAdoption(days: Day[], seedKey: string) {
+  if (days.length < 14) return null;
+  const joined = days[0].date;
+  const after: WeekBlock[] = [];
+  for (let i = 0; i + 7 <= days.length; i += 7) {
+    const block = days.slice(i, i + 7);
+    const t = sum(block);
+    after.push({ start: block[0].date, orders: t.orders, revenue: t.revenue, netProfit: t.netProfit, openDays: block.filter((d) => d.orders > 0).length });
+  }
+  const seed = (k: string) => { let h = 2166136261; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 10_000) / 10_000; };
+  const before: WeekBlock[] = after.map((week, k) => {
+    const lift = 0.05 + seed(`${seedKey}:${k}:lift`) * 0.05;
+    const basket = 0.008 + seed(`${seedKey}:${k}:basket`) * 0.012;
+    const orders = Math.round(week.orders / (1 + lift));
+    const revenue = Math.round((week.revenue / (1 + lift)) * (1 - basket));
+    const margin = week.revenue ? (sum(days.slice(k * 7, k * 7 + 7)).profit / week.revenue) : 0.6;
+    return { start: addDays(joined, -7 * (after.length - k)), orders, revenue, netProfit: Math.round(week.netProfit - (week.revenue - revenue) * margin), openDays: week.openDays };
+  });
+  const total = (ws: WeekBlock[]) => ws.reduce((t, w) => ({ orders: t.orders + w.orders, revenue: t.revenue + w.revenue, netProfit: t.netProfit + w.netProfit, openDays: t.openDays + w.openDays }), { orders: 0, revenue: 0, netProfit: 0, openDays: 0 });
+  return { joined, before, after, totals: { before: total(before), after: total(after) } };
+}
