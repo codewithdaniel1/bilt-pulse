@@ -354,7 +354,9 @@ export function CustomerView({ activeView = true }: { activeView?: boolean }) {
             approaches={activeView ? <CustomerApproaches routeFor={(merchantId) => approachRoutes.get(merchantId) ?? null} /> : null}
             shops={<CustomerShops shops={neighborhoodShops} selected={activeView ? shopProfile : null} onSelect={selectShop} onClose={() => setShopProfile(null)} />}
             benefits={benefits} local={workspace.transactions} points={workspace.points} revision={server.version}
-            partners={partners} needsConnect={needsConnect || Boolean(primary?.memberEnabled && !primary.memberConnected)} canConnect={Boolean(primary?.memberEnabled)} onConnect={() => void connect()} />
+            partners={partners} needsConnect={needsConnect || Boolean(primary?.memberEnabled && !primary.memberConnected)} canConnect={Boolean(primary?.memberEnabled)} onConnect={() => void connect()}
+            offerAt={(name) => rows.find((r) => r.merchant.toLowerCase() === name.toLowerCase() || name.toLowerCase().includes(r.merchant.toLowerCase()))?.id ?? null}
+            onOpenOffer={(id) => { setTab('offers'); openOffer(id); }} />
         ) : (<>
         <OfferCatalogue partnerFor={partnerFor} onScroll={scrollCatalogue} rows={visible} selected={selected} preview={preview?.id ?? null} benefits={benefits} fresh={fresh}
           onOpen={(id) => { setPreview(null); if (id === selected) setSelected(null); else openOffer(id); }}
@@ -425,9 +427,10 @@ function SidebarTabs({ tab, onTab, activeCount }: { tab: 'offers' | 'activity'; 
 
 type LocalOrder = { id: string; merchant: string; item: string; amount: number; saved: number; points: number; at: number };
 
-/** Everything that is about the customer rather than the neighborhood's offers, as one calm page. */
-function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, approaches, shops, benefits, local, points, revision, partners, needsConnect, canConnect, onConnect }: {
+/** Everything about the customer rather than the neighborhood's offers, as one connected page. */
+function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, approaches, shops, benefits, local, points, revision, partners, needsConnect, canConnect, onConnect, offerAt, onOpenOffer }: {
   partners: Partner[]; needsConnect: boolean; canConnect: boolean; onConnect: () => void;
+  offerAt: (merchant: string) => string | null; onOpenOffer: (id: string) => void;
   now: number; onBrowse: () => void; claims: React.ReactNode[]; held: { id: string; offerId: string; item: string; merchant: string; price: number; expires: number }[];
   onOpenHeld: (offerId: string) => void; onRelease: (id: string) => void; approaches: React.ReactNode; shops: React.ReactNode;
   benefits: MemberOffer[]; local: LocalOrder[]; points: number; revision: number;
@@ -445,49 +448,65 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
   ].sort((a, b) => b.at - a.at);
   const saved = orders.reduce((sum, o) => sum + o.saved, 0);
   const activeCount = claims.length + held.length;
-  const dining = benefits.filter((b) => b.dining);
+  // Perks: Bilt benefits and nearby partners, one list. A perk at a place with a live offer links to it.
+  const perks = [
+    ...partners.slice(0, 6).map((p) => ({ key: `p:${p.name}`, title: p.name, detail: earnLine(p), note: termsOf(p), merchant: p.name, tag: p.multiplier ? `${p.multiplier}x` : 'Partner' })),
+    ...benefits.filter((b) => b.dining).map((b) => ({ key: `b:${b.title}`, title: b.title, detail: b.description, note: b.ends ?? null, merchant: b.title.split(':')[0], tag: null as string | null })),
+  ];
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-mist/60">
-      <ActivitySection title="Right now">
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-mist/60 p-4">
+      <section className="overflow-hidden rounded-2xl bg-ink text-paper" aria-label="Your Bilt rewards">
+        <div className="flex items-end justify-between gap-4 p-5">
+          <div>
+            <p className="text-[12.5px] text-fog">Bilt Points</p>
+            <p className="text-[34px] leading-none font-bold tracking-[-0.03em] tnum">{points.toLocaleString()}</p>
+          </div>
+          <dl className="flex gap-6 text-right">
+            <div><dt className="text-[12px] text-fog">Saved with Pulse</dt><dd className="text-[17px] font-semibold tnum">{money(saved)}</dd></div>
+            <div><dt className="text-[12px] text-fog">Orders</dt><dd className="text-[17px] font-semibold tnum">{orders.length}</dd></div>
+          </dl>
+        </div>
+        {needsConnect && (
+          <div className="flex items-center justify-between gap-4 border-t border-white/15 px-5 py-3.5">
+            <p className="text-[12.5px] leading-snug text-fog"><span className="font-semibold text-paper">Earn at Bilt partners with any card.</span> Link a card to Bilt and the points add up on top of that card’s own rewards.</p>
+            {canConnect
+              ? <Button size="sm" className="shrink-0 bg-paper text-ink hover:bg-mist" onClick={onConnect}>Connect Bilt</Button>
+              : <span className="shrink-0 text-[12px] text-fog">Sign-in off</span>}
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="now-title" className="space-y-2">
+        <h2 id="now-title" className="px-1 text-[14px] font-semibold text-ink">Right now</h2>
         {activeCount === 0 ? (
-          <div className="rounded-2xl border border-dashed border-rule bg-paper px-4 py-5">
-            <p className="text-[14px] font-semibold text-ink">Nothing reserved</p>
-            <p className="mt-1 text-[13px] text-slate">Reserve an offer and it shows up here with a timer until you pick it up.</p>
-            <Button variant="outline" className="mt-3 h-9" onClick={onBrowse}>Browse offers</Button>
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-paper px-4 py-3.5">
+            <p className="text-[13.5px] text-slate">Nothing reserved. Reserved offers show here with a timer.</p>
+            <button type="button" onClick={onBrowse} className="shrink-0 text-[13px] font-semibold text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">Browse offers</button>
           </div>
         ) : (
           <div className="space-y-2">
             {claims}
             {held.map((r) => (
-              <div key={r.id} className="flex items-center gap-3 rounded-2xl bg-ink p-3.5 text-paper">
+              <div key={r.id} className="flex items-center gap-3 rounded-2xl bg-paper p-3.5 ring-1 ring-ink">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] text-fog tnum">Held for {Math.max(0, Math.ceil((r.expires - now) / 60000))} min</p>
-                  <p className="truncate text-[15px] font-semibold">{r.item}</p>
-                  <p className="truncate text-[12.5px] text-fog">{r.merchant}, {money(r.price)}</p>
+                  <p className="truncate text-[15px] font-semibold text-ink">{r.item}</p>
+                  <p className="truncate text-[12.5px] text-slate tnum">{r.merchant}, {money(r.price)}, held for {Math.max(0, Math.ceil((r.expires - now) / 60000))} min</p>
                 </div>
-                <Button size="sm" className="bg-paper text-ink hover:bg-mist" onClick={() => onOpenHeld(r.offerId)}>View</Button>
-                <button type="button" aria-label={`Release ${r.item}`} onClick={() => onRelease(r.id)} className="grid size-9 place-items-center rounded-lg text-fog hover:bg-white/10 hover:text-paper"><X className="size-4" /></button>
+                <Button size="sm" onClick={() => onOpenHeld(r.offerId)}>View</Button>
+                <button type="button" aria-label={`Release ${r.item}`} onClick={() => onRelease(r.id)} className="grid size-9 place-items-center rounded-lg text-slate hover:bg-mist hover:text-ink"><X className="size-4" /></button>
               </div>
             ))}
           </div>
         )}
         {approaches}
-      </ActivitySection>
+      </section>
 
-      <dl className="grid grid-cols-3 gap-2 px-4 pb-2">
-        {[['Saved with Pulse', money(saved)], ['Orders', String(orders.length)], ['Bilt Points', points.toLocaleString()]].map(([label, value]) => (
-          <div key={label} className="rounded-2xl bg-paper px-3.5 py-3">
-            <dt className="text-[12px] text-slate">{label}</dt>
-            <dd className="mt-0.5 text-[19px] font-bold tracking-[-0.02em] text-ink tnum">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <ActivitySection title="Recent orders">
-        {orders.length ? (
+      {orders.length > 0 && (
+        <section aria-labelledby="orders-title" className="space-y-2">
+          <h2 id="orders-title" className="px-1 text-[14px] font-semibold text-ink">Recent orders</h2>
           <ul className="divide-y divide-rule rounded-2xl bg-paper px-4">
-            {orders.slice(0, 8).map((o) => (
+            {orders.slice(0, 6).map((o) => (
               <li key={o.id} className="flex items-center justify-between gap-3 py-3 text-[13.5px]">
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-ink">{o.item}</span>
@@ -500,59 +519,38 @@ function ActivityView({ now, onBrowse, claims, held, onOpenHeld, onRelease, appr
               </li>
             ))}
           </ul>
-        ) : <p className="rounded-2xl bg-paper px-4 py-4 text-[13px] text-slate">Orders you pick up show here, with what you saved.</p>}
-      </ActivitySection>
-
-      {dining.length > 0 && (
-        <ActivitySection title="Your Bilt benefits">
-          <ul className="divide-y divide-rule rounded-2xl bg-paper px-4">
-            {dining.slice(0, 6).map((b) => (
-              <li key={b.title} className="py-3">
-                <p className="text-[13.5px] font-semibold text-ink">{b.title}</p>
-                {b.description && <p className="mt-0.5 text-[12.5px] text-slate">{b.description}</p>}
-                {b.ends && <p className="mt-0.5 text-[12px] text-slate">{b.ends}</p>}
-              </li>
-            ))}
-          </ul>
-        </ActivitySection>
+        </section>
       )}
 
-      <ActivitySection title="Bilt partners near you">
-        {needsConnect ? (
-          <div className="rounded-2xl bg-ink p-4 text-paper">
-            <p className="text-[14px] font-semibold">Earn Bilt Points at partner restaurants</p>
-            <p className="mt-1 text-[13px] text-fog">You don’t need a Bilt Card. Link any card to your Bilt account, pay with it at a partner, and the points add up on top of that card’s own rewards.</p>
-            {canConnect ? <Button className="mt-3 h-9 bg-paper text-ink hover:bg-mist" onClick={onConnect}>Connect Bilt</Button>
-              : <p className="mt-3 text-[12.5px] text-fog">Bilt sign-in is turned off on this server.</p>}
-          </div>
-        ) : partners.length ? (
+      {perks.length > 0 && (
+        <section aria-labelledby="perks-title" className="space-y-2">
+          <h2 id="perks-title" className="px-1 text-[14px] font-semibold text-ink">Your Bilt perks</h2>
           <ul className="divide-y divide-rule rounded-2xl bg-paper px-4">
-            {partners.slice(0, 8).map((p) => (
-              <li key={p.name} className="flex items-center justify-between gap-3 py-3 text-[13.5px]">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium text-ink">{p.name}</span>
-                  <span className="text-[12.5px] text-slate">{earnLine(p)}</span>
-                </span>
-                {p.distanceMeters !== null && <span className="shrink-0 text-[12.5px] text-slate tnum">{(p.distanceMeters / 1609.344).toFixed(1)} mi</span>}
-              </li>
-            ))}
+            {perks.map((perk) => {
+              const offer = offerAt(perk.merchant);
+              return (
+                <li key={perk.key} className="flex items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink">
+                      <span className="truncate">{perk.title}</span>
+                      {perk.tag && <span className="shrink-0 rounded-md bg-ink px-1.5 py-0.5 text-[11px] font-semibold text-paper tnum">{perk.tag}</span>}
+                    </p>
+                    {perk.detail && <p className="mt-0.5 text-[12.5px] text-graphite">{perk.detail}</p>}
+                    {perk.note && <p className="mt-0.5 text-[12px] text-slate">{perk.note}</p>}
+                  </div>
+                  {offer && <button type="button" onClick={() => onOpenOffer(offer)} className="shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold text-ink ring-1 ring-rule ring-inset hover:bg-mist">See offer</button>}
+                </li>
+              );
+            })}
           </ul>
-        ) : <p className="rounded-2xl bg-paper px-4 py-4 text-[13px] text-slate">Looking up Bilt partners around you.</p>}
-      </ActivitySection>
+        </section>
+      )}
 
-      <div className="pt-2">{shops}</div>
+      <div>{shops}</div>
     </div>
   );
 }
 
-function ActivitySection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="space-y-2.5 px-4 pt-5 pb-3">
-      <h2 className="px-1 text-[14px] font-semibold text-ink">{title}</h2>
-      {children}
-    </section>
-  );
-}
 
 function OfferCatalogue({ rows, selected, preview, benefits, fresh, onOpen, onScroll, onPreview, partnerFor }: {
   partnerFor: (name: string) => Partner | null;
