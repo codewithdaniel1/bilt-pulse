@@ -122,22 +122,7 @@ textarea {
 [data-ui-motion="surface"] { transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-select-content-transform-origin, center)); }
 
 
-/* Native scroll timelines keep emphasis off the JavaScript scroll path. */
-.offer-catalogue { scroll-behavior: auto; }
-.offer-catalogue-item { view-timeline: --offer-focus block; }
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .offer-catalogue-card {
-      animation: catalogue-focus linear both;
-      animation-timeline: --offer-focus;
-      animation-range: contain 0% contain 100%;
-    }
-  }
-}
-@keyframes catalogue-focus {
-  from { transform: scale(0.96); opacity: 0.82; }
-  to { transform: scale(1); opacity: 1; }
-}
-
 /* Tab indicators meet the baseline without inheriting action-button rounding. */
 [role="tab"] { border-radius: 0; }
+
+

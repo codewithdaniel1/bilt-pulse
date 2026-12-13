@@ -3,7 +3,7 @@ import { SidebarAccounts } from '@/components/SidebarAccounts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Select } from 'radix-ui';
-import { ArrowLeft, Check, ChevronDown, Footprints, MapPin, Plus, Search, Timer, UserRound } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, MapPin, Plus, Search, UserRound } from 'lucide-react';
 import { CityMap } from '@/components/map/CityMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -94,7 +94,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
       logo: listing.logo ?? backendState.merchantLocation.logo,
       mapUrl: listing.mapUrl ?? backendState.merchantLocation.mapUrl },
   } : backendState;
-  const now = useNow(15_000);
+  const now = useNow(15_000, activeView);
   const pickupOrders = usePickupOrders();
   const [focusedPickup, setFocusedPickup] = useState<string | null>(null);
   const [pickupRoute, setPickupRoute] = useState<[number, number][] | null>(null);
@@ -102,7 +102,6 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [mapRadius, setMapRadius] = useState(0.5);
   const [previewHour, setPreviewHour] = useState<number | null>(null);
-  const [layer, setLayer] = useState<'traffic' | 'walk'>('walk');
   const [schedules, setSchedules] = useState<Schedule[]>(() => loadSchedules(merchantId));
   const day = today();
   const hour = previewHour ?? nowHour();
@@ -138,13 +137,14 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
   const levelKey = Math.round(level * 20);
   // One shortest-path pass per hour; dragging the circle only re-reads it.
   const walkField = useMemo(() => walkMinutesFrom(center, levelKey / 20), [center, levelKey]);
-  const walkTimes = layer === 'walk' ? walkField : null;
   const reach = useMemo(() => edgeAndQuiet(center, radius * MILE, level, walkField), [center, radius, walkField]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const customers = state?.demoCustomers ?? [];
   const [showCustomers, setShowCustomers] = useState(true);
   // The server spreads demo customers in rings around the shop, some over the river; show each on the nearest street.
   const customerPoints = useMemo(() => customers.map((c) => onStreet(toScene(c.lat, c.lng))), [customers.length, location_?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each customer's walk to the shop at the selected hour, from the street network and sidewalk crowding.
+  const customerWalks = useMemo(() => customerPoints.map((p) => walkAt(p, walkField)), [customerPoints, walkField]);
   const inside = customers.filter((c) => c.distanceMiles <= radius).length;
   const busyness = intensity(day, nowHour()) / Math.max(...hourly[day]);
   const shopOrders = pickupOrders.filter((order) => order.merchantId === (state?.merchantId ?? merchantId));
@@ -217,7 +217,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
                 <ShopHeader state={state} />
                 <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-[-0.03em]">{busyness > 0.8 ? 'Busy right now' : busyness > 0.5 ? 'Steady right now' : 'Quiet right now'}</h1>
                 <p className="mt-1.5 text-[14.5px] text-graphite">
-                  {inside} Pulse customers (the person icons on the map) are within {milesLabel(radius)} of your shop. Walking from the edge of that circle takes about {reach.edge} minutes at {formatHour(hour)}.
+                  {inside} customers are within {milesLabel(radius)} of your shop. The farthest are about a {reach.edge} minute walk away at {formatHour(hour)}.
                 </p>
                 {!groups.length && <Button size="lg" className="mt-5 h-12 w-full text-[15px]" onClick={startNew}><Plus className="size-4" />Start a discount</Button>}
               </section>
@@ -288,8 +288,7 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           onRadiusChange={(m) => setRadius(Math.min(1, m / MILE))}
           onRadiusCommit={(m) => setRadius(snap(m / MILE))}
           radiusLabel={`${milesLabel(radius)}, ${reach.edge} min walk`}
-          traffic={layer === 'traffic' ? { day, hour } : null}
-          walkTimes={walkTimes} deadSpots customers={showCustomers ? customerPoints : []}
+          customers={showCustomers ? customerPoints : []} customerLabels={showCustomers ? customerWalks.map((m, i) => (customers[i].distanceMiles <= radius ? `${m} min` : '')) : undefined}
           markers={[...shopMarkers, ...pickupMarkers]} onSelect={(id) => {
             if (id.startsWith('shop:')) {
               const merchant = id.slice(5);
@@ -298,28 +297,33 @@ export function MerchantView({ activeView = true }: { activeView?: boolean }) {
           }} route={pickupMarkers.some((marker) => marker.id === focusedPickup) ? pickupRoute : null}
           live={groups.length > 0}
         >
-          <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3">
-            <button type="button" aria-pressed={showCustomers} onClick={() => setShowCustomers((v) => !v)}
-              className="pointer-events-auto flex items-center gap-2 rounded-md bg-paper px-3 py-2 text-[13px] text-graphite shadow-lift tnum hover:text-ink">
-              <span className={cn('grid size-6 shrink-0 place-items-center rounded-full ring-2', showCustomers ? 'bg-paper text-ink ring-ink' : 'bg-mist text-fog ring-rule')} aria-hidden><UserRound className="size-3.5" strokeWidth={2.5} /></span>
-              <span className="text-left leading-tight">
-                <span className="block"><span className="font-semibold text-ink">{inside}</span> customers inside the circle</span>
-                <span className="block text-[11.5px] text-slate">Neighborhood activity. Incoming orders have labeled pickup pins. {showCustomers ? 'Tap to hide.' : 'Hidden, tap to show.'}</span>
-              </span>
+          <div className="pointer-events-none absolute top-4 left-4 flex items-center gap-3 rounded-xl bg-paper py-2 pr-2 pl-3 shadow-lift">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-mist text-ink" aria-hidden><UserRound className="size-4" strokeWidth={2.25} /></span>
+            <span className="leading-tight">
+              <span className="block text-[14px] text-ink tnum"><span className="font-bold">{inside}</span> customers in your circle</span>
+              <span className="block text-[12px] text-slate">{showCustomers ? 'Minutes show each one’s walk to you' : 'Hidden from the map'}</span>
+            </span>
+            <button type="button" aria-pressed={!showCustomers} onClick={() => setShowCustomers((v) => !v)}
+              className="pointer-events-auto ml-1 h-8 rounded-lg px-3 text-[12.5px] font-semibold text-ink ring-1 ring-rule ring-inset transition-colors hover:bg-mist">
+              {showCustomers ? 'Hide' : 'Show'}
             </button>
-            <div className="pointer-events-auto flex gap-1 rounded-md bg-paper p-1 shadow-lift">
-              {([['walk', 'Walk times', Timer], ['traffic', 'Busy streets', Footprints]] as const).map(([id, label, Icon]) => (
-                <button key={id} type="button" aria-pressed={layer === id} onClick={() => setLayer(id)}
-                  className={cn('flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] font-medium transition-colors', layer === id ? 'bg-ink text-paper' : 'text-slate hover:text-ink')}>
-                  <Icon className="size-4" />{label}
-                </button>
-              ))}
-            </div>
           </div>
         </CityMap>}
       </section>
     </div>
   );
+}
+
+/** Walk minutes at a point: the value at the nearest street point of the walk field. */
+function walkAt([x, z]: [number, number], field: Float32Array[]) {
+  let best = 99, bestD = Infinity;
+  streets.forEach((street, s) => {
+    for (let i = 0; i < street.points.length / 2; i++) {
+      const d = (street.points[i * 2] - x) ** 2 + (street.points[i * 2 + 1] - z) ** 2;
+      if (d < bestD && field[s][i] < 90) { bestD = d; best = field[s][i]; }
+    }
+  });
+  return Math.max(1, Math.round(best));
 }
 
 /** Nearest point on a walkable street (used to place demo customers on land). */

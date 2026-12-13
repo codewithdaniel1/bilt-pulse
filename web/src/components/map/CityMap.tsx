@@ -33,6 +33,8 @@ type Props = {
   deadSpots?: boolean;
   /** Pulse customers to draw as dots, in scene coordinates. */
   customers?: [number, number][];
+  /** Short text shown above each customer, same order as `customers` (e.g. walk minutes). */
+  customerLabels?: string[];
   /** How far the camera may pull back, in metres. */
   maxZoomOut?: number;
   className?: string;
@@ -75,6 +77,7 @@ const buildingMaterial = new ShaderMaterial({
 });
 
 function Buildings() {
+  const invalidate = useThree((state) => state.invalidate);
   const group = useRef<Group>(null);
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +92,7 @@ function Buildings() {
         group.current?.add(mesh);
         meshes.push(mesh);
       }
+      invalidate();
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -377,6 +381,30 @@ function RadiusRing({ center, radius, label, editable, onChange, onCommit, live,
 }
 
 /** Keeps a DOM label (rendered by CityMap, outside the canvas) next to the circle's handle. */
+/** Positions one DOM label per customer above their icon each frame (labels live outside the canvas). */
+function CustomerLabelTracker({ points, layer }: { points: [number, number][]; layer: React.RefObject<HTMLDivElement | null> }) {
+  const { camera, size } = useThree();
+  const v = useMemo(() => new Vector3(), []);
+  useFrame(() => {
+    const el = layer.current;
+    if (!el) return;
+    const nodes = el.children;
+    for (let i = 0; i < points.length && i < nodes.length; i++) {
+      v.set(points[i][0], 6, points[i][1]).project(camera);
+      const node = nodes[i] as HTMLElement;
+      const inView = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+      if (!node.textContent) continue;
+      const display = inView ? '' : 'none';
+      if (node.style.display !== display) node.style.display = display;
+      if (inView) {
+        const transform = `translate3d(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px, 0) translate(-50%, -205%)`;
+        if (node.style.transform !== transform) node.style.transform = transform;
+      }
+    }
+  });
+  return null;
+}
+
 function RadiusLabelTracker({ center, radius, target }: { center: [number, number]; radius: number; target: React.RefObject<HTMLDivElement | null> }) {
   const { camera, size } = useThree();
   const point = useMemo(() => new Vector3(), []);
@@ -414,18 +442,12 @@ function Shop({ label }: { label?: string }) {
 }
 
 function You({ position }: { position: [number, number] }) {
-  const halo = useRef<Mesh>(null);
-  useFrame((state) => {
-    if (!halo.current) return;
-    const t = (state.clock.elapsedTime / 2) % 1;
-    halo.current.scale.setScalar(12 + t * 40);
-    (halo.current.material as MeshBasicMaterial).opacity = (1 - t) * 0.18;
-  });
+  // A still halo: a pulsing one would keep the whole city re-rendering.
   return (
     <group position={[position[0], 2, position[1]]}>
-      <mesh ref={halo} rotation-x={-Math.PI / 2}>
+      <mesh rotation-x={-Math.PI / 2} scale={30}>
         <circleGeometry args={[1, 40]} />
-        <meshBasicMaterial color="#000000" transparent depthWrite={false} depthTest={false} />
+        <meshBasicMaterial color="#000000" transparent opacity={0.1} depthWrite={false} depthTest={false} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.2} renderOrder={11}>
         <circleGeometry args={[14, 40]} />
@@ -496,6 +518,8 @@ function Route({ points }: { points: [number, number][] }) {
     if (dashes.current) dashes.current.geometry.instanceCount = count - 1;
     if (destination.current) destination.current.visible = count >= line.length;
     const flying = state.clock.elapsedTime - started.current < 2.5;
+    // Only this route's draw-on and camera move need frames; ask for the next one while they run.
+    if (t < 1 || flying) state.invalidate();
     if (controls && flying) {
       const k = 1 - Math.exp(-Math.min(delta, 0.25) * 4);
       const offset = camera.position.clone().sub(controls.target);
@@ -535,11 +559,24 @@ function Rig({ focus, radius, controls }: { focus: [number, number]; radius: num
   return null;
 }
 
+/** Ticks at 30fps only while something on the map animates (walkers, live-offer ripples). Gestures invalidate on their own. */
+function MapAnimationClock({ running }: { running: boolean }) {
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    if (!running) return;
+    invalidate();
+    const timer = window.setInterval(() => invalidate(), 1000 / 30);
+    return () => window.clearInterval(timer);
+  }, [running, invalidate]);
+  return null;
+}
+
 export function CityMap({
-  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, maxZoomOut = 3400, className, children, paused = false,
+  ringCenter, radius, onRadiusChange, onRadiusCommit, radiusLabel, traffic, people, shopLabel, live, you, markers, onSelect, route, walkTimes, deadSpots, customers, customerLabels, maxZoomOut = 3400, className, children, paused = false,
 }: Props) {
   const controls = useRef<MapControlsImpl | null>(null);
   const labelRef = useRef<HTMLDivElement | null>(null);
+  const customerLayer = useRef<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
@@ -555,12 +592,13 @@ export function CityMap({
   return (
     <div className={`overflow-hidden bg-[linear-gradient(180deg,#f6f6f6_0%,#e2e2e2_46%,#d6d6d6_100%)] ${className ?? 'relative'}`}>
       <Canvas
-        frameloop={hidden ? 'never' : paused ? 'demand' : 'always'}
+        frameloop={hidden ? 'never' : 'demand'}
         dpr={[1, 1.25]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false }} performance={{ min: 0.6 }}
         camera={{ fov: 36, near: 5, far: 14000, position: [0, 1500, 1500] }}
         onCreated={({ gl }) => gl.setClearColor(new Color('#000000'), 0)}
         aria-label="Neighborhood map"
       >
+        <MapAnimationClock running={!hidden && !paused && (Boolean(people) || Boolean(live))} />
         <Suspense fallback={null}>
           <Rig focus={you ?? ringCenter} radius={radius} controls={controls} />
           <Buildings />
@@ -571,6 +609,7 @@ export function CityMap({
             center={ringCenter} radius={radius} label={radiusLabel} editable={Boolean(onRadiusChange)}
             onChange={onRadiusChange} onCommit={onRadiusCommit} live={live} controls={controls}
           />
+          {customers && customerLabels && <CustomerLabelTracker points={customers} layer={customerLayer} />}
           {radiusLabel && <RadiusLabelTracker center={ringCenter} radius={radius} target={labelRef} />}
           {shopLabel && <group position={[ringCenter[0], 0, ringCenter[1]]}><Shop label={shopLabel} /></group>}
           {you && <You position={you} />}
@@ -582,6 +621,13 @@ export function CityMap({
           />
         </Suspense>
       </Canvas>
+      {customers && customerLabels && (
+        <div ref={customerLayer} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+          {customers.map((_, i) => (
+            <span key={i} className={customerLabels[i] ? "absolute top-0 left-0 rounded-[4px] bg-ink px-1 py-0.5 text-[10.5px] leading-none font-semibold whitespace-nowrap text-paper tnum" : "hidden"}>{customerLabels[i]}</span>
+          ))}
+        </div>
+      )}
       {radiusLabel && (
         <div ref={labelRef} className="pointer-events-none absolute top-0 left-0 z-10 rounded-[4px] bg-ink px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-paper tnum" aria-hidden>{radiusLabel}</div>
       )}

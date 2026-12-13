@@ -50,7 +50,18 @@ const navigation = performance.getEntriesByType('navigation')[0];
 const refreshedPage = typeof PerformanceNavigationTiming !== 'undefined' && navigation instanceof PerformanceNavigationTiming && navigation.type === 'reload';
 const loadedOrderWorkspaces = new Set<string>();
 
-export async function refresh(merchant = '') {
+const pendingReads = new Map<string, Promise<void>>();
+
+/** Coalesce polling, visibility refreshes, and manual refreshes for the same shop. */
+export function refresh(merchant = ''): Promise<void> {
+  const pending = pendingReads.get(merchant);
+  if (pending) return pending;
+  const read = readState(merchant).finally(() => { pendingReads.delete(merchant); });
+  pendingReads.set(merchant, read);
+  return read;
+}
+
+async function readState(merchant: string) {
   const wasOffline = offline;
   try {
     const response = await fetch(`/api/state${query(merchant || undefined)}`);
@@ -70,6 +81,7 @@ export async function refresh(merchant = '') {
     states.set(merchant, data);
     if (!merchant) states.set(data.merchantId, data);
   } catch {
+    if (offline) return;
     offline = true;
   }
   emit();
@@ -97,12 +109,17 @@ export async function act<T = ServerState & Record<string, unknown>>(path: strin
 export function useServer(merchants: string[], every = 3000) {
   const key = merchants.join('|');
   useEffect(() => {
+    if (!key) return;
     const run = () => { if (!document.hidden) merchants.forEach((m) => void refresh(m)); };
     run();
     const timer = setInterval(run, every);
     document.addEventListener('visibilitychange', run);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', run); };
   }, [key, every]); // eslint-disable-line react-hooks/exhaustive-deps
-  const current = useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => version);
+  const current = useSyncExternalStore((listener) => {
+    if (!key) return () => {};
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }, () => key ? version : 0);
   return { get: getState, offline, version: current };
 }

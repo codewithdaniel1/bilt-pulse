@@ -207,3 +207,31 @@ test('11th Street Cafe remains discoverable when it has no available offer', asy
   assert.match(html, /No offers right now/);
   assert.doesNotMatch(html, /Reserve for|% off/);
 });
+
+test('overlapping workspace refreshes share a request and allow later refreshes', async () => {
+  const { refresh } = await server.ssrLoadModule('/src/lib/api.ts');
+  const previousFetch = globalThis.fetch;
+  const previousSession = globalThis.sessionStorage;
+  globalThis.sessionStorage = { getItem: () => null };
+  let calls = 0;
+  let release;
+  try {
+    globalThis.fetch = async () => {
+      calls++;
+      await new Promise((resolve) => { release = resolve; });
+      return new Response(JSON.stringify({ merchantId: 'refresh-dedupe', claim: null }));
+    };
+    const first = refresh('refresh-dedupe');
+    const second = refresh('refresh-dedupe');
+    assert.equal(calls, 1);
+    release();
+    await Promise.all([first, second]);
+    const next = refresh('refresh-dedupe');
+    assert.equal(calls, 2);
+    release();
+    await next;
+  } finally {
+    globalThis.fetch = previousFetch;
+    globalThis.sessionStorage = previousSession;
+  }
+});
