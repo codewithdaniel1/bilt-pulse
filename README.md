@@ -13,26 +13,12 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ## Team
 
-<table>
-  <tr>
-    <td width="25%" align="center">
-      <a href="https://www.linkedin.com/in/maksym-yemelianenko/"><img src="docs/images/maksym-yemelianenko.jpg" alt="" width="100" /><br /><strong>Maksym Yemelianenko</strong></a><br />
-      <sub>Product Manager</sub>
-    </td>
-    <td width="25%" align="center">
-      <a href="https://www.linkedin.com/in/david-ren-cse/?skipRedirect=true"><img src="docs/images/david-ren.jpg" alt="" width="100" /><br /><strong>David Ren</strong></a><br />
-      <sub>Engineer</sub>
-    </td>
-    <td width="25%" align="center">
-      <a href="https://www.linkedin.com/in/d-p-/"><img src="docs/images/daniel-peng.png" alt="" width="100" /><br /><strong>Daniel Peng</strong></a><br />
-      <sub>Engineer</sub>
-    </td>
-    <td width="25%" align="center">
-      <a href="https://www.linkedin.com/in/moralesjd/"><img src="docs/images/jonathan-morales.png" alt="" width="100" /><br /><strong>Jonathan Morales</strong></a><br />
-      <sub>Engineer</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="https://www.linkedin.com/in/maksym-yemelianenko/"><img src="docs/images/team/maksym.png" alt="Maksym Yemelianenko, Product Manager" width="176" height="162" /></a>
+  <a href="https://www.linkedin.com/in/david-ren-cse/?skipRedirect=true"><img src="docs/images/team/david.png" alt="David Ren, Front-End Engineer" width="176" height="162" /></a>
+  <a href="https://www.linkedin.com/in/d-p-/"><img src="docs/images/team/daniel.png" alt="Daniel Peng, Back-End Engineer" width="176" height="162" /></a>
+  <a href="https://www.linkedin.com/in/moralesjd/"><img src="docs/images/team/jonathan.png" alt="Jonathan Morales, Software Engineer" width="176" height="162" /></a>
+</p>
 
 ## Demo video
 
@@ -156,12 +142,12 @@ flowchart LR
 
 A café has the same problem every week: a few slow hours and extra stock that won't last. Pulse turns those hours into revenue.
 
-| For the **merchant** | For the **customer** |
-| --- | --- |
-| See who is within walking distance right now | See deals within a short walk, ranked by distance |
-| Launch a discount on items, a category or the whole menu in three steps | Reserve, then check out with Bilt in one flow |
-| Limit reach with a radius you drag on the map | Get walking, bike and transit directions to the shop |
-| Track sales, profit, slow hours and what drove each change | Keep receipts and history across shops |
+| For the **merchant**                                              | For the **customer**                           |
+| ----------------------------------------------------------------------- | ---------------------------------------------------- |
+| See who is within walking distance right now                            | See deals within a short walk, ranked by distance    |
+| Launch a discount on items, a category or the whole menu in three steps | Reserve, then check out with Bilt in one flow        |
+| Limit reach with a radius you drag on the map                           | Get walking, bike and transit directions to the shop |
+| Track sales, profit, slow hours and what drove each change              | Keep receipts and history across shops               |
 
 Every discount is checked against the item's **maximum safe discount** and **minimum contribution**, so a promotion can't sell below cost.
 
@@ -177,15 +163,15 @@ npm start            # builds the frontend, then serves http://localhost:45454
 
 Open **http://localhost:45454**. The app opens in the merchant workspace for **11th Street Cafe** (327 W 11th St). Switch shops with the shop picker. Open the customer view at **`/?view=customer`**. The customer starts at Bilt HQ on West 14th St.
 
-| Command | What it does |
-| --- | --- |
-| `npm start` | Build `web/` into `public/`, then start `server.mjs` on port 45454 |
-| `npm run dev` | Vite with hot reload at http://localhost:5173 (proxies `/api` to the server) |
-| `npm run build` | Build the frontend only |
-| `npm test` | Run the Node test suite |
-| `npm run typecheck` | Type-check the frontend |
-| `npm run check:checkout` | Check Bilt Checkout credentials without creating a session |
-| `npm run import:city` / `import:transit` | Rebuild the map's building, street and transit tiles |
+| Command                                      | What it does                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------ |
+| `npm start`                                | Build `web/` into `public/`, then start `server.mjs` on port 45454       |
+| `npm run dev`                              | Vite with hot reload at http://localhost:5173 (proxies `/api` to the server) |
+| `npm run build`                            | Build the frontend only                                                        |
+| `npm test`                                 | Run the Node test suite                                                        |
+| `npm run typecheck`                        | Type-check the frontend                                                        |
+| `npm run check:checkout`                   | Check Bilt Checkout credentials without creating a session                     |
+| `npm run import:city` / `import:transit` | Rebuild the map's building, street and transit tiles                           |
 
 > [!TIP]
 > To get a clean slate at any time, click the **◉ Pulse** logo, then **Reset everything**. This clears offers, orders, saved settings and caches, then reloads.
@@ -198,60 +184,60 @@ What exists, where a user finds it, and the code behind it.
 
 ### Merchant
 
-| Feature | Where in the UI | Code |
-| --- | --- | --- |
-| **Shop overview**: status headline, nearby customers, walk times | Merchant sidebar, top | `web/src/views/MerchantView.tsx` |
-| **Nearby customers card**: count and nearest, typical and farthest walk | Map, top-left | `web/src/components/CustomerCircle.tsx` |
-| **Start a discount**: 3-step flow covering what's on sale, how much, when, how long (presets or custom 5–120 min), reach and limit | **Start a discount** | `MerchantView.tsx` (`Wizard`), `lib/pulse.mjs` |
-| **Suggested settings**, highlighted in gold | **Use recommended settings** inside the flow | `MerchantView.tsx`, `lib/insights.mjs` |
-| **Live discount cards**: time left, sold, expected buyers, edit, end | Sidebar, below the headline | `MerchantView.tsx` (`LiveCard`) |
-| **Radius on the map**: drag the circle to set reach | Map | `web/src/components/map/CityMap.tsx` |
-| **Incoming orders and pickup tracking**: who is on the way and their ETA | **Incoming orders** | `web/src/components/IncomingOrders.tsx`, `web/src/lib/approach.ts` |
-| **Order alerts**: browser notifications for new orders | **Turn on order alerts** | `web/src/lib/notify.ts` |
-| **Transactions**: collapsible, grouped by day with totals, filters (All, Pulse, Members), receipt details | Sidebar → **Transactions** | `web/src/components/MerchantTransactions.tsx` |
-| **Weekly discounts**: repeat on chosen days and hours | **Repeat weekly** in the flow | `MerchantView.tsx` |
-| **When your street is busiest**: foot traffic by hour | Sidebar | `MerchantView.tsx` (`BusyHours`), `web/src/lib/traffic.ts` |
-| **Menu**: categories and items with photos | Sidebar → **Your menu** | `MerchantView.tsx` (`MenuSection`) |
-| **Set up a business**: onboard a new shop | Header → **Set up a business** | `web/src/views/BusinessSetup.tsx` |
+| Feature                                                                                                                                   | Where in the UI                                    | Code                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
+| **Shop overview**: status headline, nearby customers, walk times                                                                    | Merchant sidebar, top                              | `web/src/views/MerchantView.tsx`                                     |
+| **Nearby customers card**: count and nearest, typical and farthest walk                                                             | Map, top-left                                      | `web/src/components/CustomerCircle.tsx`                              |
+| **Start a discount**: 3-step flow covering what's on sale, how much, when, how long (presets or custom 5–120 min), reach and limit | **Start a discount**                         | `MerchantView.tsx` (`Wizard`), `lib/pulse.mjs`                   |
+| **Suggested settings**, highlighted in gold                                                                                         | **Use recommended settings** inside the flow | `MerchantView.tsx`, `lib/insights.mjs`                             |
+| **Live discount cards**: time left, sold, expected buyers, edit, end                                                                | Sidebar, below the headline                        | `MerchantView.tsx` (`LiveCard`)                                    |
+| **Radius on the map**: drag the circle to set reach                                                                                 | Map                                                | `web/src/components/map/CityMap.tsx`                                 |
+| **Incoming orders and pickup tracking**: who is on the way and their ETA                                                            | **Incoming orders**                          | `web/src/components/IncomingOrders.tsx`, `web/src/lib/approach.ts` |
+| **Order alerts**: browser notifications for new orders                                                                              | **Turn on order alerts**                     | `web/src/lib/notify.ts`                                              |
+| **Transactions**: collapsible, grouped by day with totals, filters (All, Pulse, Members), receipt details                           | Sidebar → **Transactions**                  | `web/src/components/MerchantTransactions.tsx`                        |
+| **Weekly discounts**: repeat on chosen days and hours                                                                               | **Repeat weekly** in the flow                | `MerchantView.tsx`                                                   |
+| **When your street is busiest**: foot traffic by hour                                                                               | Sidebar                                            | `MerchantView.tsx` (`BusyHours`), `web/src/lib/traffic.ts`       |
+| **Menu**: categories and items with photos                                                                                          | Sidebar → **Your menu**                     | `MerchantView.tsx` (`MenuSection`)                                 |
+| **Set up a business**: onboard a new shop                                                                                           | Header → **Set up a business**              | `web/src/views/BusinessSetup.tsx`                                    |
 
 ### Sales & insights
 
-| Feature | Code |
-| --- | --- |
-| KPIs (revenue, net profit, orders, average order, margin), with green and red changes | `web/src/components/MerchantAnalytics.tsx` (`Kpis`) |
-| **What drove the change**: volume vs basket effect and moves by weekday | `MerchantAnalytics.tsx` (`Drivers`) |
-| **On pace for this week** projection | `MerchantAnalytics.tsx` (`Pace`) |
-| **Day by day**: bars or lines vs the comparison period | `MerchantAnalytics.tsx` (`Trend`) |
-| **Orders by hour** heatmap with slow windows outlined | `MerchantAnalytics.tsx` (`DemandHeatmap`) |
-| **Menu items**: 3D blocks or table, ranked by revenue, units or profit | `MerchantAnalytics.tsx`, `analytics/SalesBlocks.tsx` |
-| **Where the money goes**: profit waterfall | `MerchantAnalytics.tsx` (`ProfitBreakdown`) |
-| **Sales channels**: in store, pickup, delivery, with fees | `MerchantAnalytics.tsx` (`SalesChannels`) |
-| **How far customers walk, and what they'll pay**: walk and price response | `analytics/Reach.tsx`, `analytics/reach-model.ts` |
-| **Since you joined Pulse**: adoption | `analytics/Adoption.tsx` |
-| **Insights assistant**: ask questions about the numbers shown | `analytics/InsightsChat.tsx`, `lib/groq-chat.mjs` |
-| Competitor discovery and price comparison | `lib/competitors.mjs`, `lib/shop-research.mjs` |
+| Feature                                                                               | Code                                                     |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| KPIs (revenue, net profit, orders, average order, margin), with green and red changes | `web/src/components/MerchantAnalytics.tsx` (`Kpis`)  |
+| **What drove the change**: volume vs basket effect and moves by weekday         | `MerchantAnalytics.tsx` (`Drivers`)                  |
+| **On pace for this week** projection                                            | `MerchantAnalytics.tsx` (`Pace`)                     |
+| **Day by day**: bars or lines vs the comparison period                          | `MerchantAnalytics.tsx` (`Trend`)                    |
+| **Orders by hour** heatmap with slow windows outlined                           | `MerchantAnalytics.tsx` (`DemandHeatmap`)            |
+| **Menu items**: 3D blocks or table, ranked by revenue, units or profit          | `MerchantAnalytics.tsx`, `analytics/SalesBlocks.tsx` |
+| **Where the money goes**: profit waterfall                                      | `MerchantAnalytics.tsx` (`ProfitBreakdown`)          |
+| **Sales channels**: in store, pickup, delivery, with fees                       | `MerchantAnalytics.tsx` (`SalesChannels`)            |
+| **How far customers walk, and what they'll pay**: walk and price response       | `analytics/Reach.tsx`, `analytics/reach-model.ts`    |
+| **Since you joined Pulse**: adoption                                            | `analytics/Adoption.tsx`                               |
+| **Insights assistant**: ask questions about the numbers shown                   | `analytics/InsightsChat.tsx`, `lib/groq-chat.mjs`    |
+| Competitor discovery and price comparison                                             | `lib/competitors.mjs`, `lib/shop-research.mjs`       |
 
 ### Customer
 
-| Feature | Where in the UI | Code |
-| --- | --- | --- |
-| **Onboarding**: food, walking distance, discount and budget preferences | First visit | `web/src/components/Onboarding.tsx` |
-| **Nearby offers** list with filters, sort and search | **Offers** tab | `web/src/views/CustomerView.tsx` |
-| **3D neighborhood map** with offer pins and a radius you can drag | Right pane | `web/src/components/map/CityMap.tsx` |
-| **Location**: simulated spots, address search or device GPS | **Explore nearby** picker | `web/src/components/LocationControl.tsx` |
-| **Cart, reserve and checkout** (demo or hosted Bilt) | Offer → **Place order** | `CustomerView.tsx`, `web/src/lib/neighborhood-checkout.ts` |
-| **Directions**: walk, bike or transit, plus Google route comparison | Offer → **Directions** | `DirectionsButton.tsx`, `GoogleRouteOptions.tsx`, `lib/google-routes.mjs` |
-| **"I'm nearby" ping** to the shop | Bell on an active order | `ApproachSharing.tsx` |
-| **Activity**: receipts and history | **Activity** tab | `CustomerView.tsx` |
-| **Bilt account**: Member MCP sign-in, points, dining benefits, card limit | **Accounts → Sign in with Bilt** | `SidebarAccounts.tsx`, `lib/bilt.mjs`, `lib/member-offers.mjs` |
+| Feature                                                                         | Where in the UI                         | Code                                                                            |
+| ------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------- |
+| **Onboarding**: food, walking distance, discount and budget preferences   | First visit                             | `web/src/components/Onboarding.tsx`                                           |
+| **Nearby offers** list with filters, sort and search                      | **Offers** tab                    | `web/src/views/CustomerView.tsx`                                              |
+| **3D neighborhood map** with offer pins and a radius you can drag         | Right pane                              | `web/src/components/map/CityMap.tsx`                                          |
+| **Location**: simulated spots, address search or device GPS               | **Explore nearby** picker         | `web/src/components/LocationControl.tsx`                                      |
+| **Cart, reserve and checkout** (demo or hosted Bilt)                      | Offer → **Place order**          | `CustomerView.tsx`, `web/src/lib/neighborhood-checkout.ts`                  |
+| **Directions**: walk, bike or transit, plus Google route comparison       | Offer → **Directions**           | `DirectionsButton.tsx`, `GoogleRouteOptions.tsx`, `lib/google-routes.mjs` |
+| **"I'm nearby" ping** to the shop                                         | Bell on an active order                 | `ApproachSharing.tsx`                                                         |
+| **Activity**: receipts and history                                        | **Activity** tab                  | `CustomerView.tsx`                                                            |
+| **Bilt account**: Member MCP sign-in, points, dining benefits, card limit | **Accounts → Sign in with Bilt** | `SidebarAccounts.tsx`, `lib/bilt.mjs`, `lib/member-offers.mjs`            |
 
 ### Platform
 
-| Feature | Code |
-| --- | --- |
+| Feature                                                                                  | Code                                                           |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | **Start over**: the Pulse logo resets the server, storage and caches, then reloads | `web/src/components/ResetMenu.tsx`, `web/src/lib/reset.ts` |
-| Crash screen with the same reset | `web/src/main.tsx` |
-| Multiple shop workspaces (11th Street Cafe, Kobrick Coffee Co., Catch NYC) | `server.mjs`, `lib/merchant-locations.mjs` |
+| Crash screen with the same reset                                                         | `web/src/main.tsx`                                           |
+| Multiple shop workspaces (11th Street Cafe, Kobrick Coffee Co., Catch NYC)               | `server.mjs`, `lib/merchant-locations.mjs`                 |
 
 ---
 
@@ -292,12 +278,12 @@ sequenceDiagram
 
 ### Data model
 
-| Store | Lives in | Holds | Lifetime |
-| --- | --- | --- | --- |
-| Offers, reservations, idempotency keys | `<shop>.sqlite` | Live and past offers, claims, checkout operation IDs | Persistent; cleared by reset |
-| Orders and analytics | `<shop>.insights.sqlite` | 60 days of receipts with line items, channel, payment, tax and tip; competitor menus | Persistent; seeded on first run |
-| Sessions | Memory | Visitor ID, Bilt tokens, latest location | Cookie lifetime; location expires after 5 min |
-| UI preferences | Browser storage | Onboarding choices, open sections, carts | Until **Start over** |
+| Store                                  | Lives in                   | Holds                                                                                | Lifetime                                      |
+| -------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Offers, reservations, idempotency keys | `<shop>.sqlite`          | Live and past offers, claims, checkout operation IDs                                 | Persistent; cleared by reset                  |
+| Orders and analytics                   | `<shop>.insights.sqlite` | 60 days of receipts with line items, channel, payment, tax and tip; competitor menus | Persistent; seeded on first run               |
+| Sessions                               | Memory                     | Visitor ID, Bilt tokens, latest location                                             | Cookie lifetime; location expires after 5 min |
+| UI preferences                         | Browser storage            | Onboarding choices, open sections, carts                                             | Until **Start over**                    |
 
 ### Safety and correctness
 
@@ -329,64 +315,64 @@ All routes are JSON under `/api`. Add `?merchant=<id>` to target a shop's worksp
 <details>
 <summary><b>State and discovery</b></summary>
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| GET | `/api/state` | Workspace snapshot: offers, analytics, mode, access |
-| POST | `/api/discovery` | Set the customer location |
-| POST | `/api/discovery/radius` | Set the customer discovery radius |
-| POST | `/api/discovery/stop` | Turn discovery off |
-| GET | `/api/locations/search` | Address search (NYC GeoSearch) |
-| POST | `/api/routes/compare` | Walk, bike and transit route options |
+| Method | Route                     | Purpose                                             |
+| ------ | ------------------------- | --------------------------------------------------- |
+| GET    | `/api/state`            | Workspace snapshot: offers, analytics, mode, access |
+| POST   | `/api/discovery`        | Set the customer location                           |
+| POST   | `/api/discovery/radius` | Set the customer discovery radius                   |
+| POST   | `/api/discovery/stop`   | Turn discovery off                                  |
+| GET    | `/api/locations/search` | Address search (NYC GeoSearch)                      |
+| POST   | `/api/routes/compare`   | Walk, bike and transit route options                |
 
 </details>
 
 <details>
 <summary><b>Reservations and checkout</b></summary>
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| POST | `/api/claims` | Reserve an offer |
-| POST | `/api/claims/cart` | Reserve a cart |
-| POST | `/api/claims/nearby` | Tell the shop "I'm nearby" |
-| POST | `/api/claims/demo-complete` | Complete a local checkout |
-| POST | `/api/checkout/open` | Open hosted Bilt checkout |
-| POST | `/api/checkout/status` | Verify a hosted session on return |
-| POST | `/api/checkout/sample/open` · `/check` | Sandbox carts for sample listings |
-| GET | `/api/customer/transactions` | Customer receipts |
+| Method | Route                                       | Purpose                           |
+| ------ | ------------------------------------------- | --------------------------------- |
+| POST   | `/api/claims`                             | Reserve an offer                  |
+| POST   | `/api/claims/cart`                        | Reserve a cart                    |
+| POST   | `/api/claims/nearby`                      | Tell the shop "I'm nearby"        |
+| POST   | `/api/claims/demo-complete`               | Complete a local checkout         |
+| POST   | `/api/checkout/open`                      | Open hosted Bilt checkout         |
+| POST   | `/api/checkout/status`                    | Verify a hosted session on return |
+| POST   | `/api/checkout/sample/open` · `/check` | Sandbox carts for sample listings |
+| GET    | `/api/customer/transactions`              | Customer receipts                 |
 
 </details>
 
 <details>
 <summary><b>Merchant</b></summary>
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| POST | `/api/merchant/access` | Unlock the workspace (staging access code) |
-| GET | `/api/merchant/analytics` | Sales, profit, heatmap, items, channels |
-| GET | `/api/merchant/transactions` | Full order log |
-| GET | `/api/merchant/orders.csv` | Order export |
-| GET | `/api/merchant/events` | New order and approach events |
-| POST | `/api/merchant/edit-discount` | Edit a live discount |
-| POST | `/api/merchant/reconcile` | Check pending hosted sessions |
-| POST | `/api/merchant/insights` | LLM offer suggestions |
-| POST | `/api/merchant/chat` | Insights assistant |
-| GET | `/api/merchant/scrape-list` | Items to price-check |
-| POST | `/api/merchant/competitors/*` | Discover, import, refresh, add, remove, match |
-| POST | `/api/merchant/reset-demo` | Reset every workspace |
-| POST | `/api/merchants/research` | Public business research for setup |
+| Method | Route                           | Purpose                                       |
+| ------ | ------------------------------- | --------------------------------------------- |
+| POST   | `/api/merchant/access`        | Unlock the workspace (staging access code)    |
+| GET    | `/api/merchant/analytics`     | Sales, profit, heatmap, items, channels       |
+| GET    | `/api/merchant/transactions`  | Full order log                                |
+| GET    | `/api/merchant/orders.csv`    | Order export                                  |
+| GET    | `/api/merchant/events`        | New order and approach events                 |
+| POST   | `/api/merchant/edit-discount` | Edit a live discount                          |
+| POST   | `/api/merchant/reconcile`     | Check pending hosted sessions                 |
+| POST   | `/api/merchant/insights`      | LLM offer suggestions                         |
+| POST   | `/api/merchant/chat`          | Insights assistant                            |
+| GET    | `/api/merchant/scrape-list`   | Items to price-check                          |
+| POST   | `/api/merchant/competitors/*` | Discover, import, refresh, add, remove, match |
+| POST   | `/api/merchant/reset-demo`    | Reset every workspace                         |
+| POST   | `/api/merchants/research`     | Public business research for setup            |
 
 </details>
 
 <details>
 <summary><b>Bilt member</b></summary>
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| POST | `/api/member/connect` · `/disconnect` | Member MCP sign-in |
-| GET | `/api/member/points` | Points balance and card limit |
-| GET | `/api/member/offers` | Dining benefits |
-| GET | `/api/member/restaurant` | Benefits for one merchant |
-| GET | `/api/merchants/bilt-hq-local` · `/bilt-hq` · `/chelsea-market` | Bilt merchant directories (1.5 mi, 5 mi, 800 m) |
+| Method | Route                                                                   | Purpose                                         |
+| ------ | ----------------------------------------------------------------------- | ----------------------------------------------- |
+| POST   | `/api/member/connect` · `/disconnect`                              | Member MCP sign-in                              |
+| GET    | `/api/member/points`                                                  | Points balance and card limit                   |
+| GET    | `/api/member/offers`                                                  | Dining benefits                                 |
+| GET    | `/api/member/restaurant`                                              | Benefits for one merchant                       |
+| GET    | `/api/merchants/bilt-hq-local` · `/bilt-hq` · `/chelsea-market` | Bilt merchant directories (1.5 mi, 5 mi, 800 m) |
 
 </details>
 
@@ -426,18 +412,18 @@ bilt-pulse/
 
 Copy `.env.example` to `.env`. Every key is optional in the default local mode.
 
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `PULSE_MODE` | `demo` (local shops, simulated data) or `staging` (one Bilt sandbox item) | `demo` |
-| `PULSE_URL` | Public origin | `http://localhost:45454` |
-| `PULSE_DB_PATH` | Main SQLite path | `data/11th-street-cafe.sqlite` |
-| `BILT_MEMBER_ENABLED` | Live Member MCP sign-in | `1` |
-| `BILT_HOSTED_CHECKOUT` | Send carts to Bilt's hosted sandbox | `0` |
-| `BILT_CHECKOUT_CLIENT_ID` / `_SECRET` / `_ITEM_SKU` | Bilt Checkout staging credentials | none |
-| `MERCHANT_ACCESS_CODE`, `MERCHANT_NAME`, `MERCHANT_LAT/LNG`, `OFFER_*` | Staging storefront and sandbox item | none |
-| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | OpenAI-compatible endpoint for suggestions | Claude via the OpenAI SDK layer |
-| `STRING_API_KEY` | Competitor discovery and menu fetches | none |
-| `GOOGLE_MAPS_API_KEY` | Route comparison and places | none |
+| Variable                                                                       | Purpose                                                                       | Default                          |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | -------------------------------- |
+| `PULSE_MODE`                                                                 | `demo` (local shops, simulated data) or `staging` (one Bilt sandbox item) | `demo`                         |
+| `PULSE_URL`                                                                  | Public origin                                                                 | `http://localhost:45454`       |
+| `PULSE_DB_PATH`                                                              | Main SQLite path                                                              | `data/11th-street-cafe.sqlite` |
+| `BILT_MEMBER_ENABLED`                                                        | Live Member MCP sign-in                                                       | `1`                            |
+| `BILT_HOSTED_CHECKOUT`                                                       | Send carts to Bilt's hosted sandbox                                           | `0`                            |
+| `BILT_CHECKOUT_CLIENT_ID` / `_SECRET` / `_ITEM_SKU`                      | Bilt Checkout staging credentials                                             | none                             |
+| `MERCHANT_ACCESS_CODE`, `MERCHANT_NAME`, `MERCHANT_LAT/LNG`, `OFFER_*` | Staging storefront and sandbox item                                           | none                             |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`                               | OpenAI-compatible endpoint for suggestions                                    | Claude via the OpenAI SDK layer  |
+| `STRING_API_KEY`                                                             | Competitor discovery and menu fetches                                         | none                             |
+| `GOOGLE_MAPS_API_KEY`                                                        | Route comparison and places                                                   | none                             |
 
 Without an LLM key, `/api/merchant/insights` returns the computed facts and suggests no discounts.
 
@@ -461,12 +447,12 @@ Member sign-in: **Accounts → Sign in with Bilt** loads points, dining benefits
 
 Pulse is mostly black and white. Color only appears when it carries meaning.
 
-| Token | Value | Meaning |
-| --- | --- | --- |
-| `ink` → `mist` → `paper` | `#000` → `#f3f3f3` → `#fff` | Text, surfaces, structure |
+| Token                                       | Value                                   | Meaning                                                                          |
+| ------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
+| `ink` → `mist` → `paper`            | `#000` → `#f3f3f3` → `#fff`     | Text, surfaces, structure                                                        |
 | `brass` / `brass-deep` / `brass-wash` | `#a07833` / `#694b16` / `#fff7e4` | **Look here**: the highlighted data point, suggestions, live, Pulse orders |
-| `gain` | `#2e7d4f` | Money in, increases |
-| `loss` | `#c0392b` | Money out, decreases |
+| `gain`                                    | `#2e7d4f`                             | Money in, increases                                                              |
+| `loss`                                    | `#c0392b`                             | Money out, decreases                                                             |
 
 Typeface: Schibsted Grotesk. Motion respects `prefers-reduced-motion`. Charts carry text alternatives. Tokens live in `web/src/styles.css`. Full guidance is in [`docs/FRONTEND_STYLE.md`](docs/FRONTEND_STYLE.md).
 
@@ -486,18 +472,18 @@ Test files cover `pulse`, `insights`, `server-http`, `member-offers`, `bilt-merc
 
 ## Further docs
 
-| Doc | Covers |
-| --- | --- |
-| [merchant-analytics-api.md](docs/merchant-analytics-api.md) | Every analytics route and field |
-| [merchant-directory-api.md](docs/merchant-directory-api.md) | Bilt merchant directories |
-| [FRONTEND_STYLE.md](docs/FRONTEND_STYLE.md) | Visual language and copy rules |
-| [city-overview.md](docs/city-overview.md) | The 3D map and city overview data |
-| [pickup-approach.md](docs/pickup-approach.md) | Live pickup tracking |
-| [neighborhood-ordering.md](docs/neighborhood-ordering.md) | Multi-shop ordering |
-| [google-routing.md](docs/google-routing.md) | Route comparisons |
-| [pulse-motion.md](docs/pulse-motion.md) | Logo motion |
+| Doc                                                        | Covers                            |
+| ---------------------------------------------------------- | --------------------------------- |
+| [merchant-analytics-api.md](docs/merchant-analytics-api.md) | Every analytics route and field   |
+| [merchant-directory-api.md](docs/merchant-directory-api.md) | Bilt merchant directories         |
+| [FRONTEND_STYLE.md](docs/FRONTEND_STYLE.md)                 | Visual language and copy rules    |
+| [city-overview.md](docs/city-overview.md)                   | The 3D map and city overview data |
+| [pickup-approach.md](docs/pickup-approach.md)               | Live pickup tracking              |
+| [neighborhood-ordering.md](docs/neighborhood-ordering.md)   | Multi-shop ordering               |
+| [google-routing.md](docs/google-routing.md)                 | Route comparisons                 |
+| [pulse-motion.md](docs/pulse-motion.md)                     | Logo motion                       |
 
-<sub>Data sources: menus from each shop's public ordering page. Buildings from the DAO city model, pedestrian counts from NYC DOT, land outlines from Natural Earth, photos from Wikimedia Commons (credits in `web/src/data/photo-credits.ts`). Order history, inventory and costs in local mode are simulated.</sub>
+<sub>Data sources: menus from each shop's public ordering page. Buildings from the DAO city model, pedestrian counts from NYC DOT, land outlines from Natural Earth, photos from Wikimedia Commons (credits in <code>web/src/data/photo-credits.ts</code>). Order history, inventory and costs in local mode are simulated.</sub>
 
 ## Additional videos
 
@@ -505,6 +491,6 @@ Test files cover `pulse`, `insights`, `server-http`, `member-offers`, `bilt-merc
 
 https://github.com/user-attachments/assets/cf9c805f-b23d-4cde-b8d5-5a251f33c1da
 
-### Daniel Investor Meeting NYU EEG Hackathon
+### Investor Meeting NYU EEG Hackathon
 
 https://github.com/user-attachments/assets/e8a308be-019a-4191-ab11-5b9cdfad132a
