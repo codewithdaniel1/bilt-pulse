@@ -36,9 +36,9 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ## Demo video
 
-<p align="center">
-  <a href="https://youtu.be/9HJUObbGPak"><img src="https://i.ytimg.com/vi/9HJUObbGPak/maxres3.jpg" alt="Video frame showing the Pulse merchant dashboard and its neighborhood map during the demo" width="640" /><br /><strong>▶ SOTA - NYU EEG Hackathon</strong></a>
-</p>
+### SOTA - NYU EEG Hackathon
+
+https://github.com/user-attachments/assets/2c11b26f-22d8-4215-950c-693b400d84f2
 
 <p align="center">
   <img src="docs/images/merchant.webp" alt="Merchant workspace: shop overview, live discount and the neighborhood map with nearby customers" width="100%" />
@@ -501,9 +501,10 @@ Test files cover `pulse`, `insights`, `server-http`, `member-offers`, `bilt-merc
 
 ## Additional videos
 
-<table>
-  <tr>
-    <td width="50%" align="center"><a href="https://youtu.be/WhDUgXaTI8s"><img src="https://i.ytimg.com/vi/WhDUgXaTI8s/hqdefault.jpg" alt="" /><br /><strong>Coffee Shop Interview EEG Hackathon</strong></a></td>
-    <td width="50%" align="center"><a href="https://youtu.be/LjHF5X9uUwE"><img src="https://i.ytimg.com/vi/LjHF5X9uUwE/hqdefault.jpg" alt="" /><br /><strong>Daniel Investor Meeting NYU EEG Hackathon</strong></a></td>
-  </tr>
-</table>
+### Coffee Shop Interview EEG Hackathon
+
+https://github.com/user-attachments/assets/cf9c805f-b23d-4cde-b8d5-5a251f33c1da
+
+### Daniel Investor Meeting NYU EEG Hackathon
+
+https://github.com/user-attachments/assets/e8a308be-019a-4191-ab11-5b9cdfad132a
