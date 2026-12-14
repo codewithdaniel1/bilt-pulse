@@ -26,8 +26,6 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 https://github.com/user-attachments/assets/2c11b26f-22d8-4215-950c-693b400d84f2
 
-[Download the full-quality SOTA demo (WebM)](docs/videos/sota-nyu-eeg-hackathon.webm?raw=true)
-
 <p align="center">
   <img src="docs/images/merchant.webp" alt="Merchant workspace: shop overview, live discount and the neighborhood map with nearby customers" width="100%" />
 </p>
@@ -493,10 +491,6 @@ Test files cover `pulse`, `insights`, `server-http`, `member-offers`, `bilt-merc
 
 https://github.com/user-attachments/assets/cf9c805f-b23d-4cde-b8d5-5a251f33c1da
 
-[Download the full-quality coffee shop interview (WebM)](docs/videos/coffee-shop-interview.webm?raw=true)
-
 ### Investor Meeting NYU EEG Hackathon
 
 https://github.com/user-attachments/assets/e8a308be-019a-4191-ab11-5b9cdfad132a
-
-[Download the full-quality investor meeting (WebM)](docs/videos/daniel-investor-meeting.webm?raw=true)
