@@ -13,12 +13,11 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ## Team
 
-<p align="center">
-  <a href="https://www.linkedin.com/in/maksym-yemelianenko/"><img src="docs/images/team/maksym.png" alt="Maksym Yemelianenko, Product Manager" width="176" height="162" /></a>
-  <a href="https://www.linkedin.com/in/david-ren-cse/?skipRedirect=true"><img src="docs/images/team/david.png" alt="David Ren, Front-End Engineer" width="176" height="162" /></a>
-  <a href="https://www.linkedin.com/in/d-p-/"><img src="docs/images/team/daniel.png" alt="Daniel Peng, Back-End Engineer" width="176" height="162" /></a>
-  <a href="https://www.linkedin.com/in/moralesjd/"><img src="docs/images/team/jonathan.png" alt="Jonathan Morales, Software Engineer" width="176" height="162" /></a>
-</p>
+<div align="center">
+
+[<img src="docs/images/team/maksym.png" alt="Maksym Yemelianenko on LinkedIn, Product Manager" width="176" height="162" />](https://www.linkedin.com/in/maksym-yemelianenko/) [<img src="docs/images/team/david.png" alt="David Ren on LinkedIn, Front-End Engineer" width="176" height="162" />](https://www.linkedin.com/in/david-ren-cse/?skipRedirect=true) [<img src="docs/images/team/daniel.png" alt="Daniel Peng on LinkedIn, Back-End Engineer" width="176" height="162" />](https://www.linkedin.com/in/d-p-/) [<img src="docs/images/team/jonathan.png" alt="Jonathan Morales on LinkedIn, Software Engineer" width="176" height="162" />](https://www.linkedin.com/in/moralesjd/)
+
+</div>
 
 ## Demo video
 
