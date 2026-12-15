@@ -2,7 +2,7 @@
 
 # ◉ Bilt Pulse
 
-Bilt Pulse is a prototype that helps neighborhood shops fill slow hours with AI-assisted, time-limited offers. A merchant dashboard uses sales data to help shops decide when to run a promotion. Nearby customers can find offers on a 3D map, reserve them, and pay in the app.
+Built at the eeg/hack hackathon at Bilt’s New York City headquarters, Bilt Pulse helps neighborhood small businesses bring in customers during slow hours. Shops use sales data and AI-assisted suggestions to launch time-limited offers. The prototype connects to Bilt’s Member MCP for sign-in and rewards information. Nearby customers can find offers on a 3D map, reserve them, and pay in the app.
 
 Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bilt Checkout
 
