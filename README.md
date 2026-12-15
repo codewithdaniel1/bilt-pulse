@@ -13,6 +13,8 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ## Team
 
+Daniel Peng originated the idea for Bilt Pulse and led engineering for the prototype at eeg/hack @ Bilt.
+
 <div align="center">
 
 [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/team/maksym-dark.png" /><img src="docs/images/team/maksym.png" alt="Maksym Yemelianenko on LinkedIn, Product Manager" width="176" height="162" /></picture>](https://www.linkedin.com/in/maksym-yemelianenko/) [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/team/david-dark.png" /><img src="docs/images/team/david.png" alt="David Ren on LinkedIn, Front-End Engineer" width="176" height="162" /></picture>](https://www.linkedin.com/in/david-ren-cse/?skipRedirect=true) [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/team/daniel-dark.png" /><img src="docs/images/team/daniel.png" alt="Daniel Peng on LinkedIn, Back-End Engineer" width="176" height="162" /></picture>](https://www.linkedin.com/in/d-p-/) [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/team/jonathan-dark.png" /><img src="docs/images/team/jonathan.png" alt="Jonathan Morales on LinkedIn, Software Engineer" width="176" height="162" /></picture>](https://www.linkedin.com/in/moralesjd/)
