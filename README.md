@@ -13,7 +13,7 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 ## Team
 
-Our team built Bilt Pulse at eeg/hack @ Bilt. Daniel Peng came up with the idea and led engineering. We worked across product, front-end, and back-end to connect the merchant dashboard with the customer map, reservations, and checkout.
+Our team built Bilt Pulse at eeg/hack @ Bilt. Daniel Peng led engineering and helped shape the business direction. We worked across product, front-end, and back-end to connect the merchant dashboard with the customer map, reservations, and checkout.
 
 <div align="center">
 
