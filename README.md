@@ -2,8 +2,7 @@
 
 # ◉ Bilt Pulse
 
-**Fill the quiet hours.** Neighborhood shops launch short, nearby-only discounts in seconds.
-Bilt members walking past see the deal and reserve it, then pay in one flow.
+Bilt Pulse is a prototype that helps neighborhood shops fill slow hours with AI-assisted, time-limited offers. A merchant dashboard uses sales data to help shops decide when to run a promotion. Nearby customers can find offers on a 3D map, reserve them, and pay in the app.
 
 Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bilt Checkout
 
@@ -12,8 +11,6 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 </div>
 
 ## Team
-
-Our team built Bilt Pulse at eeg/hack @ Bilt. Daniel Peng led engineering and helped shape the business direction. We worked across product, front-end, and back-end to connect the merchant dashboard with the customer map, reservations, and checkout.
 
 <div align="center">
 
