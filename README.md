@@ -2,7 +2,7 @@
 
 # ◉ Bilt Pulse
 
-Bilt Pulse is a prototype built during an invitation-only eeg/hack at Bilt’s New York City headquarters. It helps neighborhood shops use sales data and AI suggestions to create timed promotions for slow hours. Nearby Bilt members can discover offers on a 3D map, choose which ones to claim, reserve items, and pay through Bilt Checkout. The prototype uses Bilt’s Member MCP for sign-in and rewards information.
+We built Bilt Pulse at the invitation-only eeg × Bilt Hackathon at Bilt’s New York City headquarters. The prototype helps neighborhood shops attract customers during slow hours by using sales data and AI suggestions to create offers that nearby Bilt members can opt into. Nearby Bilt members can discover offers on a 3D map, choose which ones to claim, reserve items, and pay through Bilt Checkout. The prototype uses Bilt’s Member MCP for sign-in and rewards information.
 
 Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bilt Checkout
 
@@ -10,11 +10,13 @@ Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bi
 
 </div>
 
-## From merchant conversations to prototype
+## The eeg × Bilt Hackathon
 
-We spoke with independent shop owners about what made slow hours hard to fill. Those conversations shaped Bilt Pulse around a practical need: helping shops reach nearby Bilt members with offers they could choose to claim.
+EEG, Peri, and Bilt hosted the weekend hackathon, where teams built prototypes and presented them to judges. [View the event schedule](https://hack.nyueeg.org/schedule/).
 
-We used AI tools to brainstorm and draft the implementation plan. One suggestion assumed Bilt’s Member MCP supported a capability we hadn’t confirmed. We checked the available tools against the project requirements, dropped that assumption, and revised the plan around what we could verify.
+We started by speaking with owners of independent neighborhood shops about what made slow hours hard to fill. Those conversations shaped Bilt Pulse around a practical need: helping merchants reach nearby customers with relevant offers they could choose to claim.
+
+We used AI tools to brainstorm and draft the implementation plan. When one suggestion assumed Bilt’s Member MCP supported a capability we hadn’t confirmed, we checked the available tools against the project requirements, removed the assumption, and revised the plan around what we could verify.
 
 ## Team
 
