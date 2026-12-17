@@ -2,13 +2,19 @@
 
 # ◉ Bilt Pulse
 
-Bilt Pulse is an AI-powered neighborhood commerce platform designed to help small businesses attract customers during slow hours. Developed during eeg/hack at Bilt’s New York City headquarters, the application analyzes sales patterns and recommends time-limited promotions to drive foot traffic. It integrates with Bilt’s Member MCP for authentication and rewards information, while enabling customers to discover nearby offers through an interactive 3D map, reserve items, and check out using Bilt Checkout.
+Bilt Pulse is a prototype built during an invitation-only eeg/hack at Bilt’s New York City headquarters. It helps neighborhood shops use sales data and AI suggestions to create timed promotions for slow hours. Nearby Bilt members can discover offers on a 3D map, choose which ones to claim, reserve items, and pay through Bilt Checkout. The prototype uses Bilt’s Member MCP for sign-in and rewards information.
 
 Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bilt Checkout
 
 **[▶ Running demo: bilt-pulse.netlify.app](https://bilt-pulse.netlify.app/?view=customer)**
 
 </div>
+
+## From merchant conversations to prototype
+
+Daniel Peng spoke with owners of independent neighborhood shops to understand what made slow hours hard to fill. Their feedback helped the team shape Bilt Pulse around a practical need: giving shops a way to reach nearby Bilt members with relevant promotions those members could choose to claim.
+
+Daniel used AI tools to brainstorm and draft an implementation plan. When a suggestion assumed an unconfirmed Bilt Member MCP capability, he checked the available tools against the project requirements, removed the assumption, and revised the plan around what the team could verify.
 
 ## Team
 
