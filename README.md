@@ -2,6 +2,8 @@
 
 # ◉ Bilt Pulse
 
+**Finalist at the eeg × Bilt Hackathon**
+
 We built Bilt Pulse at the invitation-only eeg × Bilt Hackathon at Bilt’s New York City headquarters. The prototype helps neighborhood shops attract customers during slow hours by using sales data and AI suggestions to create offers that nearby Bilt members can opt into. Nearby Bilt members can discover offers on a 3D map, choose which ones to claim, reserve items, and pay through Bilt Checkout. The prototype uses Bilt’s Member MCP for sign-in and rewards information.
 
 Node 24 · SQLite · React 19 · Three.js · Tailwind 4 · Bilt Member MCP · Bilt Checkout
